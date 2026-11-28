@@ -55,7 +55,7 @@ object UChecks {
         }
 
         val home = source("ui/screens/HomeScreen.kt")
-        check("maxHeight * 0.86f" in home && "maxHeight - 172.dp" in home)
+        check("maxHeight * 0.86f" in home && "maxHeight - 80.dp" in home)
         check("heroHeight = heroHeight" in home && "item(key = \"home-hero\")" in home)
         check("heroArtworkFocus.requestFocus()" in home && ".focusRequester(artworkFocus)" in home)
         check("recListState.scroll {" !in home && "recListState.scrollToItem(0)" in home)

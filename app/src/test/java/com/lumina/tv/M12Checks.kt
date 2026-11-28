@@ -1,0 +1,140 @@
+package com.lumina.tv
+
+import com.lumina.tv.data.EmbyClient
+import com.lumina.tv.data.MediaItem
+import com.lumina.tv.ui.screens.*
+import java.io.File
+import kotlin.math.abs
+import kotlinx.coroutines.*
+
+/** Offline tests use the same selection, deadlines and image loader policy as HomeScreen. */
+object M12Checks {
+    @JvmStatic fun main(args: Array<String>) = runBlocking {
+        geometry()
+        independentListsAndMetadata()
+        selectionAndTiming()
+        fallbackLoading()
+        homeWiring()
+        println("M12 PASS: 6 recommendations; 152/85.5/16 and 5.5 visible; independent resume; selection; 8000ms/30000ms; Primary fallback; local 600ms Crossfade")
+    }
+
+    private fun close(actual: Float, expected: Float) = check(abs(actual - expected) < 0.001f) { "$actual != $expected" }
+
+    private fun geometry() {
+        close(HomeHeroSpec.THUMB_WIDTH / HomeHeroSpec.THUMB_HEIGHT, 16f / 9f)
+        close(homeHeroRowWidth(), 916f)
+        check(homeHeroRowWidth() < 960f)
+        val sixthStart = 5 * (HomeHeroSpec.THUMB_WIDTH + HomeHeroSpec.GAP)
+        close((homeHeroRowWidth() - sixthStart) / HomeHeroSpec.THUMB_WIDTH, 0.5f)
+        check(6 * HomeHeroSpec.THUMB_WIDTH + 5 * HomeHeroSpec.GAP > homeHeroRowWidth())
+        // The conflicting acceptance numbers are checked explicitly, not used as the UI dimensions.
+        close(168f / 94.5f, 16f / 9f)
+        close(homeHeroRowWidth(168f, 16f, 5.3f), 970.4f)
+        check(homeHeroRowWidth(168f, 16f, 5.3f) > 960f)
+        check(HomeHeroSpec.CORNER == 12f && HomeHeroSpec.BORDER == 3f && HomeHeroSpec.SELECTED_SCALE == 1.04f)
+        println("M12 geometry PASS: body=916dp viewport (5 full + half sixth); alternate 168/94.5/16 at 5.3 requires 970.4dp, exceeding 960dp")
+    }
+
+    private fun independentListsAndMetadata() {
+        val latest = (0..8).map { MediaItem("new-$it", "New $it", "Movie", imageTag = "primary") }
+        val resume = listOf(MediaItem("resume-only", "Continue", "Episode", positionTicks = 123_000L))
+        val lists = homeHeroLists(listOf(latest[0], latest[0]) + latest.drop(1), resume)
+        check(lists.recommendations.map { it.id } == latest.take(6).map { it.id })
+        check(lists.continueWatching === resume)
+        check(lists.recommendations.none { it.id == "resume-only" })
+        check(homeHeroLists(latest, resume.reversed()).recommendations == lists.recommendations)
+        check(homeHeroLists(emptyList(), resume).recommendations.isEmpty())
+        check(homeHeroLists(latest.take(2), resume).recommendations.size == 2)
+        check(homeHeroLists(listOf(latest[0].copy(id = "")), resume).recommendations.isEmpty())
+        val detail = latest[0].copy(overview = "Overview", year = 2026, genres = listOf("Drama"),
+            communityRating = 8.5, backdropTags = mapOf(0 to "wide"), logoTag = "clearlogo")
+        val enriched = homeHeroMetadata(latest[0], detail)
+        check(enriched.overview == "Overview" && enriched.year == 2026 && enriched.genres == listOf("Drama"))
+        check(enriched.communityRating == 8.5 && enriched.backdropTags == mapOf(0 to "wide") && enriched.logoTag == "clearlogo")
+        check(enriched.imageTag == "primary")
+        check(homeHeroMetadata(enriched, latest[0]) == enriched)
+        check(homeHeroMetadata(enriched, detail.copy(id = "stale")) == enriched)
+        check(homeHeroMetadata(enriched, null) == enriched)
+    }
+
+    private fun selectionAndTiming() {
+        val recommendations = homeHeroLists((0..8).map { MediaItem("$it", "$it") }, emptyList()).recommendations
+        var heroIndex = 0
+        for (thumbnail in listOf(3, 5, 1, 0)) {
+            heroIndex = homeHeroSelectedIndex(thumbnail, recommendations.size)
+            check(recommendations[heroIndex].id == "$thumbnail")
+        }
+        check(homeHeroNextIndex(5, 6) == 0 && homeHeroNextIndex(0, 6) == 1)
+        check(homeHeroSelectedIndex(5, 2) == 1 && homeHeroSelectedIndex(-1, 6) == 0)
+        check(homeHeroNextIndex(5, 0) == 0 && homeHeroNextIndex(0, 1) == 0)
+        var timing = HomeHeroTiming(8_000L)
+        check(timing.remainingMs(7_999L) == 1L && timing.remainingMs(8_000L) == 0L)
+        timing = timing.afterManual(4_000L)
+        check(timing.remainingMs(8_000L) == 26_000L)
+        check(timing.remainingMs(33_999L) == 1L && timing.remainingMs(34_000L) == 0L)
+        timing = timing.afterManual(20_000L)
+        check(timing.remainingMs(34_000L) == 16_000L)
+        check(timing.onForeground(25_000L).nextAtMs == 50_000L)
+        check(timing.onForeground(60_000L).nextAtMs == 68_000L)
+        timing = timing.afterAutomatic(50_000L)
+        check(timing.remainingMs(57_999L) == 1L && timing.remainingMs(58_000L) == 0L)
+        check(homeHeroAutoAllowed(false, false, 6))
+        check(!homeHeroAutoAllowed(true, false, 6) && !homeHeroAutoAllowed(false, true, 6))
+        check(!homeHeroAutoAllowed(false, false, 1))
+        // Manual selection stays available under either animation downgrade.
+        check(homeHeroSelectedIndex(4, 6) == 4)
+        check(HomeHeroSpec.CROSSFADE_MS == 600)
+    }
+
+    private suspend fun fallbackLoading() = coroutineScope {
+        val client = EmbyClient("https://example.invalid")
+        try {
+            val posterOnly = MediaItem("film", "Film", imageTag = "primary")
+            val primary = homeHeroImageCandidates(client, posterOnly, 1280)
+            check(primary.size == 1 && primary.single().source == "poster")
+            check("/Images/Primary" in primary.single().url)
+            check(homeHeroImageCandidates(client, posterOnly.copy(imageTag = null), 1280).single().url.contains("/Images/Primary"))
+            val candidates = homeHeroImageCandidates(client, posterOnly.copy(backdropTags = mapOf(0 to "wide", 2 to "wide2")), 1280)
+            val tried = mutableListOf<String>()
+            val loaded = loadHomeHeroImage(candidates) { candidate ->
+                tried += candidate.source
+                if (candidate.source == "poster") "decoded-primary" else null
+            }
+            check(tried == listOf("emby", "emby", "poster"))
+            check(loaded?.second == "decoded-primary")
+            check(loadHomeHeroImage<String>(candidates) { null } == null)
+            val ready = CompletableDeferred<Unit>()
+            val loading = async {
+                loadHomeHeroImage(primary) { ready.await(); "ready-frame" }
+            }
+            yield()
+            check(!loading.isCompleted) // A loading/failed image is never published as the replacement.
+            ready.complete(Unit)
+            check(loading.await()?.second == "ready-frame")
+            val cancelled = async { loadHomeHeroImage<String>(primary) { throw CancellationException("selection changed") } }
+            try { cancelled.await(); error("Cancellation must propagate") } catch (_: CancellationException) { }
+        } finally { client.close() }
+    }
+
+    private fun homeWiring() {
+        val root = if (File("src/main").isDirectory) File(".") else File("app")
+        val home = root.resolve("src/main/java/com/lumina/tv/ui/screens/HomeScreen.kt").readText()
+        val hero = home.substringAfter("private fun Hero(").substringBefore("private fun RowSection(")
+        check("c.getLatest(null, 24)" in home)
+        check("homeLists.recommendations, emptyList(), emptyList(), emptyList()" in home)
+        check("RowSection(\"继续观看\", homeLists.continueWatching" in home)
+        check("upFocus = heroArtworkFocus" in home)
+        check("onSelect = { heroIndex = homeHeroSelectedIndex(it, heroItems.size) }" in home)
+        check("if (hasReceivedThumbnailFocus || currentIndex != index) selectThumbnail(index)" in hero)
+        check("save = { it.nextAtMs }, restore = { HomeHeroTiming(it) }" in hero)
+        check("onOpenDetail(media.seriesId ?: media.id)" in hero)
+        check("onPlay" !in hero && "rememberPlayableItemAction" !in hero && "FocusSurface(" !in hero)
+        check("立即播放" !in hero && "查看详情" !in hero && "继续播放" !in hero)
+        check("Arrangement.spacedBy(HomeHeroSpec.GAP.dp)" in hero && "itemsIndexed(enrichedItems" in hero)
+        check("targetState = frame, animationSpec = tween(fadeMs)" in hero)
+        check("ContentScale.Crop" in hero && "0.45f to Ink.copy(alpha = 0f)" in hero && "1.00f to Ink.copy(alpha = 0.92f)" in hero)
+        check(".hazeSource(hazeState)" in hero && "!ThemeRuntime.deviceBlurSupported" in hero)
+        check("registerContentObserver(" in home && "unregisterContentObserver(observer)" in home)
+        check("key(currentIndex)" !in hero && "positionTicks" !in hero)
+    }
+}

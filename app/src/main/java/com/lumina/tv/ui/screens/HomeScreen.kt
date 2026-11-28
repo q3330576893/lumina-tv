@@ -99,7 +99,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -108,9 +107,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -145,9 +142,6 @@ import com.lumina.tv.data.LibraryView
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.ItemsPage
-import com.lumina.tv.data.TmdbClient
-import com.lumina.tv.data.WideImageCandidate
-import com.lumina.tv.data.wideImageCandidates
 import com.lumina.tv.diag.PageLog
 import com.lumina.tv.ui.components.FocusSurface
 import com.lumina.tv.ui.components.FocusScale
@@ -180,7 +174,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.withPermit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -440,8 +433,7 @@ fun HomeScreen(
     var resumeRowFocused by remember { mutableStateOf(false) }
     var focusedMediaSection by rememberSaveable { mutableStateOf<String?>(null) }
     var focusedLibraryId by rememberSaveable(client) { mutableStateOf<String?>(null) }
-    var heroIndex by rememberSaveable { mutableStateOf(0) }
-    var unavailableHeroIds by remember(homeIdentity) { mutableStateOf<Set<String>>(emptySet()) }
+    var heroIndex by rememberSaveable(homeIdentity) { mutableStateOf(0) }
     var heroHasFocus by remember { mutableStateOf(false) }
     var restoreHeroFocus by rememberSaveable { mutableStateOf(false) }
     var heroResetPending by remember { mutableStateOf(false) }
@@ -529,7 +521,7 @@ fun HomeScreen(
                 val fA = async { catchingRequest { c.getFavorites(24, startIndex = 0).items } }
                 val vA = async { catchingRequest { c.getViews() } }
                 val lA = async { catchingRequest {
-                    c.getLatest(null, 24).distinctBy { it.id }.filter { it.type != "Movie" && it.type != "Series" }
+                    c.getLatest(null, 24).distinctBy { it.id }
                         .ifEmpty { cached?.latest.orEmpty() }
                 } }
 
@@ -786,8 +778,11 @@ fun HomeScreen(
             }
         }
     }
+    val homeLists = remember(latest, movies, series, resume) {
+        homeHeroLists(latest.ifEmpty { movies + series }, resume)
+    }
     val heroItems = rememberScopedHomeHeroItems(homeIdentity, heroHour,
-        latest, movies, series, favorites, unavailableHeroIds, heroExposureHistory)
+        homeLists.recommendations, emptyList(), emptyList(), emptyList(), emptySet(), heroExposureHistory)
     LaunchedEffect(heroItems.size) {
         if (heroItems.isEmpty()) heroIndex = 0
         else if (heroIndex > heroItems.lastIndex) heroIndex = heroItems.lastIndex
@@ -947,7 +942,7 @@ fun HomeScreen(
                 }
                 tab == HomeTab.Recommend -> BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
                     val heroWidth = maxWidth
-                    val heroHeight = minOf(maxHeight * 0.86f, maxHeight - 172.dp).coerceAtLeast(320.dp)
+                    val heroHeight = minOf(maxHeight * 0.86f, maxHeight - 80.dp).coerceAtLeast(400.dp)
                     LazyColumn(
                         state = recListState,
                         modifier = Modifier.fillMaxSize().background(Ink),
@@ -959,17 +954,8 @@ fun HomeScreen(
                             heroWidth = heroWidth,
                             heroHeight = heroHeight,
                             currentIndex = heroIndex,
-                            onPrevious = {
-                                if (heroItems.isNotEmpty()) {
-                                    heroIndex = (heroIndex - 1 + heroItems.size) % heroItems.size
-                                }
-                            },
-                            onNext = {
-                                if (heroItems.isNotEmpty()) {
-                                    heroIndex = (heroIndex + 1) % heroItems.size
-                                }
-                            },
-                            onPlay = { restoreHeroFocus = true; onPlay(it) },
+                            onSelect = { heroIndex = homeHeroSelectedIndex(it, heroItems.size) },
+                            onNext = { heroIndex = homeHeroNextIndex(heroIndex, heroItems.size) },
                             onOpenDetail = { restoreHeroFocus = true; onOpenDetail(it) },
                             artworkFocus = heroArtworkFocus,
                             navFocus = navFocus,
@@ -980,7 +966,6 @@ fun HomeScreen(
                                     scope.launch { ensureHeroAtTop("focus") }
                                 }
                             },
-                            onItemUnavailable = { itemId -> unavailableHeroIds = unavailableHeroIds + itemId },
                             onItemVisible = { account, itemId ->
                                 if (AppRuntime.client === client && account == homeIdentity) heroExposureHistory.record(account, itemId)
                             },
@@ -1007,7 +992,7 @@ fun HomeScreen(
                             }
                         }
                     }
-                    if (resume.isNotEmpty()) item { RowSection("继续观看", resume, width = 170.dp, topPadding = 12.dp, requestInitialFocus = restoreTargetId == RESTORE_FIRST && firstSectionKey == "resume", focusItemId = restoreTargetId, actualFocusItemId = focusedMediaId, sectionKey = "resume", focusedSection = focusedMediaSection, firstItemFocus = if (firstSectionKey == "resume") firstContentFocus else null, onItemFocused = { restoreTargetId = null; focusedMediaId = it; focusedMediaSection = "resume" }, onRowFocusChanged = { resumeRowFocused = it }, onItemMenu = { pendingResumeRemoval = it }) { restoreTargetId = it.id; onOpenDetail(it.seriesId ?: it.id) } }
+                    if (resume.isNotEmpty()) item { RowSection("继续观看", homeLists.continueWatching, width = 170.dp, topPadding = 12.dp, upFocus = heroArtworkFocus, requestInitialFocus = restoreTargetId == RESTORE_FIRST && firstSectionKey == "resume", focusItemId = restoreTargetId, actualFocusItemId = focusedMediaId, sectionKey = "resume", focusedSection = focusedMediaSection, firstItemFocus = if (firstSectionKey == "resume") firstContentFocus else null, onItemFocused = { restoreTargetId = null; focusedMediaId = it; focusedMediaSection = "resume" }, onRowFocusChanged = { resumeRowFocused = it }, onItemMenu = { pendingResumeRemoval = it }) { restoreTargetId = it.id; onOpenDetail(it.seriesId ?: it.id) } }
                     if (homeLibraries.isNotEmpty()) item(key = "home-libraries") {
                         HomeLibraryRow(
                             views = homeLibraries,
@@ -2108,501 +2093,242 @@ internal fun pickHeroItems(pool: List<MediaItem>, recentIds: Set<String>, size: 
     return picked
 }
 
+private data class HomeHeroFrame(val itemId: String, val imageUrl: String, val drawable: android.graphics.drawable.Drawable)
+
+@Composable
+private fun rememberHomeHeroRemoveAnimations(): Boolean {
+    val context = LocalContext.current
+    var disabled by remember { mutableStateOf(!android.animation.ValueAnimator.areAnimatorsEnabled()) }
+    DisposableEffect(context) {
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                disabled = !android.animation.ValueAnimator.areAnimatorsEnabled()
+            }
+        }
+        context.contentResolver.registerContentObserver(
+            android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE),
+            false, observer,
+        )
+        onDispose { context.contentResolver.unregisterContentObserver(observer) }
+    }
+    return disabled
+}
+
 @Composable
 private fun Hero(
     items: List<MediaItem>,
     heroWidth: Dp,
     heroHeight: Dp,
     currentIndex: Int,
-    onPrevious: () -> Unit,
+    onSelect: (Int) -> Unit,
     onNext: () -> Unit,
-    onPlay: (MediaItem) -> Unit,
     onOpenDetail: (String) -> Unit,
     artworkFocus: FocusRequester,
     navFocus: FocusRequester,
     onNavigateDown: () -> Boolean,
     onHeroFocusChanged: (Boolean) -> Unit,
-    onItemUnavailable: (String) -> Unit,
     onItemVisible: (String, String) -> Unit,
     hazeState: HazeState,
     active: Boolean = true,
 ) {
-    val item = items.getOrNull(currentIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)))
-    if (item == null) {
-        Box(Modifier.fillMaxWidth().height(heroHeight).background(Ink)
-            .focusRequester(artworkFocus)
-            .focusProperties { up = navFocus }
-            .onFocusChanged { onHeroFocusChanged(it.hasFocus) }
-            .onPreviewKeyEvent { it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && onNavigateDown() }
-            .focusable()) {
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(InkSoft, Ink))))
-            Text("暂无横版剧照", Modifier.align(Alignment.Center), color = TextSub, fontSize = TypeScale.sp13)
-        }
-        return
-    }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val transitionScope = rememberCoroutineScope()
     val client = AppRuntime.client
-    val playFocus = remember { FocusRequester() }
-    val detailFocus = remember { FocusRequester() }
+    val itemIds = remember(items) { items.map { it.id } }
+    var details by remember(client, itemIds) { mutableStateOf<Map<String, MediaItem>>(emptyMap()) }
+    var resolvedIds by remember(client, itemIds) { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(itemIds, client, active, lifecycle) {
+        if (!active || client == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val semaphore = kotlinx.coroutines.sync.Semaphore(2)
+            items.filterNot { it.id in resolvedIds }.map { media ->
+                async {
+                    val detail = semaphore.withPermit { catchingRequest { client.getItem(media.id) }.getOrNull() }
+                    details = details + (media.id to homeHeroMetadata(media, detail))
+                    resolvedIds = resolvedIds + media.id
+                }
+            }.awaitAll()
+        }
+    }
+    val enrichedItems = remember(items, details) { items.map { homeHeroMetadata(it, details[it.id]) } }
+    val item = enrichedItems.getOrNull(homeHeroSelectedIndex(currentIndex, items.size))
     val compact = heroWidth < 720.dp
     val horizontalInset = if (compact) 20.dp else 40.dp
     val bottomInset = if (compact) 20.dp else 28.dp
-    val titleWidth = if (compact) (heroWidth - horizontalInset * 2).coerceAtLeast(0.dp) else heroWidth * 0.36f
-    val actionWidth = ((titleWidth - 12.dp) / 2).coerceAtLeast(0.dp)
-    val thumbnailWidth = if (compact) minOf(64.dp, heroWidth * 0.21f) else minOf(112.dp, heroWidth * 0.14f)
-    var focusedHeroAction by remember { mutableStateOf(HeroActionFocus.NONE) }
-    var tmdbBackdrops by remember(items, client) { mutableStateOf<Map<String, String>>(emptyMap()) }
-    var tmdbResolvedIds by remember(items, client) { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(items, client, active, lifecycle) {
-        if (!active) return@LaunchedEffect
+    val titleWidth = if (compact) heroWidth - horizontalInset * 2 else heroWidth * 0.36f
+    val removeAnimations = rememberHomeHeroRemoveAnimations()
+    val lowMemory = !ThemeRuntime.deviceBlurSupported
+    val autoAllowed = homeHeroAutoAllowed(removeAnimations, lowMemory, items.size)
+    val fadeMs = if (removeAnimations || lowMemory) 0 else HomeHeroSpec.CROSSFADE_MS
+    var timing by rememberSaveable(client?.baseUrl, client?.userId,
+        stateSaver = androidx.compose.runtime.saveable.Saver<HomeHeroTiming, Long>(
+            save = { it.nextAtMs }, restore = { HomeHeroTiming(it) },
+        ),
+    ) {
+        mutableStateOf(HomeHeroTiming(android.os.SystemClock.elapsedRealtime() + HomeHeroSpec.AUTO_MS))
+    }
+    val advance by rememberUpdatedState(onNext)
+    fun pauseAutomatic() {
+        timing = timing.afterManual(android.os.SystemClock.elapsedRealtime())
+    }
+    fun selectThumbnail(index: Int) {
+        pauseAutomatic()
+        onSelect(homeHeroSelectedIndex(index, items.size))
+    }
+    LaunchedEffect(itemIds, active, autoAllowed, lifecycle) {
+        if (!active || items.size < 2) return@LaunchedEffect
+        if (!autoAllowed) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (tmdbResolvedIds.isNotEmpty()) return@repeatOnLifecycle
-            val pairs = items.map { media ->
-                async {
-                    media.id to catchingRequest {
-                        TmdbClient.lookupHero(
-                            media.type,
-                            media.seriesName ?: media.name,
-                            media.year,
-                            media.providerIds["OriginalTitle"],
-                        )?.backdropUrl
-                    }.getOrNull()
+            timing = timing.onForeground(android.os.SystemClock.elapsedRealtime())
+            while (true) {
+                val remaining = timing.remainingMs(android.os.SystemClock.elapsedRealtime())
+                if (remaining > 0L) delay(remaining)
+                else {
+                    advance()
+                    timing = timing.afterAutomatic(android.os.SystemClock.elapsedRealtime())
                 }
-            }.awaitAll()
-            tmdbBackdrops = pairs.mapNotNull { (id, url) ->
-                url?.takeIf(String::isNotBlank)?.let { id to it }
-            }.toMap()
-            tmdbResolvedIds = pairs.mapTo(mutableSetOf()) { it.first }
-            PageLog.add("heroBackdrop have=${tmdbBackdrops.size}/${items.size}")
+            }
         }
     }
 
-    fun heroImageCandidates(heroItem: MediaItem?): List<WideImageCandidate> = heroItem?.let { media ->
-        client?.wideImageCandidates(media, maxWidth = 1280, quality = 80, tmdbUrl = tmdbBackdrops[media.id]).orEmpty()
-    }.orEmpty()
-    val heroCandidatesById = remember(items, client, tmdbBackdrops) {
-        items.associate { it.id to heroImageCandidates(it) }
+    var frame by remember(client) { mutableStateOf<HomeHeroFrame?>(null) }
+    var loadedHeroImages by remember(client) { mutableStateOf<Set<String>>(emptySet()) }
+    suspend fun loadFrame(media: MediaItem): HomeHeroFrame? {
+        val c = client ?: return null
+        val loaded = loadHomeHeroImage(homeHeroImageCandidates(c, media, 1280)) { candidate ->
+            val result = context.imageLoader.execute(
+                ImageRequest.Builder(context).data(candidate.url).size(1280, 720).crossfade(false).build(),
+            ) as? coil.request.SuccessResult
+            result?.drawable
+        } ?: return null
+        return HomeHeroFrame(media.id, loaded.first.url, loaded.second)
     }
-    val heroItemsById = remember(items) { items.associateBy { it.id } }
+    LaunchedEffect(item, client, active, lifecycle) {
+        if (!active || item == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val loaded = loadFrame(item) ?: return@repeatOnLifecycle
+            currentCoroutineContext().ensureActive()
+            val image = loaded.imageUrl
+            loadedHeroImages = loadedHeroImages + image
+            // Retain the decoded previous frame until its replacement is ready, including Primary fallback.
+            frame = loaded
+        }
+    }
+    LaunchedEffect(currentIndex, enrichedItems, client, active, lifecycle, lowMemory) {
+        if (!active || items.size < 2) return@LaunchedEffect
+        if (lowMemory) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // Warm only the next image. Coil owns the bounded cache; no six-bitmap UI cache.
+            enrichedItems.getOrNull(homeHeroNextIndex(currentIndex, items.size))?.let { loadFrame(it) }
+        }
+    }
     val accountScope = client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }
     val lifecycleState by lifecycle.currentStateAsState()
-    var viewportVisible by remember(client) { mutableStateOf(false) }
     val exposureTracker = remember(client) { HeroExposureTracker() }
-    var loadedHeroImages by remember(client) { mutableStateOf<Set<String>>(emptySet()) }
-    var failedHeroImages by remember(client) { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
-    var failedThumbImages by remember(client) { mutableStateOf<Map<String, Set<String>>>(emptyMap()) }
-    val lastHeroImageLogs = remember(client) { mutableMapOf<String, Pair<String, Boolean>>() }
-    fun isRejectedHeroImage(image: String?): Boolean =
-        image != null && failedHeroImages.values.any { image in it }
-    fun resolveHeroCandidate(heroItem: MediaItem?): WideImageCandidate? = heroItem?.let { media ->
-        heroCandidatesById[media.id].orEmpty().firstOrNull { !isRejectedHeroImage(it.url) }
-    }
-    fun resolveHeroImage(heroItem: MediaItem?): String? = resolveHeroCandidate(heroItem)?.url
-    fun logHeroImage(media: MediaItem, image: String, success: Boolean) {
-        // A successful top image becomes the bottom layer; do not log that same load twice.
-        val event = image to success
-        if (lastHeroImageLogs[media.id] == event) return
-        lastHeroImageLogs[media.id] = event
-        val cands = heroCandidatesById[media.id].orEmpty()
-        val k = cands.indexOfFirst { it.url == image }
-        val source = cands.getOrNull(k)?.source ?: "unknown"
-        val maxWidth = 1280
-        PageLog.add("heroImg cands=${cands.size} pick=$k src=$source w=$maxWidth ok=$success")
-    }
-    fun rejectHeroImage(media: MediaItem, image: String) {
-        logHeroImage(media, image, false)
-        failedHeroImages = failedHeroImages + (media.id to (failedHeroImages[media.id].orEmpty() + image))
-    }
-    fun heroImageLoaded(media: MediaItem, image: String, width: Int, height: Int) {
-        val source = heroCandidatesById[media.id].orEmpty().firstOrNull { it.url == image }?.source
-        if (width <= 0 || height <= 0 || (source != "poster" && width <= height)) {
-            rejectHeroImage(media, image)
-        } else {
-            loadedHeroImages = loadedHeroImages + image
-            logHeroImage(media, image, true)
+    var viewportVisible by remember(client) { mutableStateOf(false) }
+    val displayLayer = frame?.let { HeroImageLayer(it.itemId, it.imageUrl) }
+    val rowState = rememberLazyListState()
+    val thumbnailFocus = remember(itemIds) { itemIds.map { FocusRequester() } }
+    var rowHasFocus by remember { mutableStateOf(false) }
+    var hasReceivedThumbnailFocus by rememberSaveable(client?.baseUrl, client?.userId) { mutableStateOf(false) }
+    LaunchedEffect(currentIndex, rowHasFocus) {
+        if (rowHasFocus || items.isEmpty()) return@LaunchedEffect
+        val visible = rowState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == currentIndex }
+        if (visible == null) rowState.scrollToItem(currentIndex)
+        else if (visible.offset + visible.size > rowState.layoutInfo.viewportEndOffset) {
+            rowState.scrollToItem((currentIndex - 4).coerceAtLeast(0))
         }
     }
-    fun layerImageLoaded(layer: HeroImageLayer?, image: String, width: Int, height: Int) {
-        val current = layer?.takeIf { it.imageUrl == image } ?: return
-        heroItemsById[current.itemId]?.let { heroImageLoaded(it, image, width, height) }
-    }
-    fun layerImageFailed(layer: HeroImageLayer?, image: String) {
-        val current = layer?.takeIf { it.imageUrl == image } ?: return
-        heroItemsById[current.itemId]?.let { rejectHeroImage(it, image) }
-    }
-    val wipeProgress = remember(items, client) { Animatable(1f) }
-    var bottomLayer by remember(items, client) {
-        mutableStateOf(resolveHeroImage(item)?.let { HeroImageLayer(item.id, it) })
-    }
-    var topLayer by remember(items, client) { mutableStateOf<HeroImageLayer?>(null) }
-    var topLoaded by remember(items, client) { mutableStateOf(false) }
-    var isForward by remember(items) { mutableStateOf(true) }
-    var lastRequestedIndex by remember(items) { mutableStateOf(currentIndex) }
-    var transitionGeneration by remember(items, client) { mutableStateOf(0) }
-    var transitionJob by remember(items, client) { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(currentIndex, items, client, tmdbBackdrops, failedHeroImages, tmdbResolvedIds) {
-        val targetItem = items.getOrNull(currentIndex)
-        val targetLayer = targetItem?.let { media -> resolveHeroImage(media)?.let { HeroImageLayer(media.id, it) } }
-        if (isRejectedHeroImage(bottomLayer?.imageUrl)) bottomLayer = null
-        if (targetLayer == null || isRejectedHeroImage(topLayer?.imageUrl)) {
-            // A rejected top candidate must not leave the wipe at zero over an empty layer.
-            transitionJob?.cancel()
-            transitionGeneration += 1
-            topLayer = null
-            topLoaded = false
-            wipeProgress.snapTo(1f)
-        }
-        if (targetLayer == null) {
-            if (targetItem != null && targetItem.id in tmdbResolvedIds) onItemUnavailable(targetItem.id)
-            lastRequestedIndex = currentIndex
-            return@LaunchedEffect
-        }
-        if (targetLayer.imageUrl == topLayer?.imageUrl) {
-            // Shared artwork keeps the bitmap but still changes the owning media.
-            topLayer = targetLayer
-            lastRequestedIndex = currentIndex
-            return@LaunchedEffect
-        }
-        if (topLayer == null && targetLayer.imageUrl == bottomLayer?.imageUrl) {
-            bottomLayer = targetLayer
-            lastRequestedIndex = currentIndex
-            return@LaunchedEffect
-        }
-
-        transitionJob?.cancel()
-        transitionGeneration += 1
-        if (topLoaded && wipeProgress.value > 0f) {
-            topLayer?.let {
-                bottomLayer = it
-            }
-        }
-        val forwardDistance = (currentIndex - lastRequestedIndex + items.size) % items.size
-        val backwardDistance = (lastRequestedIndex - currentIndex + items.size) % items.size
-        isForward = forwardDistance <= backwardDistance
-        lastRequestedIndex = currentIndex
-        topLayer = targetLayer
-        topLoaded = false
-        wipeProgress.snapTo(0f)
-    }
-    LaunchedEffect(topLayer, topLoaded, transitionGeneration) {
-        val layer = topLayer ?: return@LaunchedEffect
-        if (!topLoaded || isRejectedHeroImage(layer.imageUrl)) return@LaunchedEffect
-        val generation = transitionGeneration
-        transitionJob?.cancel()
-        transitionJob = transitionScope.launch {
-            wipeProgress.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
-            if (generation == transitionGeneration && layer == topLayer) {
-                bottomLayer = layer
-                topLayer = null
-                topLoaded = false
-            }
-        }
-    }
-    DisposableEffect(items, client) {
-        onDispose {
-            transitionJob?.cancel()
-        }
-    }
-    var lastInteractionAt by remember(items) { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
-    val isPastWipeMidpoint by remember(wipeProgress) {
-        derivedStateOf(structuralEqualityPolicy()) { wipeProgress.value >= 0.5f }
-    }
-    val displayLayer = heroDisplayLayer(bottomLayer, topLayer, topLoaded, isPastWipeMidpoint)
-    val displayItem = displayLayer?.let { heroItemsById[it.itemId] } ?: item
-    val playAction = rememberPlayableItemAction(listOf(item.id, displayItem.id, currentIndex), active = active) { target, _ -> onPlay(target) }
-    val currentPlayAction by rememberUpdatedState(playAction)
-    val advance by rememberUpdatedState(onNext)
-    LaunchedEffect(items, playAction.resolving, active, lifecycle) {
-        if (!active || items.size < 2 || playAction.resolving) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            lastInteractionAt = android.os.SystemClock.elapsedRealtime()
-            while (true) {
-                val remainingMs = 10_000L - (android.os.SystemClock.elapsedRealtime() - lastInteractionAt)
-                if (remainingMs > 0L) {
-                    delay(remainingMs)
-                } else {
-                    if (currentPlayAction.resolving) return@repeatOnLifecycle
-                    currentPlayAction.invalidate()
-                    advance()
-                    lastInteractionAt = android.os.SystemClock.elapsedRealtime()
-                }
-            }
-        }
-    }
-    // 标题优先用透明 Logo：Emby 自带优先，没有再用 TMDB 的
-    val embyLogo = remember(client, displayItem.id, displayItem.logoTag) {
-        client?.logoUrl(displayItem)?.takeIf { it.isNotBlank() }
-    }
-    var tmdbInfo by remember(client, displayItem.id) { mutableStateOf<TmdbClient.TmdbInfo?>(null) }
-    LaunchedEffect(client, displayItem.id, active, lifecycle) {
-        if (!active) return@LaunchedEffect
-        if (embyLogo != null && (displayItem.communityRating ?: displayItem.rating) != null) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            if (tmdbInfo == null) {
-                tmdbInfo = TmdbClient.lookupHero(displayItem.type, displayItem.seriesName ?: displayItem.name, displayItem.year, displayItem.providerIds["OriginalTitle"])
-            }
-        }
-    }
-    val titleLogo = embyLogo ?: tmdbInfo?.logoUrl
-    LaunchedEffect(currentIndex, items, client, active, lifecycle) {
-        if (!active || items.size < 2) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val next = items[(currentIndex + 1) % items.size]
-            val nextImage = heroCandidatesById[next.id]?.firstOrNull()?.url ?: return@repeatOnLifecycle
-            if (isRejectedHeroImage(nextImage)) return@repeatOnLifecycle
-            val request = ImageRequest.Builder(context).data(nextImage).crossfade(false).build()
-            val prefetch = context.imageLoader.enqueue(request)
-            try {
-                prefetch.job.await()
-            } finally {
-                prefetch.dispose()
-            }
-        }
-    }
     Box(
-        Modifier
-            .hazeSource(hazeState)
-            .fillMaxWidth()
-            .height(heroHeight)
-            .clipToBounds()
+        Modifier.fillMaxWidth().height(heroHeight).hazeSource(hazeState).clipToBounds()
             .onGloballyPositioned { coordinates ->
                 val bounds = coordinates.boundsInWindow()
-                viewportVisible = heroViewportVisible(coordinates.size.width.toFloat(), coordinates.size.height.toFloat(),
-                    bounds.width, bounds.height)
+                viewportVisible = heroViewportVisible(coordinates.size.width.toFloat(), coordinates.size.height.toFloat(), bounds.width, bounds.height)
             }
             .drawWithContent {
                 drawContent()
                 exposureTracker.onDraw(accountScope, displayLayer, active, lifecycleState.isAtLeast(Lifecycle.State.STARTED),
-                    viewportVisible, displayLayer?.imageUrl in loadedHeroImages && !isRejectedHeroImage(displayLayer?.imageUrl),
-                    onItemVisible)
+                    viewportVisible, displayLayer?.imageUrl in loadedHeroImages, onItemVisible)
             }
-            .onFocusChanged { onHeroFocusChanged(it.hasFocus) }
-            .onPreviewKeyEvent { event ->
-                if (focusedHeroAction == HeroActionFocus.NONE || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                if (event.key == Key.DirectionDown && focusedHeroAction != HeroActionFocus.ARTWORK) {
-                    return@onPreviewKeyEvent onNavigateDown()
-                }
-                val direction = when (event.key) {
-                    Key.DirectionLeft -> HeroDirectionKey.LEFT
-                    Key.DirectionRight -> HeroDirectionKey.RIGHT
-                    else -> return@onPreviewKeyEvent false
-                }
-                if (!shouldHeroConsumeCarouselDirection(focusedHeroAction, direction, items.size)) {
-                    lastInteractionAt = android.os.SystemClock.elapsedRealtime()
-                    return@onPreviewKeyEvent false
-                }
-                lastInteractionAt = android.os.SystemClock.elapsedRealtime()
-                playAction.invalidate()
-                if (direction == HeroDirectionKey.LEFT) onPrevious() else onNext()
-                true
-            }
-            .focusGroup()
+            .onFocusChanged { onHeroFocusChanged(it.hasFocus) },
     ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Ink)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(InkSoft, Ink))))
+        androidx.compose.animation.Crossfade(
+            targetState = frame, animationSpec = tween(fadeMs), label = "home-hero-backdrop",
+        ) { loaded ->
+            loaded?.let { HeroBackdropImage(it.drawable) }
+        }
+        // Keep the v1.24.20 bottom fade and its haze source; the directional tint stays translucent.
+        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+            0f to Ink.copy(alpha = 0.64f), 0.52f to Ink.copy(alpha = 0.20f), 1f to Color.Transparent,
+        )))
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0.45f to Ink.copy(alpha = 0f),
+            1.00f to Ink.copy(alpha = 0.92f),
+        )))
+        if (item == null) {
+            Box(Modifier.fillMaxSize().focusRequester(artworkFocus).focusProperties { up = navFocus }
+                .onPreviewKeyEvent { it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && onNavigateDown() }
+                .focusable()) {
+                Text("暂无推荐影片", Modifier.align(Alignment.Center), color = TextSub, fontSize = TypeScale.sp13)
+            }
+        } else Column(
+            Modifier.align(Alignment.BottomStart).padding(start = horizontalInset, bottom = bottomInset),
         ) {
-            if (bottomLayer == null && topLayer == null && item.id in tmdbResolvedIds) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(InkSoft, Ink))))
-                Text("暂无横版剧照", Modifier.align(Alignment.Center), color = TextSub, fontSize = TypeScale.sp13)
-            }
-            bottomLayer?.takeUnless { isRejectedHeroImage(it.imageUrl) }?.let bottom@{ layer ->
-                val imageOwner = heroItemsById[layer.itemId] ?: return@bottom
-                HeroBackdropImage(
-                    imageUrl = layer.imageUrl,
-                    isPoster = heroCandidatesById[imageOwner.id].orEmpty().any {
-                        it.url == layer.imageUrl && it.source == "poster"
-                    },
-                    onSuccess = { width, height ->
-                        layerImageLoaded(bottomLayer, layer.imageUrl, width, height)
-                    },
-                    onError = { layerImageFailed(bottomLayer, layer.imageUrl) },
-                )
-            }
-            topLayer?.takeUnless { isRejectedHeroImage(it.imageUrl) }?.let top@{ layer ->
-                val imageOwner = heroItemsById[layer.itemId] ?: return@top
-                HeroBackdropImage(
-                    imageUrl = layer.imageUrl,
-                    isPoster = heroCandidatesById[imageOwner.id].orEmpty().any {
-                        it.url == layer.imageUrl && it.source == "poster"
-                    },
-                    wipeProgress = wipeProgress.asState(),
-                    isForward = isForward,
-                    onLoaded = {
-                        if (layer.imageUrl == topLayer?.imageUrl && !isRejectedHeroImage(layer.imageUrl)) topLoaded = true
-                    },
-                    onSuccess = { width, height ->
-                        layerImageLoaded(topLayer, layer.imageUrl, width, height)
-                    },
-                    onError = { layerImageFailed(topLayer, layer.imageUrl) },
-                )
-            }
-        Box(
-            Modifier.align(Alignment.TopCenter).fillMaxWidth().fillMaxHeight(0.62f)
-                .focusRequester(artworkFocus)
-                .focusProperties { up = navFocus; down = playFocus }
-                .onFocusChanged {
-                    if (it.isFocused) focusedHeroAction = HeroActionFocus.ARTWORK
-                    else if (focusedHeroAction == HeroActionFocus.ARTWORK) focusedHeroAction = HeroActionFocus.NONE
-                }
-                .onKeyEvent {
-                    if (it.key != Key.DirectionCenter && it.key != Key.Enter && it.key != Key.NumPadEnter) false
-                    else {
-                        if (it.type == KeyEventType.KeyUp) playFocus.requestFocus()
-                        true
-                    }
-                }
-                .focusable()
-        )
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    0.45f to Ink.copy(alpha = 0f),
-                    1.00f to Ink.copy(alpha = 0.92f),
-                )
-            )
-        )
-        Column(
-            Modifier.align(Alignment.BottomStart).heightIn(max = (heroHeight - 40.dp).coerceAtLeast(0.dp))
-                .padding(start = horizontalInset, bottom = bottomInset)
-                .widthIn(max = titleWidth),
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            Text("为你推荐", color = TextSub, fontSize = TypeScale.sp14, letterSpacing = 3.sp)
-            Spacer(Modifier.height(8.dp))
-            if (!titleLogo.isNullOrBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(titleLogo).crossfade(true).build(),
-                    contentDescription = displayItem.seriesName ?: displayItem.name,
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.BottomStart,
-                    modifier = Modifier.heightIn(max = 96.dp).widthIn(max = 345.dp),
-                )
-            } else {
-                Text(
-                    displayItem.seriesName ?: displayItem.name,
-                    color = TextMain, style = TextStyle(fontSize = TypeScale.sp40, lineHeight = 48.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            val hasOwnRating = (displayItem.rating ?: displayItem.communityRating) != null
-            val ratingText = if (!hasOwnRating) tmdbInfo?.rating?.let { "TMDB ★ %.1f".format(it) } else null
-            val sub = listOfNotNull(
-                displayItem.subtitle.takeIf { it.isNotBlank() },
-                displayItem.genres.take(2).joinToString(" / ").takeIf { it.isNotBlank() },
-                ratingText,
-            ).joinToString("   ")
-            if (sub.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
-                Text(sub, color = TextSub, style = TextStyle(fontSize = TypeScale.sp15, lineHeight = 20.sp, fontWeight = FontWeight.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            displayItem.overview?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    it, color = Color(0xFFC9D5E8), fontSize = TypeScale.sp14, lineHeight = 21.sp,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            androidx.compose.animation.Crossfade(
+                targetState = item, animationSpec = tween(fadeMs), label = "home-hero-description",
+                modifier = Modifier.width(titleWidth),
+            ) { media -> HeroDescription(media, client) }
             Spacer(Modifier.height(14.dp))
-            Row {
-                FocusSurface(
-                    modifier = Modifier.height(52.dp).width(minOf(160.dp, actionWidth)).focusProperties {
-                        right = detailFocus
-                        up = artworkFocus
-                    },
-                    corner = 26.dp,
-                    scaleTo = 1.05f,
-                    focusRequester = playFocus,
-                    onFocusChanged = {
-                        if (it) {
-                            focusedHeroAction = HeroActionFocus.PLAY
-                        } else if (focusedHeroAction == HeroActionFocus.PLAY) {
-                            focusedHeroAction = HeroActionFocus.NONE
-                        }
-                    },
-                    onClick = {
-                        lastInteractionAt = android.os.SystemClock.elapsedRealtime()
-                        if (displayItem.id == item.id) playAction.play(displayItem)
-                    },
-                ) { focused ->
-                    Row(
-                        Modifier.fillMaxSize().background(
-                            Color(0xFFE8ECF2)
-                        ),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF0B1018), modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (playAction.resolving) "解析单集…" else if (displayItem.id != item.id) "切换中…"
-                            else if (displayItem.positionTicks > 0) "继续播放" else "立即播放",
-                            color = Color(0xFF0B1018), fontSize = TypeScale.sp17, fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                FocusSurface(
-                    modifier = Modifier.height(52.dp).width(minOf(136.dp, actionWidth)).focusProperties {
-                        left = playFocus
-                        up = artworkFocus
-                    },
-                    corner = 26.dp,
-                    scaleTo = 1.05f,
-                    focusRequester = detailFocus,
-                    onFocusChanged = {
-                        if (it) {
-                            focusedHeroAction = HeroActionFocus.DETAIL
-                        } else if (focusedHeroAction == HeroActionFocus.DETAIL) {
-                            focusedHeroAction = HeroActionFocus.NONE
-                        }
-                    },
-                    onClick = { playAction.invalidate(); onOpenDetail(displayItem.seriesId ?: displayItem.id) },
-                ) { focused ->
-                    Box(
-                        Modifier.fillMaxSize().background(if (focused) Color(0x24FFFFFF) else Color(0x14FFFFFF)),
-                        contentAlignment = Alignment.Center,
-                    ) { Text("查看详情", color = Color(0xFFE8ECF2), fontSize = TypeScale.sp15) }
-                }
-            }
-        }
-            Column(
-                Modifier.align(if (compact) Alignment.TopEnd else Alignment.BottomEnd).padding(
-                    end = horizontalInset,
-                    top = if (compact) 64.dp else 0.dp,
-                    bottom = if (compact) 0.dp else bottomInset,
-                ),
-                horizontalAlignment = Alignment.End,
+            val focusPadding = 4.dp
+            LazyRow(
+                state = rowState,
+                modifier = Modifier.width(minOf(homeHeroRowWidth().dp + focusPadding, heroWidth - horizontalInset))
+                    .offset(x = -focusPadding)
+                    .focusRequester(artworkFocus)
+                    .focusProperties { enter = { thumbnailFocus[homeHeroSelectedIndex(currentIndex, items.size)] } }
+                    .onFocusChanged { rowHasFocus = it.hasFocus }
+                    .focusGroup(),
+                contentPadding = PaddingValues(focusPadding),
+                horizontalArrangement = Arrangement.spacedBy(HomeHeroSpec.GAP.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items.take(3).forEachIndexed { slot, _ ->
-                        val thumbnailItem = items[(currentIndex + slot) % items.size]
-                        Box(
-                            Modifier.size(width = thumbnailWidth, height = thumbnailWidth * 9 / 16)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(InkSoft)
-                        ) {
-                            HeroThumb(
-                                thumbnailItem, client, tmdbBackdrops[thumbnailItem.id],
-                                failedImages = failedThumbImages[thumbnailItem.id].orEmpty(),
-                                onFailed = { image ->
-                                    failedThumbImages = failedThumbImages +
-                                        (thumbnailItem.id to (failedThumbImages[thumbnailItem.id].orEmpty() + image))
-                                },
-                            )
-                            Box(
-                                Modifier.fillMaxSize().border(
-                                    if (slot == 0) 2.dp else 1.dp,
-                                    if (slot == 0) Accent else Color(0x33FFFFFF),
-                                    RoundedCornerShape(6.dp),
-                                )
-                            )
-                        }
+                itemsIndexed(enrichedItems, key = { _, media -> media.id }) { index, media ->
+                    val selected = currentIndex == index
+                    val interaction = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier.size(HomeHeroSpec.THUMB_WIDTH.dp, HomeHeroSpec.THUMB_HEIGHT.dp)
+                            .graphicsLayer {
+                                scaleX = if (selected) HomeHeroSpec.SELECTED_SCALE else 1f
+                                scaleY = if (selected) HomeHeroSpec.SELECTED_SCALE else 1f
+                            }
+                            .focusRequester(thumbnailFocus[index])
+                            .focusProperties { up = navFocus }
+                            .onFocusChanged {
+                                if (it.isFocused) {
+                                    if (hasReceivedThumbnailFocus || currentIndex != index) selectThumbnail(index)
+                                    hasReceivedThumbnailFocus = true
+                                }
+                            }
+                            .onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) false
+                                else when (event.key) {
+                                    Key.DirectionDown -> { pauseAutomatic(); onNavigateDown() }
+                                    Key.DirectionLeft -> { pauseAutomatic(); index == 0 }
+                                    Key.DirectionRight -> { pauseAutomatic(); index == items.lastIndex }
+                                    else -> false
+                                }
+                            }
+                            .clip(RoundedCornerShape(HomeHeroSpec.CORNER.dp))
+                            .clickable(interactionSource = interaction, indication = null) {
+                                selectThumbnail(index)
+                                onOpenDetail(media.seriesId ?: media.id)
+                            },
+                    ) {
+                        HeroThumb(media, client)
+                        if (selected) Box(Modifier.fillMaxSize().border(
+                            HomeHeroSpec.BORDER.dp, Accent, RoundedCornerShape(HomeHeroSpec.CORNER.dp),
+                        ))
                     }
                 }
             }
@@ -2611,106 +2337,59 @@ private fun Hero(
 }
 
 @Composable
-private fun HeroThumb(
-    item: MediaItem,
-    client: EmbyClient?,
-    tmdbBackdrop: String?,
-    failedImages: Set<String>,
-    onFailed: (String) -> Unit,
-) {
-    val candidates = remember(item, tmdbBackdrop, client) {
-        client?.wideImageCandidates(item, maxWidth = 960, quality = 80, tmdbUrl = tmdbBackdrop).orEmpty()
-    }
-    val candidateIndex = candidates.indexOfFirst { it.url !in failedImages }
-    val candidate = candidates.getOrNull(candidateIndex)
-    val candidateFailed = candidate == null
-    LaunchedEffect(item.id, candidate?.url) {
-        PageLog.add("thumbImg id=${item.id} pick=$candidateIndex failed=$candidateFailed")
-    }
-    fun rejectCandidate() {
-        val image = candidate?.url ?: return
-        if (image in failedImages) return
-        PageLog.add("thumbImg id=${item.id} pick=$candidateIndex failed=true")
-        onFailed(image)
-    }
-    Box(Modifier.fillMaxSize().background(InkSoft)) {
-        if (candidates.isEmpty() || candidateFailed) Icon(Icons.Rounded.Movie, null, tint = TextSub, modifier = Modifier.align(Alignment.Center).size(14.dp))
-        candidate?.let { candidate ->
-            AsyncImage(candidate.url, null, contentScale = ContentScale.Crop,
-                onSuccess = {
-                    val height = it.result.drawable.intrinsicHeight
-                    val width = it.result.drawable.intrinsicWidth
-                    if (width <= 0 || height <= 0 || (candidate.source != "poster" && width <= height)) rejectCandidate()
-                },
-                onError = { rejectCandidate() },
-                modifier = Modifier.fillMaxSize())
+private fun HeroDescription(item: MediaItem, client: EmbyClient?) {
+    val titleLogo = client?.logoUrl(item)
+    var logoReady by remember(item.id, titleLogo) { mutableStateOf(false) }
+    var logoFailed by remember(item.id, titleLogo) { mutableStateOf(false) }
+    Column {
+        Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.BottomStart) {
+            if (!logoReady || logoFailed) Text(
+                item.seriesName ?: item.name,
+                color = TextMain, style = TextStyle(fontSize = TypeScale.sp40, lineHeight = 48.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            if (titleLogo != null && !logoFailed) AsyncImage(
+                model = titleLogo, contentDescription = item.seriesName ?: item.name,
+                contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
+                onSuccess = { logoReady = true }, onError = { logoFailed = true },
+                modifier = Modifier.heightIn(max = 96.dp).widthIn(max = 345.dp),
+            )
         }
+        Spacer(Modifier.height(6.dp))
+        val metadata = listOfNotNull(
+            item.year?.toString(),
+            item.genres.take(2).joinToString(" / ").takeIf(String::isNotBlank),
+            (item.communityRating ?: item.rating)?.let { "★ %.1f".format(it) },
+        ).joinToString("   ")
+        Text(metadata, color = TextSub, style = TextStyle(fontSize = TypeScale.sp15, lineHeight = 20.sp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.height(20.dp))
+        Spacer(Modifier.height(8.dp))
+        Text(item.overview.orEmpty(), color = Color(0xFFC9D5E8), fontSize = TypeScale.sp14, lineHeight = 21.sp,
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().height(42.dp))
     }
 }
 
 @Composable
-private fun HeroBackdropImage(
-    imageUrl: String,
-    isPoster: Boolean,
-    wipeProgress: State<Float>? = null,
-    isForward: Boolean = true,
-    onLoaded: () -> Unit = {},
-    onSuccess: (Int, Int) -> Unit = { _, _ -> },
-    onError: () -> Unit = {},
-) {
+private fun HeroThumb(item: MediaItem, client: EmbyClient?) {
     val context = LocalContext.current
-    val request = remember(imageUrl) {
-        ImageRequest.Builder(context).data(imageUrl).crossfade(false).build()
-    }
-    val wipeModifier = if (wipeProgress == null) Modifier else Modifier
-        .graphicsLayer {
-            val progress = wipeProgress.value
-            translationX = (if (isForward) 1f else -1f) * 18.dp.toPx() * (1f - progress)
-            clip = true
-            compositingStrategy = if (progress > 0f && progress < 1f) {
-                CompositingStrategy.Offscreen
-            } else {
-                CompositingStrategy.Auto
-            }
+    var drawable by remember(item.id, client) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
+    LaunchedEffect(item, client) {
+        val c = client ?: return@LaunchedEffect
+        val loaded = loadHomeHeroImage(homeHeroImageCandidates(c, item, 384)) { candidate ->
+            (context.imageLoader.execute(ImageRequest.Builder(context).data(candidate.url).size(384, 216)
+                .crossfade(false).build()) as? coil.request.SuccessResult)?.drawable
         }
-        .drawWithContent {
-            val progress = wipeProgress.value
-            if (progress <= 0f) return@drawWithContent
-            drawContent()
-            if (progress < 1f) {
-                val softEdge = 36.dp.toPx()
-                val edge = if (isForward) size.width * progress else size.width * (1f - progress)
-                val startX = if (isForward) (edge - softEdge).coerceAtLeast(0f) else edge
-                val endX = if (isForward) edge else (edge + softEdge).coerceAtMost(size.width)
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = if (isForward) listOf(Color.White, Color.Transparent)
-                        else listOf(Color.Transparent, Color.White),
-                        startX = startX,
-                        endX = endX.coerceAtLeast(startX + 0.1f),
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-        }
-    Box(Modifier.fillMaxSize().then(wipeModifier)) {
-        AsyncImage(
-            model = request,
-            contentDescription = null,
-            contentScale = if (isPoster) ContentScale.Fit else ContentScale.Crop,
-            alignment = Alignment.Center,
-            onSuccess = {
-                val width = it.result.drawable.intrinsicWidth
-                val height = it.result.drawable.intrinsicHeight
-                onSuccess(width, height)
-                // The caller may reject a portrait candidate, but the wipe must always leave
-                // the loading state so the previous image can remain visible during fallback.
-                onLoaded()
-            },
-            onError = { onError() },
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (loaded != null) drawable = loaded.second
     }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(InkSoft, Ink)))) {
+        AsyncImage(drawable, contentDescription = item.seriesName ?: item.name,
+            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun HeroBackdropImage(drawable: android.graphics.drawable.Drawable) {
+    AsyncImage(drawable, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
 }
 
 @Composable
