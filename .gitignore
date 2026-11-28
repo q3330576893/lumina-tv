@@ -26,3 +26,11 @@ Thumbs.db
 # JVM 崩溃转储
 hs_err_pid*
 *.mdmp
+
+# 本地过程文档（工单/交付说明/评审），不纳入仓库
+*-交付说明.md
+CODEX-*.md
+最终优化工单*.md
+调研*.md
+优化建议*.md
+S-自检报告.md
