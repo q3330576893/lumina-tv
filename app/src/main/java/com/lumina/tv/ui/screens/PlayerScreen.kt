@@ -1,9 +1,5 @@
 package com.lumina.tv.ui.screens
 
-import com.lumina.tv.ui.rememberPreferenceState
-
-import com.lumina.tv.ui.theme.*
-
 import com.lumina.tv.data.catchingRequest
 import com.lumina.tv.data.PlaybackStartIntent
 import com.lumina.tv.data.playbackReloadIntent
@@ -53,6 +49,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -121,10 +118,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -181,6 +180,7 @@ import com.lumina.tv.data.wideImageCandidates
 import com.lumina.tv.data.chooseSimilar
 import com.lumina.tv.data.toSourceOption
 import com.lumina.tv.ui.components.FocusSurface
+import com.lumina.tv.ui.components.GlassPanel
 import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.Accent2
 import com.lumina.tv.ui.theme.TextMain
@@ -617,13 +617,13 @@ fun PlayerScreen(
     var seekHint by remember { mutableStateOf<String?>(null) }
     var currentResolution by remember { mutableStateOf<String?>(null) }
     val seekStepMs = seekStepSeconds * 1000L
-    var subScale by rememberPreferenceState(AppRuntime.prefs, "subtitle_scale", { AppRuntime.prefs?.subtitleScale ?: 1.0f }, { AppRuntime.prefs?.subtitleScale = it })
-    var subtitleColor by rememberPreferenceState(AppRuntime.prefs, "subtitle_color", { AppRuntime.prefs?.subtitleColor ?: android.graphics.Color.WHITE }, { AppRuntime.prefs?.subtitleColor = it })
-    var subtitleOutline by rememberPreferenceState(AppRuntime.prefs, "subtitle_outline", { AppRuntime.prefs?.subtitleOutline ?: true }, { AppRuntime.prefs?.subtitleOutline = it })
-    var subtitlePosition by rememberPreferenceState(AppRuntime.prefs, "subtitle_position", { AppRuntime.prefs?.subtitlePosition ?: 0.08f }, { AppRuntime.prefs?.subtitlePosition = it })
-    var subtitleBg by rememberPreferenceState(AppRuntime.prefs, "subtitle_bg", { AppRuntime.prefs?.subtitleBg ?: false }, { AppRuntime.prefs?.subtitleBg = it })
+    var subScale by remember { mutableFloatStateOf(AppRuntime.prefs?.subtitleScale ?: 1.0f) }
+    var subtitleColor by remember { mutableIntStateOf(AppRuntime.prefs?.subtitleColor ?: android.graphics.Color.WHITE) }
+    var subtitleOutline by remember { mutableStateOf(AppRuntime.prefs?.subtitleOutline ?: true) }
+    var subtitlePosition by remember { mutableFloatStateOf(AppRuntime.prefs?.subtitlePosition ?: 0.08f) }
+    var subtitleBg by remember { mutableStateOf(AppRuntime.prefs?.subtitleBg ?: false) }
     var subtitlePreference by remember(item.id) { mutableStateOf(AppRuntime.prefs?.subtitlePreferenceFor(item.id, playbackSource)) }
-    var subtitleOffsetMs by rememberPreferenceState(AppRuntime.prefs, "subtitle_offset_ms", { AppRuntime.prefs?.subtitleOffsetMs ?: 0L }, { AppRuntime.prefs?.subtitleOffsetMs = it })
+    var subtitleOffsetMs by remember { mutableLongStateOf(AppRuntime.prefs?.subtitleOffsetMs ?: 0L) }
     var seekHoldActive by remember { mutableStateOf(false) }
     var hiddenInputState by remember(item.id) { mutableStateOf(HiddenPlaybackInputState()) }
     var seekInFlight by remember { mutableStateOf(false) }
@@ -2556,15 +2556,10 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(mpvBackend, subScale, subtitleColor, subtitleOutline, subtitlePosition, subtitleBg) {
-        val subtitleSp = when { subScale >= 2.3f -> 38.4f; subScale >= 1.9f -> 32f; subScale >= 1.5f -> 25.6f; subScale >= 1.2f -> 20.8f; else -> 16f }
-        mpvBackend?.setSubtitleFontSize((subtitleSp * context.resources.displayMetrics.density).toInt())
-        mpvBackend?.setSubtitleStyle(subtitleColor, subtitleOutline, subtitlePosition, subtitleBg)
-    }
-
     LaunchedEffect(exo, mpvBackend, subtitleOffsetMs) {
         subtitleRenderersFactory.subtitleOffsetMs = subtitleOffsetMs
         mpvBackend?.setSubtitleOffset(subtitleOffsetMs)
+        AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
     }
 
     LaunchedEffect(activeEngine, mpvBackend, resizeMode) {
@@ -3899,7 +3894,7 @@ fun PlayerScreen(
     }
     val pauseIndicatorAlpha by animateFloatAsState(
         targetValue = if (pauseIndicatorUntil > android.os.SystemClock.elapsedRealtime() && !optionMenu && error == null) 1f else 0f,
-        animationSpec = tween(TvMotion.PRESS),
+        animationSpec = tween(120),
         label = "pauseIndicatorAlpha",
     )
 
@@ -3915,7 +3910,7 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(controlsVisible, optionMenu, quickPanel, hiddenInputState.active) {
-        androidx.compose.runtime.withFrameNanos { }
+        delay(80)
         if (!optionMenu && quickPanel == QuickPanel.NONE &&
             android.os.SystemClock.elapsedRealtime() >= restoreMenuFocusUntil
         ) {
@@ -4020,7 +4015,7 @@ fun PlayerScreen(
         restoreMenuFocusUntil = android.os.SystemClock.elapsedRealtime() + 300L
         optionMenu = false
         scope.launch {
-            androidx.compose.runtime.withFrameNanos { }
+            delay(80)
             runCatching { menuFocus.requestFocus() }
         }
     }
@@ -4036,7 +4031,7 @@ fun PlayerScreen(
         when {
             chapterPanel -> {
                 chapterPanel = false
-                scope.launch { androidx.compose.runtime.withFrameNanos { }; runCatching { menuFocus.requestFocus() } }
+                scope.launch { delay(80); runCatching { menuFocus.requestFocus() } }
             }
             optionMenu -> closeOptionMenu()
             quickPanel != QuickPanel.NONE -> {
@@ -4058,7 +4053,7 @@ fun PlayerScreen(
     }
 
     Box(
-        Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Canvas).onPreviewKeyEvent { event ->
+        Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
             val now = android.os.SystemClock.elapsedRealtime()
             if (now < inputSilenceUntil) return@onPreviewKeyEvent true
             if (passthroughPromptVisible) {
@@ -4281,13 +4276,13 @@ fun PlayerScreen(
                     )
                 }
                 if (bufferingImage == null) {
-                    Box(Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Canvas))
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF263142), Color(0xFF10141D)))))
                     Text(item.seriesName ?: item.name, color = TextMain, fontSize = TypeScale.sp24, maxLines = 2,
                         modifier = Modifier.align(Alignment.Center).padding(horizontal = 40.dp))
                     Text("暂无横版剧照", color = TextSub, fontSize = TypeScale.sp13,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
                 }
-                Box(Modifier.fillMaxSize().luminaScrim(BackdropShade.Darken))
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = Accent, strokeWidth = 2.5.dp, modifier = Modifier.size(36.dp))
                     Spacer(Modifier.height(10.dp))
@@ -4311,7 +4306,7 @@ fun PlayerScreen(
                 color = Color(0xFFFFD28A),
                 fontSize = TypeScale.sp12,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp)
-                    .luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(6.dp))
+                    .background(Color(0xAA10141D), RoundedCornerShape(6.dp))
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -4324,7 +4319,7 @@ fun PlayerScreen(
                 color = Color(0xFFFFD28A),
                 fontSize = TypeScale.sp12,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 132.dp)
-                    .luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(6.dp))
+                    .background(Color(0xAA10141D), RoundedCornerShape(6.dp))
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -4342,7 +4337,7 @@ fun PlayerScreen(
                         beginManualAttempt()
                         requestPlaybackReload(sessionGeneration)
                     }) { focused ->
-                        Box(Modifier.fillMaxSize().luminaStatus(if (focused) Accent.copy(alpha = .9f) else Color(0x22FFFFFF), shape = RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().background(if (focused) Accent.copy(alpha = .9f) else Color(0x22FFFFFF), RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
                             Text("重试", color = if (focused) Color(0xFF06101F) else TextMain, fontSize = TypeScale.sp12)
                         }
                     }
@@ -4370,7 +4365,7 @@ fun PlayerScreen(
                                 requestPlaybackReload(sessionGeneration)
                             }
                         }) { focused ->
-                            Box(Modifier.fillMaxSize().luminaStatus(if (focused) Accent.copy(alpha = .9f) else Color(0x22FFFFFF), shape = RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxSize().background(if (focused) Accent.copy(alpha = .9f) else Color(0x22FFFFFF), RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
                                 Text("换源", color = if (focused) Color(0xFF06101F) else TextMain, fontSize = TypeScale.sp12)
                             }
                         }
@@ -4382,13 +4377,13 @@ fun PlayerScreen(
                         reloadForceTranscode = true
                         requestPlaybackReload(sessionGeneration)
                     }) { focused ->
-                        Box(Modifier.fillMaxSize().luminaStatus(if (focused) Accent.copy(alpha = .9f) else Color(0x22FFFFFF), shape = RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().background(if (focused) Accent.copy(alpha = .9f) else Color(0x22FFFFFF), RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
                             Text("立即切换转码", color = if (focused) Color(0xFF06101F) else TextMain, fontSize = TypeScale.sp12)
                         }
                     }
                     }
                     FocusSurface(Modifier.width(164.dp).height(40.dp), corner = 20.dp, onClick = { showDiagExport = true }) { focused ->
-                        Box(Modifier.fillMaxSize().luminaStatus(if (focused) Color(0x2EFFFFFF) else Color(0x22FFFFFF), shape = RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().background(if (focused) Color(0x2EFFFFFF) else Color(0x22FFFFFF), RoundedCornerShape(20.dp)), contentAlignment = Alignment.Center) {
                             Text("导出诊断包", color = if (focused) Accent else TextMain, fontSize = TypeScale.sp12)
                         }
                     }
@@ -4398,8 +4393,8 @@ fun PlayerScreen(
         }
 
         if (chapterPanel && chapters.isNotEmpty()) {
-            Box(Modifier.fillMaxSize().luminaScrim(BackdropShade.Modal), contentAlignment = Alignment.Center) {
-                LuminaSurface(SurfaceLevel.Overlay, Modifier.width(520.dp).heightIn(max = 560.dp), shape = RoundedCornerShape(TvTokens.ModalCorner)) {
+            Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+                GlassPanel(Modifier.width(520.dp).heightIn(max = 560.dp), corner = 20.dp, fillColor = Color(0xD910141D)) {
                     Column(Modifier.padding(18.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("章节与片段", color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)
@@ -4413,7 +4408,7 @@ fun PlayerScreen(
                                     chapterPanel = false
                                     controlsVisible = true
                                 }) { focused ->
-                                    Row(Modifier.fillMaxSize().luminaStatus(if (focused) Color(0x33FFFFFF) else Color(0x12FFFFFF), shape = RoundedCornerShape(8.dp)).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Row(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x12FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Text(formatTime(chapter.startMs), color = Accent, fontSize = TypeScale.sp12)
                                         Spacer(Modifier.width(12.dp))
                                         Text(chapter.name, color = TextMain, fontSize = TypeScale.sp12, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -4437,7 +4432,7 @@ fun PlayerScreen(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.BottomCenter)
                     .padding(bottom = 132.dp)
-                    .luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(8.dp))
+                    .background(Color(0xCC000000), RoundedCornerShape(8.dp))
                     .padding(horizontal = 14.dp, vertical = 7.dp),
             )
         }
@@ -4452,7 +4447,7 @@ fun PlayerScreen(
                 color = TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.Bold,
                 modifier = Modifier
                     .padding(top = 24.dp)
-                    .luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(16.dp))
+                    .background(Color(0x99000000), RoundedCornerShape(16.dp))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
@@ -4463,7 +4458,7 @@ fun PlayerScreen(
                 Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 36.dp, bottom = 96.dp)
-                    .luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(16.dp))
+                    .background(Color(0xE6070A12), RoundedCornerShape(16.dp))
                     .padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
                 Column {
@@ -4480,23 +4475,27 @@ fun PlayerScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FocusSurface(
                             modifier = Modifier.height(34.dp).width(96.dp),
-                            corner = 17.dp, scaleTo = TvTokenValues.FOCUS_SCALE,
+                            corner = 17.dp, scaleTo = 1.04f,
                             onClick = {
                                 switchEpisode(ne)
                             },
                         ) { focused ->
                             Box(
-                                Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(17.dp)),
+                                Modifier.fillMaxSize().background(
+                                    Accent.copy(alpha = if (focused) 1f else 0.9f), RoundedCornerShape(17.dp)
+                                ),
                                 contentAlignment = Alignment.Center,
                             ) { Text("立即播放", color = Color(0xFF06101F), fontSize = TypeScale.sp12, fontWeight = FontWeight.Bold) }
                         }
                         FocusSurface(
                             modifier = Modifier.height(34.dp).width(80.dp),
-                            corner = 17.dp, scaleTo = TvTokenValues.FOCUS_SCALE,
+                            corner = 17.dp, scaleTo = 1.04f,
                             onClick = { cancelCreditsCountdown("cancel-button", allowRestart = false) },
                         ) { focused ->
                             Box(
-                                Modifier.fillMaxSize().luminaStatus(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF), shape = RoundedCornerShape(17.dp)),
+                                Modifier.fillMaxSize().background(
+                                    if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF), RoundedCornerShape(17.dp)
+                                ),
                                 contentAlignment = Alignment.Center,
                             ) { Text("取消", color = TextMain, fontSize = TypeScale.sp12) }
                         }
@@ -4549,13 +4548,13 @@ fun PlayerScreen(
                                     }
                                     ev.type == KeyEventType.KeyDown && nativeCode == android.view.KeyEvent.KEYCODE_PAGE_UP -> {
                                         subtitleOffsetMs = (subtitleOffsetMs - 250L).coerceIn(-10_000L, 10_000L)
-
+                                        AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
                                         seekHint = "字幕偏移 ${subtitleOffsetMs}ms"
                                         true
                                     }
                                     ev.type == KeyEventType.KeyDown && nativeCode == android.view.KeyEvent.KEYCODE_PAGE_DOWN -> {
                                         subtitleOffsetMs = (subtitleOffsetMs + 250L).coerceIn(-10_000L, 10_000L)
-
+                                        AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
                                         seekHint = "字幕偏移 ${subtitleOffsetMs}ms"
                                         true
                                     }
@@ -4578,7 +4577,9 @@ fun PlayerScreen(
                 onClick = { seekPlayerTo(maxOf(position, introSeconds * 1000L)) },
             ) { focused ->
                 Box(
-                    Modifier.fillMaxSize().luminaStatus(if (focused) Color(0xCC070A12) else Color(0x99070A12), shape = RoundedCornerShape(20.dp)),
+                    Modifier.fillMaxSize().background(
+                        if (focused) Color(0xCC070A12) else Color(0x99070A12), RoundedCornerShape(20.dp)
+                    ),
                     contentAlignment = Alignment.Center,
                 ) { Text("跳过片头 »", color = TextMain, fontSize = TypeScale.sp13) }
             }
@@ -4586,14 +4587,14 @@ fun PlayerScreen(
 
         AnimatedVisibility(
             visible = controlsOverlayVisible,
-            enter = fadeIn(animationSpec = tween(TvMotion.CATEGORY)),
-            exit = if (isBufferingForDisplay) ExitTransition.None else fadeOut(animationSpec = tween(TvMotion.CATEGORY)),
+            enter = fadeIn(animationSpec = tween(200)),
+            exit = if (isBufferingForDisplay) ExitTransition.None else fadeOut(animationSpec = tween(200)),
         ) {
             Box(Modifier.fillMaxSize()) {
                 Column(
                     Modifier.align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .luminaSurface(SurfaceLevel.Floating)
+                        .background(Brush.verticalGradient(listOf(Color(0x00070A12), Color(0xE6070A12))))
                         .padding(horizontal = 36.dp, vertical = 18.dp),
                 ) {
                     val frame = previewFrame
@@ -4605,7 +4606,7 @@ fun PlayerScreen(
                                 .coerceIn(0.dp, (maxWidth - previewWidth).coerceAtLeast(0.dp))
                             Box(
                                 Modifier.offset(x = x).width(previewWidth).height(90.dp)
-                                    .luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(6.dp)),
+                                    .background(Color(0xE6070A12), RoundedCornerShape(6.dp)),
                             ) {
                                 AsyncImage(
                                     model = frame,
@@ -4623,7 +4624,7 @@ fun PlayerScreen(
                                     fontSize = TypeScale.sp11,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                        .luminaSurface(SurfaceLevel.Floating).padding(vertical = 3.dp),
+                                        .background(Color(0xAA070A12)).padding(vertical = 3.dp),
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 )
                             }
@@ -4786,8 +4787,8 @@ fun PlayerScreen(
             Column(
                 Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 164.dp)
                     .width(panelWidth).heightIn(max = 300.dp)
-                    .luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(16.dp))
-                    .luminaBoundary(RoundedCornerShape(16.dp))
+                    .background(Color(0xF20B1018), RoundedCornerShape(16.dp))
+                    .border(1.dp, Color(0x553B4655), RoundedCornerShape(16.dp))
                     .padding(14.dp),
             ) {
                 Text(
@@ -4819,14 +4820,17 @@ fun PlayerScreen(
                                         right = if (item.seriesId != null) episodeFocus else menuFocus
                                     },
                                 corner = 8.dp,
-                                scaleTo = TvTokenValues.FOCUS_SCALE,
+                                scaleTo = 1.08f,
                                 onClick = {
                                     selectUserSpeed(s)
                                     closeQuickPanel(speedFocus)
                                 },
                             ) { focused ->
                                 Box(
-                                    Modifier.fillMaxSize().luminaStatus(if (active) Accent else if (focused) Color(0x55FFFFFF) else Color(0x18FFFFFF), shape = RoundedCornerShape(8.dp)),
+                                    Modifier.fillMaxSize().background(
+                                        if (active) Accent else if (focused) Color(0x55FFFFFF) else Color(0x18FFFFFF),
+                                        RoundedCornerShape(8.dp),
+                                    ).then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
@@ -4853,12 +4857,18 @@ fun PlayerScreen(
                                     Modifier.height(40.dp)
                                         .widthIn(min = 64.dp)
                                         .clip(RoundedCornerShape(8.dp))
-                                        .luminaStatus(when {
+                                        .background(
+                                            when {
                                                 active -> Accent
                                                 seasonFocused -> Color(0x33FFFFFF)
                                                 else -> Color(0x14FFFFFF)
-                                            })
-                                        .luminaBoundary(RoundedCornerShape(8.dp), seasonFocused)
+                                            }
+                                        )
+                                        .border(
+                                            if (seasonFocused) 2.dp else 1.dp,
+                                            if (seasonFocused) Color.White else Color(0x22FFFFFF),
+                                            RoundedCornerShape(8.dp),
+                                        )
                                         .focusRequester(seasonFocus)
                                         .focusProperties {
                                             left = FocusRequester.Default
@@ -4950,7 +4960,7 @@ fun PlayerScreen(
                                                 down = if (index / 5 == quickEpisodes.lastIndex / 5) triggerFocus else FocusRequester.Default
                                             },
                                         corner = 6.dp,
-                                        scaleTo = TvTokenValues.FOCUS_SCALE,
+                                        scaleTo = 1.08f,
                                         onFocusChanged = { if (it) quickContentHasFocus = true },
                                         onClick = {
                                             if (active) {
@@ -4962,7 +4972,10 @@ fun PlayerScreen(
                                         },
                                     ) { focused ->
                                         Box(
-                                            Modifier.fillMaxSize().luminaStatus(if (active) Accent else if (focused) Color(0x55FFFFFF) else Color(0x18FFFFFF), shape = RoundedCornerShape(6.dp)),
+                                            Modifier.fillMaxSize().background(
+                                                if (active) Accent else if (focused) Color(0x55FFFFFF) else Color(0x18FFFFFF),
+                                                RoundedCornerShape(6.dp),
+                                            ).then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Text(
@@ -4986,7 +4999,7 @@ fun PlayerScreen(
             Text(
                 "再按一次返回退出播放",
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp)
-                    .luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(18.dp))
+                    .background(Color(0xCC0B1018), RoundedCornerShape(18.dp))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 color = TextMain,
                 fontSize = TypeScale.sp12,
@@ -5172,11 +5185,11 @@ fun PlayerScreen(
                 onSubtitleOffset = {
                     subtitleOffsetMs = it.coerceIn(-10_000L, 10_000L)
                     mpvBackend?.setSubtitleOffset(subtitleOffsetMs)
-
+                    AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
                 },
                 onSubScale = {
                     subScale = it
-
+                    AppRuntime.prefs?.subtitleScale = it
                     val subtitleSp = when { it >= 2.3f -> 38.4f; it >= 1.9f -> 32f; it >= 1.5f -> 25.6f; it >= 1.2f -> 20.8f; else -> 16f }
                     mpvBackend?.setSubtitleFontSize((subtitleSp * context.resources.displayMetrics.density).toInt())
                 },
@@ -5240,7 +5253,7 @@ fun PlayerScreen(
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 156.dp),
         ) {
             Column(
-                Modifier.luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.background(Color(0xE6070A12), RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -5252,17 +5265,17 @@ fun PlayerScreen(
                     )
                     Text("$playerVolumePercent%", color = TextMain, fontSize = TypeScale.sp14, fontWeight = FontWeight.SemiBold)
                 }
-                Box(Modifier.width(150.dp).height(4.dp).luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(2.dp))) {
+                Box(Modifier.width(150.dp).height(4.dp).background(Color(0x44FFFFFF), RoundedCornerShape(2.dp))) {
                     Box(
                         Modifier.fillMaxWidth(playerVolumePercent / 100f).fillMaxHeight()
-                            .luminaStatus(Accent, shape = RoundedCornerShape(2.dp)),
+                            .background(Accent, RoundedCornerShape(2.dp)),
                     )
                 }
             }
         }
         if (passthroughPromptVisible) {
-            Box(Modifier.fillMaxSize().luminaScrim(BackdropShade.Modal), contentAlignment = Alignment.Center) {
-                LuminaSurface(SurfaceLevel.Overlay, Modifier.width(520.dp), shape = RoundedCornerShape(TvTokens.ModalCorner)) {
+            Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+                GlassPanel(Modifier.width(520.dp), corner = 8.dp, fillColor = Color(0xF018202B)) {
                     Text(
                         "当前观测到编码直通路径，音量可能由电视/功放控制；按 OK 尝试其他输出策略",
                         Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
@@ -5273,13 +5286,13 @@ fun PlayerScreen(
             }
         }
         audioDecodeNotice?.let { notice ->
-            Text(notice, Modifier.align(Alignment.BottomEnd).padding(24.dp).luminaSurface(SurfaceLevel.Floating, shape = RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), color = TextMain, fontSize = TypeScale.sp11)
+            Text(notice, Modifier.align(Alignment.BottomEnd).padding(24.dp).background(Color(0xAA10141D), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), color = TextMain, fontSize = TypeScale.sp11)
             LaunchedEffect(notice) { delay(3_000); audioDecodeNotice = null }
         }
     }
     if (showMpvConfirm) {
-        Box(Modifier.fillMaxSize().luminaScrim(BackdropShade.Modal), contentAlignment = Alignment.Center) {
-            LuminaSurface(SurfaceLevel.Overlay, Modifier.width(480.dp), shape = RoundedCornerShape(TvTokens.ModalCorner)) {
+        Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
+            GlassPanel(Modifier.width(480.dp), corner = 18.dp, fillColor = Color(0xF018202B)) {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("Media3 无法播放该片，是否尝试 mpv 内核？", color = TextMain, fontSize = TypeScale.sp17)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -5291,7 +5304,7 @@ fun PlayerScreen(
                             reloadForceTranscode = false
                             requestPlaybackReload(sessionGeneration)
                         }) { focused ->
-                            Box(Modifier.fillMaxSize().luminaStatus(if (focused) Accent else Color(0x22FFFFFF), shape = RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxSize().background(if (focused) Accent else Color(0x22FFFFFF), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                                 Text("尝试", color = if (focused) Color(0xFF06101F) else TextMain)
                             }
                         }
@@ -5300,7 +5313,7 @@ fun PlayerScreen(
                             showMpvConfirm = false
                             reportError("Media3 播放失败。可导出诊断包或手动切换播放内核。")
                         }) { focused ->
-                            Box(Modifier.fillMaxSize().luminaStatus(if (focused) Color(0x33FFFFFF) else Color(0x12FFFFFF), shape = RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x12FFFFFF), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                                 Text("取消", color = TextMain)
                             }
                         }
@@ -5336,14 +5349,14 @@ private fun OsdIconButton(
             down = play
         },
         corner = 6.dp,
-        scaleTo = TvTokenValues.FOCUS_SCALE,
+        scaleTo = 1.15f,
         onFocusChanged = onFocusChanged,
         onClick = onClick,
     ) { focused ->
         Box(
             Modifier.fillMaxSize()
-                .luminaStatus(if (focused) Color(0xFFE8ECF2) else Color(0x22FFFFFF), shape = RoundedCornerShape(6.dp))
-                ,
+                .background(if (focused) Color(0xFFE8ECF2) else Color(0x22FFFFFF), RoundedCornerShape(6.dp))
+                .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

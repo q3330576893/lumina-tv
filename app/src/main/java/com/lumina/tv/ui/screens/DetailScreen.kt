@@ -1,22 +1,17 @@
-@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-
 package com.lumina.tv.ui.screens
 
-import com.lumina.tv.ui.theme.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
@@ -68,18 +63,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,6 +89,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -131,6 +124,7 @@ import com.lumina.tv.player.sourceHint
 import com.lumina.tv.data.TmdbClient
 import com.lumina.tv.diag.PageLog
 import com.lumina.tv.ui.components.FocusSurface
+import com.lumina.tv.ui.components.FocusScale
 import com.lumina.tv.ui.components.LoadingView
 import com.lumina.tv.ui.components.PosterCard
 import com.lumina.tv.ui.components.DetailHeroParallax
@@ -156,11 +150,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
 import com.lumina.tv.data.catchingRequest
 import com.lumina.tv.data.withRequestBudget
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.lumina.tv.ui.components.GlassPanel
+import com.lumina.tv.ui.components.FrostPanel
 import dev.chrisbanes.haze.HazeState
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.Lifecycle
@@ -544,7 +539,6 @@ fun DetailScreen(
     var focusedRelatedId by rememberSaveable(id) { mutableStateOf<String?>(null) }
     val castRowState = rememberLazyListState()
     val similarRowState = rememberLazyListState()
-
     val detailScrollState = rememberScrollState()
     val playFocus = remember { FocusRequester() }
     val overviewFocus = remember { FocusRequester() }
@@ -700,7 +694,7 @@ fun DetailScreen(
             loadFailed = !itemNotFound
             return@LaunchedEffect
         }
-        val it0 = main?.takeIf { it.id.isNotBlank() }
+        val it0 = main
         item = it0
         if (it0 != null) {
             favoriteAction.syncFromServer(it0.isFavorite)
@@ -980,7 +974,7 @@ fun DetailScreen(
             withFrameNanos { }
             focused = playButtonFocused
             if (focused) break
-            if (attempt < 2) withFrameNanos { }
+            if (attempt < 2) delay(120)
         }
         if (!focused) PageLog.add("focus=play-failed")
     }
@@ -989,7 +983,7 @@ fun DetailScreen(
         if (showSourceMenu) {
             sourceMenuWasOpen = true
         } else if (sourceMenuWasOpen) {
-            withFrameNanos { }
+            delay(120)
             catchingRequest { sourceFocus.requestFocus() }
             sourceMenuWasOpen = false
         }
@@ -1048,7 +1042,7 @@ fun DetailScreen(
 
     Box(
         Modifier
-            .fillMaxSize().luminaSurface(SurfaceLevel.Canvas)
+            .fillMaxSize()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
                     when (ev.key) {
@@ -1106,31 +1100,51 @@ fun DetailScreen(
                 loopWholeItem = detailPreviewIsTrailer,
                 modifier = Modifier.fillMaxSize(),
             )
-            // Canvas uses one static mask in every effect tier.
-            Box(Modifier.fillMaxSize().luminaScrim(BackdropShade.Detail))
+            // 模糊海报 → 主色铺满：重模糊后叠深色渐层，页面颜色随封面走
+            val videoPlaying = detailVideoPlaying
+            val v0 by animateColorAsState(if (videoPlaying) Color(0x00000000) else Color(0x4D000000), tween(500), label = "detailMaskTop")
+            val v1 by animateColorAsState(if (videoPlaying) Color(0x33000000) else Color(0x99000000), tween(500), label = "detailMaskUpper")
+            val v2 by animateColorAsState(Color(0x99000000), tween(500), label = "detailMaskLower")
+            val v3 by animateColorAsState(if (videoPlaying) Color(0xCC000000) else Color(0xF20B0A09), tween(500), label = "detailMaskBottom")
+            val h0 by animateColorAsState(if (videoPlaying) Color(0x99000000) else Color(0xCC000000), tween(500), label = "detailMaskLeft")
+            val h1 by animateColorAsState(if (videoPlaying) Color(0x33000000) else Color(0x4D000000), tween(500), label = "detailMaskCenter")
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(v0, v1, v2, v3))))
+            Box(Modifier.fillMaxWidth(if (videoPlaying) 0.7f else 1f).fillMaxSize().background(
+                Brush.horizontalGradient(listOf(h0, h1, Color(0x00000000)))
+            ))
         }
 
-        val contentState = detailContentState(loading, itemNotFound, loadFailed, item)
-        if (contentState == DetailContentState.LOADING) {
+        if (loading) {
             LoadingView(text = "正在读取详情…")
-        } else if (contentState != DetailContentState.READY) {
-            DetailUnavailable(contentState, Modifier.align(Alignment.Center), onBack) {
-                loading = true
-                loadFailed = false
-                itemNotFound = false
-                detailRetry++
+        } else if (itemNotFound) {
+            LoadingView(text = "\u672a\u627e\u5230\u8be5\u5185\u5bb9")
+        } else if (loadFailed) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("\u52a0\u8f7d\u5931\u8d25", color = TextMain, fontSize = TypeScale.sp16)
+                Spacer(Modifier.height(14.dp))
+                FocusSurface(Modifier.width(156.dp).height(42.dp), corner = 12.dp, requestFocus = true, onClick = {
+                    loading = true
+                    loadFailed = false
+                    detailRetry++
+                }) { focused ->
+                    Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                        Text("\u70b9\u51fb\u91cd\u8bd5", color = TextMain, fontSize = TypeScale.sp13)
+                    }
+                }
             }
+        } else if (item == null) {
+            LoadingView(text = "未找到该内容")
         } else {
             Column(Modifier.fillMaxSize().padding(top = 40.dp)) {
                 CompositionLocalProvider(LocalBringIntoViewSpec provides DetailNoBringIntoViewSpec) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(detailScrollState)
-                            .tvPagePadding().padding(bottom = 24.dp)
+                            .padding(start = 48.dp, end = 48.dp, bottom = 24.dp)
                     ) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .luminaSurface(SurfaceLevel.Content, shape = RoundedCornerShape(26.dp))
+                            .background(Color(0x14FFFFFF), RoundedCornerShape(26.dp))
                             .padding(20.dp)
                             .focusGroup()
                             .onFocusChanged { topRegionFocused = it.hasFocus }
@@ -1199,14 +1213,17 @@ fun DetailScreen(
                         it0.overview?.let {
                             Box(
                                 Modifier.fillMaxWidth()
-                                    .animateContentSize(animationSpec = tween(TvMotion.CATEGORY))
+                                    .animateContentSize(animationSpec = tween(260))
                                     .focusRequester(overviewFocus)
                                     .focusProperties {
                                         up = FocusRequester.Cancel
                                         down = playFocus
                                     }
                                     .onFocusChanged { overviewFocused = it.isFocused }
-                                    .luminaSurface(SurfaceLevel.Content, RoundedCornerShape(12.dp), focused = overviewFocused)
+                                    .background(
+                                        if (overviewFocused) Color(0x14FFFFFF) else Color.Transparent,
+                                        RoundedCornerShape(12.dp),
+                                    )
                                     .clickable { overviewExpanded = !overviewExpanded }
                                     .focusable(),
                             ) {
@@ -1229,13 +1246,13 @@ fun DetailScreen(
                         }
                         Spacer(Modifier.height(18.dp))
                         Row(
-                            Modifier.fillMaxWidth().focusGroup().focusProperties {
+                            Modifier.focusGroup().focusProperties {
                                 up = if (it0.overview != null) overviewFocus else FocusRequester.Cancel
                             },
                         ) {
                             FocusSurface(
-                                modifier = Modifier.heightIn(min = 52.dp).widthIn(min = 160.dp, max = 280.dp).focusProperties {
-                                    if (it0.positionTicks > 0L) down = playFromStartFocus
+                                modifier = Modifier.height(52.dp).width(128.dp).focusProperties {
+                                    if (it0.positionTicks > 0L) right = playFromStartFocus
                                 },
                                 corner = 23.dp,
                                 focusRequester = playFocus,
@@ -1246,25 +1263,27 @@ fun DetailScreen(
                                 },
                             ) { focused ->
                                 Row(
-                                    Modifier.fillMaxWidth().luminaStatus(Accent).padding(horizontal = 16.dp, vertical = 12.dp),
+                                    Modifier.fillMaxSize().background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Accent.copy(alpha = if (focused) 1f else 0.9f),
+                                                Accent2.copy(alpha = if (focused) 1f else 0.9f),
+                                            )
+                                        )
+                                    ).padding(horizontal = 28.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF06101F), modifier = Modifier.size(22.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (playAction.resolving) "解析单集…" else if (it0.positionTicks > 0L) "续播" else "播放", color = Color(0xFF06101F), fontSize = TypeScale.sp17, fontWeight = FontWeight.Bold)
+                                    Text(if (playAction.resolving) "解析单集…" else "播放", color = Color(0xFF06101F), fontSize = TypeScale.sp17, fontWeight = FontWeight.Bold)
                                 }
                             }
-                        }
-                        androidx.compose.foundation.layout.FlowRow(
-                            Modifier.fillMaxWidth().padding(top = 12.dp).focusGroup().focusProperties { up = playFocus },
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
                             if (it0.positionTicks > 0L) {
+                                Spacer(Modifier.width(10.dp))
                                 FocusSurface(
                                     modifier = Modifier.height(52.dp).width(108.dp).focusProperties {
-                                        up = playFocus
+                                        left = playFocus
                                     },
                                     corner = 23.dp,
                                     focusRequester = playFromStartFocus,
@@ -1274,7 +1293,12 @@ fun DetailScreen(
                                 ) { focused ->
                                     Box(
                                         Modifier.fillMaxSize()
-                                            .luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral),
+                                            .background(if (focused) Color(0x33FFFFFF) else Color(0x1FFFFFFF))
+                                            .border(
+                                                if (focused) 2.dp else 0.dp,
+                                                Color.White,
+                                                RoundedCornerShape(23.dp),
+                                            ),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text("从头播放", color = Color.White, fontSize = TypeScale.sp14)
@@ -1282,6 +1306,7 @@ fun DetailScreen(
                                 }
                             }
                             if (sources.isNotEmpty()) {
+                                Spacer(Modifier.width(12.dp))
                                 var sourceFocused by remember { mutableStateOf(false) }
                                 val source = sources.firstOrNull { it.id == selectedSourceId } ?: sources.first()
                                 val video = source.streams.firstOrNull { it.type.equals("Video", true) }
@@ -1296,7 +1321,7 @@ fun DetailScreen(
                                     modifier = Modifier
                                         .height(46.dp)
                                         .animateContentSize(
-                                            animationSpec = tween(TvMotion.CATEGORY, easing = FastOutSlowInEasing),
+                                            animationSpec = tween(240, easing = FastOutSlowInEasing),
                                         )
                                         .widthIn(min = 46.dp, max = 300.dp),
                                     corner = 23.dp,
@@ -1305,7 +1330,9 @@ fun DetailScreen(
                                     onClick = { showSourceMenu = true },
                                 ) { focused ->
                                     Row(
-                                        Modifier.fillMaxHeight().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral).padding(horizontal = 12.dp),
+                                        Modifier.fillMaxHeight().background(
+                                            if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)
+                                        ).padding(horizontal = 12.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
@@ -1324,6 +1351,7 @@ fun DetailScreen(
                                     }
                                 }
                             }
+                            Spacer(Modifier.width(12.dp))
                             // 收藏
                             FocusSurface(
                                 modifier = Modifier.size(46.dp),
@@ -1331,7 +1359,9 @@ fun DetailScreen(
                                 onClick = { toggleUserFlag(favoriteAction, favorite = true) },
                             ) { focused ->
                                 Box(
-                                    Modifier.fillMaxSize().luminaStatus(if (isFav) Accent else surfaceColor(SurfaceLevel.Content, focused)),
+                                    Modifier.fillMaxSize().background(
+                                        if (isFav) Accent.copy(alpha = 0.85f) else if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)
+                                    ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (favoriteAction.pending) CircularProgressIndicator(Modifier.size(20.dp), color = TextMain, strokeWidth = 2.dp)
@@ -1343,6 +1373,7 @@ fun DetailScreen(
                                     )
                                 }
                             }
+                            Spacer(Modifier.width(8.dp))
                             // 标记已看
                             FocusSurface(
                                 modifier = Modifier.size(46.dp),
@@ -1350,7 +1381,9 @@ fun DetailScreen(
                                 onClick = { toggleUserFlag(playedAction, favorite = false) },
                             ) { focused ->
                                 Box(
-                                    Modifier.fillMaxSize().luminaStatus(if (isPlayed) Accent else surfaceColor(SurfaceLevel.Content, focused)),
+                                    Modifier.fillMaxSize().background(
+                                        if (isPlayed) Accent.copy(alpha = 0.85f) else if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)
+                                    ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (playedAction.pending) CircularProgressIndicator(Modifier.size(20.dp), color = TextMain, strokeWidth = 2.dp)
@@ -1362,25 +1395,32 @@ fun DetailScreen(
                                     )
                                 }
                             }
+                            Spacer(Modifier.width(12.dp))
                             FocusSurface(
                                 Modifier.height(46.dp).width(46.dp),
                                 corner = 23.dp,
                                 onClick = { showTrackSheet = true },
                             ) { focused ->
                                 Box(
-                                    Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, shape = RoundedCornerShape(23.dp), tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral),
+                                    Modifier.fillMaxSize().background(
+                                        if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF),
+                                        RoundedCornerShape(23.dp),
+                                    ),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(Icons.Rounded.Tune, contentDescription = "播放设置", tint = TextMain, modifier = Modifier.size(20.dp))
                                 }
                             }
+                            Spacer(Modifier.width(12.dp))
                             FocusSurface(
                                 modifier = Modifier.height(48.dp).width(120.dp),
                                 corner = 23.dp,
                                 onClick = onBack,
                             ) { focused ->
                                 Row(
-                                    Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral).padding(horizontal = 24.dp),
+                                    Modifier.fillMaxSize().background(
+                                        if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)
+                                    ).padding(horizontal = 24.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -1403,7 +1443,7 @@ fun DetailScreen(
                             FocusSurface(
                                 modifier = Modifier.height(34.dp),
                                 corner = 17.dp,
-                                scaleTo = TvTokenValues.FOCUS_SCALE,
+                                scaleTo = 1.06f,
                                 onClick = {
                                     if (selectedSeason?.id != s.id) {
                                         selectSeason(id, s)
@@ -1415,7 +1455,9 @@ fun DetailScreen(
                                 },
                             ) { focused ->
                                 Box(
-                                    Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral, selected = active).padding(horizontal = 16.dp),
+                                    Modifier.fillMaxSize().background(
+                                        if (active) Color(0x3D6EA8FF) else if (focused) Color(0x2AFFFFFF) else Color(0x14FFFFFF)
+                                    ).padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
@@ -1443,14 +1485,14 @@ fun DetailScreen(
                         ) {
                             Text("季目录读取失败，请重试", color = TextSub, fontSize = TypeScale.sp12)
                             FocusSurface(
-                                Modifier.height(36.dp).width(100.dp), corner = 10.dp, scaleTo = TvTokenValues.FOCUS_SCALE,
+                                Modifier.height(36.dp).width(100.dp), corner = 10.dp, scaleTo = 1.04f,
                                 onClick = {
                                     seasonDirectory = beginSeasonDirectoryLoad()
                                     detailRetry++
                                 },
                             ) { focused ->
                                 Box(
-                                    Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral),
+                                    Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)),
                                     contentAlignment = Alignment.Center,
                                 ) { Text("重试", color = TextMain, fontSize = TypeScale.sp12) }
                             }
@@ -1486,7 +1528,7 @@ fun DetailScreen(
                     ) {
                         Text("剧集读取失败，请重试", color = TextSub, fontSize = TypeScale.sp12)
                         FocusSurface(
-                            Modifier.height(36.dp).width(100.dp), corner = 10.dp, scaleTo = TvTokenValues.FOCUS_SCALE,
+                            Modifier.height(36.dp).width(100.dp), corner = 10.dp, scaleTo = 1.04f,
                             onClick = {
                                 episodeLoadError = null
                                 episodeLoading = episodes.isEmpty()
@@ -1494,7 +1536,7 @@ fun DetailScreen(
                             },
                         ) { focused ->
                             Box(
-                                Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral),
+                                Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)),
                                 contentAlignment = Alignment.Center,
                             ) { Text("重试", color = TextMain, fontSize = TypeScale.sp12) }
                         }
@@ -1518,9 +1560,9 @@ fun DetailScreen(
                 Text("相关推荐", color = TextMain, fontSize = TypeScale.sp18, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(12.dp))
                 if (similarLoading) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         repeat(4) {
-                            Box(Modifier.width(138.dp).height(190.dp).clip(RoundedCornerShape(6.dp)).luminaSurface(SurfaceLevel.Content))
+                            Box(Modifier.width(138.dp).height(190.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x1AFFFFFF)))
                         }
                     }
                 } else if (similar.isEmpty()) {
@@ -1533,7 +1575,7 @@ fun DetailScreen(
                     LazyRow(
                         state = similarRowState,
                         modifier = Modifier.focusGroup(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         itemsIndexed(similar, key = { _, it -> it.id }) { index, related ->
                             val requestFocus = related.id == focusedRelatedId
@@ -1541,6 +1583,7 @@ fun DetailScreen(
                                 item = related,
                                 imageUrl = client?.imageUrl(related),
                                 width = 138.dp,
+                                focusScale = FocusScale.DENSE_GRID,
                                 requestInitialFocus = requestFocus,
                                 onFocused = { focusedRelatedId = related.id },
                                 onClick = { playAction.invalidate(); onOpenDetail(related.id) },
@@ -1634,7 +1677,7 @@ fun DetailScreen(
             val currentItem = it0!!
             val activeSource = sources.firstOrNull { it.id == selectedSourceId } ?: sources.firstOrNull()
             TrackSheet(onDismiss = { showTrackSheet = false }) {
-                LuminaSurface(SurfaceLevel.Content, Modifier.fillMaxWidth(), RoundedCornerShape(12.dp)) {
+                GlassPanel(Modifier.fillMaxWidth(), corner = 12.dp) {
                     Column(Modifier.padding(6.dp)) {
                         SettingRow("版本", selectedSourceLabel, enabled = sources.isNotEmpty()) {
                             showTrackSheet = false
@@ -1727,34 +1770,12 @@ fun DetailScreen(
 }
 
 @Composable
-private fun DetailUnavailable(state: DetailContentState, modifier: Modifier, onBack: () -> Unit, onRetry: () -> Unit) {
-    Column(modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(when (state) {
-            DetailContentState.NOT_FOUND -> "未找到该内容"
-            DetailContentState.EMPTY -> "服务器返回的内容为空"
-            else -> "详情加载失败"
-        }, color = TextMain, fontSize = 18.sp)
-        androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            FocusSurface(Modifier.widthIn(min = 120.dp).heightIn(min = 44.dp), corner = 12.dp,
-                requestFocus = true, onClick = onBack) { _ ->
-                Text("返回", color = TextMain, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-            }
-            FocusSurface(Modifier.widthIn(min = 120.dp).heightIn(min = 44.dp), corner = 12.dp, onClick = onRetry) { _ ->
-                Text("重试", color = TextMain, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-            }
-        }
-    }
-}
-
-@Composable
 private fun PersonCard(person: MediaPerson, imageUrl: String?) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) ThemeRuntime.motion.focusScale else 1f,
-        tween(TvMotion.FOCUS), label = "personFocus")
     Column(
         Modifier.width(112.dp)
             .graphicsLayer {
+                val scale = if (focused) 1.08f else 1f
                 scaleX = scale
                 scaleY = scale
             }
@@ -1762,11 +1783,11 @@ private fun PersonCard(person: MediaPerson, imageUrl: String?) {
             .focusable(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Box(Modifier.fillMaxWidth().luminaSurface(SurfaceLevel.Content, shape = RoundedCornerShape(8.dp), tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral).padding(6.dp)) {
+      Box(Modifier.fillMaxWidth().background(if (focused) Color(0x20FFFFFF) else Color.Transparent, RoundedCornerShape(8.dp)).padding(6.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 Modifier.size(96.dp).clip(CircleShape)
-                    .luminaSurface(SurfaceLevel.Content).then(if (focused) Modifier.luminaBoundary(CircleShape, true) else Modifier),
+                    .background(Color(0x1AFFFFFF)).then(if (focused) Modifier.border(2.dp, Accent, CircleShape) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 if (imageUrl != null) {
@@ -1805,21 +1826,6 @@ private fun SourceMenu(
     PickerDialog(title, listOf("" to "自动选择") + options, currentSourceId.orEmpty(), onPick, onClose, loading = sourcesLoading)
 }
 
-private const val PICKER_DIALOG_ANIMATION_MS = 200
-
-/** A lazy entry must be composed and attached before its requester can receive focus. */
-internal suspend fun focusPickerEntry(
-    index: Int,
-    isVisible: Boolean,
-    scrollToItem: suspend (Int) -> Unit,
-    awaitMounted: suspend () -> Unit,
-    requestFocus: () -> Unit,
-) {
-    if (!isVisible) scrollToItem(index)
-    awaitMounted()
-    requestFocus()
-}
-
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 private fun PickerDialog(
@@ -1830,105 +1836,46 @@ private fun PickerDialog(
     onClose: () -> Unit,
     loading: Boolean = false,
 ) {
-    val entries = remember(options) { options.distinctBy { it.first } }
+    val entries = options.distinctBy { it.first }
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
     val entryFocuses = entries.map { (id, _) -> requesters.getOrPut(id) { FocusRequester() } }
-    val listState = rememberLazyListState()
-    val mountedEntries = remember { mutableStateMapOf<String, FocusRequester>() }
-    val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
-    var pendingClose by remember { mutableStateOf<(() -> Unit)?>(null) }
-    LaunchedEffect(visibility.isIdle, visibility.currentState, pendingClose) {
-        if (visibility.isIdle && !visibility.currentState) pendingClose?.invoke()
-    }
-    fun dismiss(afterExit: () -> Unit = onClose) {
-        if (pendingClose == null) {
-            pendingClose = afterExit
-            visibility.targetState = false
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val initialKey = entries.firstOrNull()?.first
+        LaunchedEffect(initialKey) {
+            withFrameNanos { }
+            initialKey?.let { catchingRequest { requesters.getValue(it).requestFocus() } }
         }
-    }
-    Dialog(onDismissRequest = { dismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        AnimatedVisibility(
-            visibleState = visibility,
-            enter = fadeIn(tween(ThemeRuntime.motion.duration(PICKER_DIALOG_ANIMATION_MS))),
-            exit = fadeOut(tween(ThemeRuntime.motion.duration(PICKER_DIALOG_ANIMATION_MS))),
-        ) {
-            var requestedFocusKey by remember { mutableStateOf<String?>(null) }
-            // This effect lives inside the visible content, so initial focus also waits for mounting.
-            LaunchedEffect(requestedFocusKey, entries, pendingClose) {
-                if (pendingClose != null) return@LaunchedEffect
-                val index = entries.indexOfFirst { it.first == requestedFocusKey }.takeIf { it >= 0 }
-                    ?: entries.indices.firstOrNull() ?: return@LaunchedEffect
-                val targetKey = entries[index].first
-                focusPickerEntry(
-                    index = index,
-                    isVisible = listState.layoutInfo.visibleItemsInfo.any { it.key == targetKey },
-                    scrollToItem = { listState.scrollToItem(it) },
-                    awaitMounted = { snapshotFlow { mountedEntries.containsKey(targetKey) }.first { it } },
-                    requestFocus = { requesters.getValue(targetKey).requestFocus() },
-                )
-            }
-            Box(Modifier.fillMaxSize().luminaScrim(BackdropShade.Modal), contentAlignment = Alignment.Center) {
-                LuminaSurface(
-                    SurfaceLevel.Overlay, Modifier.width(560.dp).animateEnterExit(
-                        enter = slideInHorizontally(
-                            animationSpec = tween(ThemeRuntime.motion.duration(PICKER_DIALOG_ANIMATION_MS)),
-                            initialOffsetX = { fullWidth -> fullWidth },
-                        ),
-                        exit = slideOutHorizontally(
-                            animationSpec = tween(ThemeRuntime.motion.duration(PICKER_DIALOG_ANIMATION_MS)),
-                            targetOffsetX = { fullWidth -> fullWidth },
-                        ),
-                    ),
-                    shape = RoundedCornerShape(TvTokens.ModalCorner),
-                ) {
-                    Column(Modifier.padding(22.dp)) {
-                        Text(title, color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(14.dp))
-                        if (loading) Text("正在读取列表…", color = TextSub, fontSize = TypeScale.sp12)
-                        else if (options.isEmpty()) Text("没有可选项", color = TextSub, fontSize = TypeScale.sp12)
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.heightIn(max = 46.dp * 8 + 40.dp).focusGroup(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            itemsIndexed(entries, key = { _, entry -> entry.first }) { index, (id, label) ->
-                                DisposableEffect(id) {
-                                    mountedEntries[id] = entryFocuses[index]
-                                    onDispose { mountedEntries.remove(id) }
-                                }
-                                FocusSurface(
-                                    modifier = Modifier.fillMaxWidth().height(46.dp)
-                                        .focusRequester(entryFocuses[index])
-                                        .onPreviewKeyEvent { event ->
-                                            val direction = when (event.key) {
-                                                Key.DirectionUp -> -1
-                                                Key.DirectionDown -> 1
-                                                else -> return@onPreviewKeyEvent false
-                                            }
-                                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                                            if (pendingClose == null) {
-                                                pickerNeighbor(index, direction, entries.size)?.let { target ->
-                                                    requestedFocusKey = entries[target].first
-                                                }
-                                            }
-                                            true
-                                        }
-                                        .focusProperties {
-                                            up = pickerNeighbor(index, -1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel
-                                            down = pickerNeighbor(index, 1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel
-                                            left = FocusRequester.Cancel
-                                            right = FocusRequester.Cancel
-                                        },
-                                    onFocused = { requestedFocusKey = id },
-                                    corner = 12.dp, scaleTo = 1f, onClick = { dismiss { onPick(id) } },
-                                ) { focused ->
-                                    Row(Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, shape = RoundedCornerShape(12.dp), tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(if (id == currentKey) Icons.Rounded.CheckCircle else Icons.Rounded.Layers, null, tint = if (id == currentKey) Accent else TextSub, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(10.dp))
-                                        Text(label, color = TextMain, fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
+        Box(Modifier.fillMaxSize().background(Color(0xB3000000)), contentAlignment = Alignment.Center) {
+            GlassPanel(Modifier.width(560.dp), corner = 22.dp) {
+                Column(Modifier.padding(22.dp)) {
+                    Text(title, color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(14.dp))
+                    if (loading) Text("正在读取列表…", color = TextSub, fontSize = TypeScale.sp12)
+                    else if (options.isEmpty()) Text("没有可选项", color = TextSub, fontSize = TypeScale.sp12)
+                    Column(
+                        Modifier.heightIn(max = 46.dp * 8 + 40.dp).verticalScroll(rememberScrollState()).focusGroup(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        entries.forEachIndexed { index, (id, label) ->
+                          key(id) {
+                            FocusSurface(
+                                modifier = Modifier.fillMaxWidth().height(46.dp)
+                                    .focusRequester(entryFocuses[index])
+                                    .focusProperties {
+                                        up = pickerNeighbor(index, -1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel
+                                        down = pickerNeighbor(index, 1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel
+                                        left = FocusRequester.Cancel
+                                        right = FocusRequester.Cancel
+                                    },
+                                corner = 12.dp, scaleTo = 1f, onClick = { onPick(id) },
+                            ) { focused ->
+                                Row(Modifier.fillMaxSize().background(if (focused) Color(0x2EFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(if (id == currentKey) Icons.Rounded.CheckCircle else Icons.Rounded.Layers, null, tint = if (id == currentKey) Accent else TextSub, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(label, color = TextMain, fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
+                          }
                         }
                     }
                 }
@@ -1940,7 +1887,7 @@ private fun PickerDialog(
 @Composable
 private fun SettingRow(label: String, value: String, enabled: Boolean = true, onClick: () -> Unit) {
     FocusSurface(Modifier.fillMaxWidth().height(52.dp), corner = 10.dp, scaleTo = 1f, enabled = enabled, onClick = onClick) { focused ->
-        Row(Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, shape = RoundedCornerShape(10.dp), tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().background(if (focused) Color(0x2EFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(10.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("$label：$value", color = if (enabled) TextMain else TextSub.copy(alpha = 0.65f), fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("›", color = if (enabled) Accent else TextSub.copy(alpha = 0.5f), fontSize = TypeScale.sp20)
         }
@@ -1981,12 +1928,12 @@ private fun MediaInfoSection(source: MediaSource, expanded: Boolean, onToggle: (
     BackHandler(enabled = expanded) { onToggle() }
     var hasFocus by remember { mutableStateOf(false) }
 
-    LuminaSurface(SurfaceLevel.Content, Modifier.fillMaxWidth().height(52.dp), RoundedCornerShape(12.dp)) {
+    FrostPanel(Modifier.fillMaxWidth().height(52.dp), hazeState = hazeState, corner = 12.dp, strong = false) {
       Box(
         Modifier.fillMaxSize()
             .clip(RoundedCornerShape(12.dp))
-            .luminaSurface(SurfaceLevel.Content, tone = if (hasFocus) SurfaceTone.Raised else SurfaceTone.Neutral)
-            .luminaBoundary(RoundedCornerShape(12.dp), hasFocus)
+            .background(if (hasFocus) GlassStrong else Glass)
+            .border(if (hasFocus) 1.dp else 0.5.dp, if (hasFocus) Accent else GlassLine, RoundedCornerShape(12.dp))
             .onFocusChanged { hasFocus = it.hasFocus }
             .clickable(onClick = onToggle),
       ) {
@@ -2011,8 +1958,8 @@ private fun MediaInfoSection(source: MediaSource, expanded: Boolean, onToggle: (
 
     AnimatedVisibility(
         visible = expanded,
-        enter = expandVertically(tween(TvMotion.CATEGORY)) + fadeIn(tween(TvMotion.CATEGORY)),
-        exit = shrinkVertically(tween(TvMotion.CATEGORY)) + fadeOut(tween(TvMotion.CATEGORY)),
+        enter = expandVertically(tween(180)) + fadeIn(tween(180)),
+        exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
             val twoColumns = maxWidth >= 600.dp
@@ -2043,12 +1990,12 @@ private fun FocusGlassSurface(
     val focused by interaction.collectIsFocusedAsState()
     val inputModeManager = LocalInputModeManager.current
     val showHighlight = focused && inputModeManager.inputMode == InputMode.Keyboard
-    val scale by animateFloatAsState(if (showHighlight) ThemeRuntime.motion.focusScale else 1f, tween(TvMotion.FOCUS), label = "mediaInfoFocus")
+    val scale by animateFloatAsState(if (showHighlight) 1.01f else 1f, tween(240), label = "mediaInfoFocus")
     Box(
         modifier.graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(corner))
-            .luminaSurface(SurfaceLevel.Content, tone = if (showHighlight) SurfaceTone.Raised else SurfaceTone.Neutral)
-            .luminaBoundary(RoundedCornerShape(corner), showHighlight)
+            .background(if (showHighlight) Color(0x0AFFFFFF) else normalFill)
+            .border(if (showHighlight) 1.5.dp else 1.dp, if (showHighlight) ThemeRuntime.glassEdgeStrong else ThemeRuntime.glassEdge, RoundedCornerShape(corner))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content(showHighlight) }
@@ -2056,11 +2003,11 @@ private fun FocusGlassSurface(
 
 @Composable
 private fun MediaGlassCard(title: String, icon: ImageVector, count: String?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(14.dp)).luminaSurface(SurfaceLevel.Content).luminaBoundary(RoundedCornerShape(TvTokens.ContentCorner)).focusGroup()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).luminaDivider())
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0x12FFFFFF)).border(1.dp, Color(0x29FFFFFF), RoundedCornerShape(14.dp)).focusGroup()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x0FFFFFFF)))
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).luminaSurface(SurfaceLevel.Content), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x14FFFFFF)), contentAlignment = Alignment.Center) {
                     Icon(icon, null, tint = Color(0xD9FFFFFF), modifier = Modifier.size(13.dp))
                 }
                 Spacer(Modifier.width(8.dp))
@@ -2082,7 +2029,7 @@ private fun DetailRows(rows: List<Pair<String, String>>) {
                 Text(value, color = Color(0xEBFFFFFF), fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
             if (index < rows.lastIndex) {
-                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(0.5.dp).luminaDivider())
+                Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(0.5.dp).background(GlassLine))
             }
         }
     }
@@ -2117,7 +2064,7 @@ private fun SpecBadge(badge: MediaBadge, containerHeight: androidx.compose.ui.un
         MediaBadge.Surround51 -> R.drawable.badge_wm_51
     }
     val painter = painterResource(resource)
-    Box(Modifier.height(containerHeight).clip(RoundedCornerShape(4.dp)).luminaSurface(SurfaceLevel.Content).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.height(containerHeight).clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
         Image(painter, contentDescription = badge.name, contentScale = ContentScale.Fit,
             modifier = Modifier.height(imageHeight).aspectRatio(painter.intrinsicSize.width / painter.intrinsicSize.height))
     }
@@ -2228,13 +2175,13 @@ private fun TrackSheet(
     content: @Composable () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().luminaScrim(BackdropShade.Modal), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color(0xB3000000)), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(24.dp)
-
+                    .shadow(20.dp, RoundedCornerShape(20.dp))
                     .clip(RoundedCornerShape(20.dp))
-                    .luminaSurface(SurfaceLevel.Overlay)
-                    .luminaBoundary(RoundedCornerShape(TvTokens.ModalCorner))
+                    .background(Color(0xF20C0E16))
+                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -2242,7 +2189,7 @@ private fun TrackSheet(
                 content()
                 Spacer(Modifier.height(2.dp))
                 FocusSurface(Modifier.fillMaxWidth().height(44.dp), corner = 22.dp, requestFocus = true, onClick = onDismiss) { focused ->
-                    Box(Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, shape = RoundedCornerShape(22.dp), tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().background(if (focused) Color(0x2EFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
                         Text("完成", color = TextMain, fontSize = TypeScale.sp13)
                     }
                 }
@@ -2258,7 +2205,7 @@ private fun Poster(item: MediaItem, url: String?, width: Dp) {
             .width(width)
             .height(width * 1.5f)
             .clip(RoundedCornerShape(18.dp))
-            .luminaSurface(SurfaceLevel.Content)
+            .background(Color(0x1AFFFFFF))
     ) {
         AsyncImage(
             model = url, contentDescription = item.name,
@@ -2269,27 +2216,29 @@ private fun Poster(item: MediaItem, url: String?, width: Dp) {
 
 @Composable
 private fun EpisodeCard(ep: MediaItem, url: String?, onClick: () -> Unit) {
-    FocusSurface(modifier = Modifier.width(200.dp), corner = 10.dp, scaleTo = TvTokenValues.FOCUS_SCALE, onClick = onClick) { focused ->
+    FocusSurface(modifier = Modifier.width(200.dp), corner = 10.dp, scaleTo = 1.05f, onClick = onClick) { focused ->
         Column {
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(112.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .luminaSurface(SurfaceLevel.Content)
+                    .background(Color(0x1AFFFFFF))
             ) {
                 AsyncImage(
                     model = url, contentDescription = ep.name,
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                 )
-                browseProgress(ep)?.let { progress ->
-                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp).luminaStatus(Accent))
+                if (ep.positionTicks > 0) {
+                    val progress = ep.runtimeTicks?.takeIf { it > 0L }
+                        ?.let { (ep.positionTicks.toFloat() / it).coerceIn(0f, 1f) } ?: 0.45f
+                    Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(progress).height(3.dp).background(Accent))
                 }
                 val episodeNumber = ep.indexNumber
                 if (episodeNumber != null) {
                     Box(
                         Modifier.align(Alignment.TopStart).padding(6.dp)
-                            .clip(RoundedCornerShape(6.dp)).luminaSurface(SurfaceLevel.Content)
+                            .clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.55f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Text("第 ${episodeNumber} 集", color = Color.White.copy(alpha = 0.9f), fontSize = TypeScale.sp11, maxLines = 1)
@@ -2301,7 +2250,7 @@ private fun EpisodeCard(ep: MediaItem, url: String?, onClick: () -> Unit) {
                     Text(
                         duration,
                         modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp)
-                            .clip(RoundedCornerShape(4.dp)).luminaSurface(SurfaceLevel.Content).padding(horizontal = 5.dp, vertical = 2.dp),
+                            .clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 5.dp, vertical = 2.dp),
                         color = Color.White.copy(alpha = 0.7f), fontSize = TypeScale.sp10, maxLines = 1,
                     )
                 }

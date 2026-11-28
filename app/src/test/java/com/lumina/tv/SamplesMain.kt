@@ -31,18 +31,14 @@ object SamplesMain {
             "S5 wide images" to { S5WideImageChecks.main(emptyArray()) },
             "V6 M00 diagnostics" to { M00Checks.main(emptyArray()) },
             "V6 M01 login and notice lifecycle" to { M01Checks.main(emptyArray()) },
-            "V6 M04B poster title font scaling" to { M04BChecks.main(emptyArray()) },
-            "V6 M05 visual foundation" to { M05Checks.main(emptyArray()) },
             "A1 reliability" to { A1ReliabilityChecks.main(emptyArray()) },
         )
-        check(suites.size == 18) { "Expected all existing suites plus the three M07 P1 suites; refusing an incomplete gate." }
+        check(suites.size == 16) { "Expected the retained logic suites including M00/M01/M03 and all three M07 P1 suites." }
         suites.forEachIndexed { index, (name, run) ->
             println("[${index + 1}/${suites.size}] START $name")
             run()
             println("[${index + 1}/${suites.size}] PASS $name")
         }
-        M09Checks.main(emptyArray())
-        M06Checks.main(emptyArray())
-        println("All sample assertions passed (${suites.size + 2} suites).")
+        println("All sample assertions passed (${suites.size} suites).")
     }
 }

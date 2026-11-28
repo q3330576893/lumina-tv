@@ -1,9 +1,9 @@
 package com.lumina.tv.ui.screens
 
-import com.lumina.tv.ui.theme.*
 import com.lumina.tv.data.catchingRequest
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -126,9 +126,6 @@ fun SearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     val inputFocus = remember { FocusRequester() }
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    var resultsFocusRequested by remember { mutableStateOf(false) }
-    var budgetTruncated by remember { mutableStateOf(false) }
     var keyword by rememberSaveable { mutableStateOf(initialKeyword) }
     var results by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     val latestLoader = remember(client) { LatestItemsLoader() }
@@ -167,20 +164,12 @@ fun SearchScreen(
         searchGeneration.invalidate()
         focusedItemId = null
         focusedLatestId = null
-        resultsFocusRequested = false
-    }
-
-    fun enterResults() {
-        resultsFocusRequested = true
-        keyboard?.hide()
-        focusManager.clearFocus(force = true)
     }
 
     fun submitSearch(query: String = keyword) {
         invalidateSearchFocus()
         keyword = query
         searchNow++
-        enterResults()
     }
 
     LaunchedEffect(pendingHistoryFocus, history, keyword) {
@@ -224,7 +213,6 @@ fun SearchScreen(
     LaunchedEffect(client, keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow) {
         if (!searchGeneration.accepts(searchTicket)) return@LaunchedEffect
         val query = keyword.trim()
-        budgetTruncated = false
         if (query.isBlank()) {
             results = emptyList()
             pageStart = 0
@@ -312,18 +300,16 @@ fun SearchScreen(
                 }, onFinished = { loadingMore = false }) {
                     val page = currentClient.getItems(
                         types = types, sortBy = "SortName", sortOrder = "Ascending",
-                        limit = searchPageSize(pageStart), startIndex = pageStart, searchTerm = keyword.trim(), filters = filters,
+                        limit = 40, startIndex = pageStart, searchTerm = keyword.trim(), filters = filters,
                         fields = "PrimaryImageAspectRatio,UserData,Genres,ProductionYear",
                         requestTimeoutSeconds = SEARCH_REQUEST_TIMEOUT_SECONDS,
                     )
                     currentCoroutineContext().ensureActive()
                     searchGeneration.ensureCurrent(searchTicket)
-                    val requestedSize = searchPageSize(pageStart)
                     results = (results + page).distinctBy { it.id }
                     appendError = null
                     pageStart += page.size
-                    budgetTruncated = pageStart >= SEARCH_RESULT_BUDGET && page.size == requestedSize
-                    hasMore = page.size == requestedSize && pageStart < SEARCH_RESULT_BUDGET
+                    hasMore = page.size == 40 && pageStart < 300
                 }
             }
     }
@@ -372,23 +358,20 @@ fun SearchScreen(
         }, onFinished = { loadingMore = false }) {
             val page = currentClient.getItems(
                 types = types, sortBy = "SortName", sortOrder = "Ascending",
-                limit = searchPageSize(pageStart), startIndex = pageStart, searchTerm = keyword.trim(), filters = filters,
+                limit = 40, startIndex = pageStart, searchTerm = keyword.trim(), filters = filters,
                 fields = "PrimaryImageAspectRatio,UserData,Genres,ProductionYear",
                 requestTimeoutSeconds = SEARCH_REQUEST_TIMEOUT_SECONDS,
             )
             currentCoroutineContext().ensureActive()
             searchGeneration.ensureCurrent(searchTicket)
-            val requestedSize = searchPageSize(pageStart)
             results = (results + page).distinctBy { it.id }
             appendError = null
             pageStart += page.size
-            budgetTruncated = pageStart >= SEARCH_RESULT_BUDGET && page.size == requestedSize
-            hasMore = page.size == requestedSize && pageStart < SEARCH_RESULT_BUDGET
+            hasMore = page.size == 40 && pageStart < 300
         }
     }
 
     fun retryAppend() {
-        if (pageStart >= SEARCH_RESULT_BUDGET) return
         appendError = null
         autoLoadedEmptyPages = 0
         emptyPageContinuation++
@@ -402,7 +385,7 @@ fun SearchScreen(
     }.joinToString(" · ")
 
     Column(
-        Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Canvas).tvPagePadding(vertical = 28.dp),
+        Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 28.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -416,24 +399,20 @@ fun SearchScreen(
                 trailingIcon = {
                     if (keyword.isNotEmpty()) FocusSurface(Modifier.width(42.dp).height(42.dp), corner = 21.dp,
                         onClick = { invalidateSearchFocus(); keyword = "" }) { focused ->
-                        Box(Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color.Transparent), contentAlignment = Alignment.Center) {
                             Text("清除", color = TextSub, fontSize = 11.sp)
                         }
                     }
                 },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = TextMain, unfocusedTextColor = TextMain,
-                    focusedBorderColor = Color.Transparent, unfocusedBorderColor = TvTokens.Boundary, cursorColor = Accent,
+                    focusedBorderColor = Accent.copy(alpha = 0.62f), unfocusedBorderColor = GlassLine, cursorColor = Accent,
                 ),
                 modifier = Modifier.weight(1f).widthIn(min = 0.dp).focusRequester(inputFocus)
-                    .tvFocusBoundary(RoundedCornerShape(16.dp))
-                    .onFocusChanged { inputHasFocus = it.isFocused; if (it.isFocused) { focusedHistoryEntry = null; resultsFocusRequested = false } }
+                    .onFocusChanged { inputHasFocus = it.isFocused; if (it.isFocused) focusedHistoryEntry = null }
                     .onPreviewKeyEvent { event ->
                         if (keyword.isBlank() && history.isNotEmpty() && event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
                             pendingHistoryFocus = history.first()
-                            true
-                        } else if (keyword.isNotBlank() && event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                            enterResults()
                             true
                         } else false
                     },
@@ -441,13 +420,13 @@ fun SearchScreen(
             Spacer(Modifier.width(12.dp))
             FocusSurface(Modifier.height(52.dp).width(96.dp), corner = 16.dp,
                 onClick = { submitSearch() }) { focused ->
-                Box(Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
                     Text("搜索", color = TextMain, fontSize = 13.sp)
                 }
             }
             Spacer(Modifier.width(10.dp))
             FocusSurface(Modifier.height(52.dp).width(96.dp), corner = 16.dp, onClick = onBack) { focused ->
-                Box(Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
                     Text("返回", color = TextMain, fontSize = 13.sp)
                 }
             }
@@ -473,7 +452,7 @@ fun SearchScreen(
                     Text(errorPresentation.primary!!, color = TextSub, fontSize = 14.sp)
                     FocusSurface(Modifier.padding(top = 8.dp).height(42.dp).width(112.dp), corner = 12.dp,
                         onClick = { if (appendError != null) retryAppend() else submitSearch() }) { focused ->
-                        Box(Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral), contentAlignment = Alignment.Center) {
+                        Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
                             Text("重试", color = TextMain, fontSize = 13.sp)
                         }
                     }
@@ -485,9 +464,6 @@ fun SearchScreen(
                     Spacer(Modifier.width(12.dp))
                     Text(filterDescription, color = TextSub, fontSize = 11.sp)
                 }
-                searchBudgetNotice(pageStart, budgetTruncated)?.let { notice ->
-                    Text(notice, color = TextSub, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
-                }
                 if (visibleResults.isEmpty()) {
                     when {
                         loadingMore || hasMore && autoLoadedEmptyPages < SEARCH_EMPTY_AUTO_PAGE_LIMIT -> LoadingView(text = "继续搜索中…")
@@ -497,28 +473,26 @@ fun SearchScreen(
                                 Text("尚未搜完，可手动继续搜索", color = TextSub, fontSize = 14.sp)
                                 FocusSurface(Modifier.padding(top = 12.dp).heightIn(min = 44.dp).widthIn(min = 136.dp),
                                     corner = 12.dp, onClick = { retryAppend() }) { focused ->
-                                    Box(Modifier.luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral)
+                                    Box(Modifier.background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF))
                                         .padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
                                         Text("继续搜索", color = TextMain, fontSize = 13.sp)
                                     }
                                 }
                             }
-                        budgetTruncated -> EmptyView("当前已加载内容中未找到匹配项")
                         else -> EmptyView("没有找到相关内容")
                     }
                 } else {
                     LazyVerticalGrid(
                         state = gridState,
                         columns = GridCells.Adaptive(150.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         itemsIndexed(visibleResults, key = { _, item -> item.id }) { index, item ->
-                            val requestFocus = mayFocusSearchResult(resultsFocusRequested, imeVisible, inputHasFocus) &&
-                                (item.id == focusedItemId || (focusedItemId == null && item == visibleResults.firstOrNull()))
+                            val requestFocus = item.id == focusedItemId ||
+                                (focusedItemId == null && item == visibleResults.firstOrNull())
                             PosterCard(item = item, imageUrl = client?.imageUrl(item), width = 150.dp,
-                                titleAlwaysVisible = true,
                                 requestInitialFocus = requestFocus,
                                 onFocused = { searchGeneration.accept(searchTicket) { focusedItemId = item.id } }) {
                                 searchGeneration.accept(searchTicket) { onOpenDetail(item.seriesId ?: item.id) }
@@ -534,7 +508,7 @@ fun SearchScreen(
                                     Text(errorPresentation.append.orEmpty(), color = TextSub, fontSize = 11.sp)
                                     FocusSurface(Modifier.padding(top = 6.dp).height(38.dp).width(112.dp), corner = 12.dp,
                                         onClick = { retryAppend() }) { focused ->
-                                        Box(Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral), contentAlignment = Alignment.Center) {
+                                        Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
                                             Text("重试", color = TextMain, fontSize = 12.sp)
                                         }
                                     }
@@ -549,8 +523,8 @@ fun SearchScreen(
                 LazyVerticalGrid(
                     state = latestGridState,
                     columns = GridCells.Adaptive(150.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (history.isNotEmpty()) {
@@ -575,7 +549,7 @@ fun SearchScreen(
                                         history = updated
                                     }) { focused ->
                                     Box(Modifier.fillMaxWidth().heightIn(min = 40.dp)
-                                        .luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral), contentAlignment = Alignment.Center) {
+                                        .background(if (focused) Color(0x33FFFFFF) else Color.Transparent), contentAlignment = Alignment.Center) {
                                         Text("×", color = TextSub, fontSize = 16.sp)
                                     }
                                 }
@@ -587,7 +561,6 @@ fun SearchScreen(
                     }
                     itemsIndexed(latest, key = { _, it -> "latest:${it.id}" }) { index, item ->
                         PosterCard(item = item, imageUrl = client?.imageUrl(item), width = 150.dp,
-                            titleAlwaysVisible = true,
                             requestInitialFocus = false,
                             onFocused = { searchGeneration.accept(searchTicket) { focusedLatestId = item.id; focusedHistoryEntry = null } }) {
                             searchGeneration.accept(searchTicket) { onOpenDetail(item.seriesId ?: item.id) }
@@ -603,7 +576,7 @@ fun SearchScreen(
                                     onClick = { latestRetry++ },
                                 ) { focused ->
                                     Box(
-                                        Modifier.fillMaxSize().luminaSurface(SurfaceLevel.Content, tone = if (focused) SurfaceTone.Raised else SurfaceTone.Neutral),
+                                        Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF)),
                                         contentAlignment = Alignment.Center,
                                     ) { Text("重试", color = TextMain, fontSize = 13.sp) }
                                 }
@@ -684,27 +657,13 @@ internal fun searchFailureMessage(error: Throwable): String {
 
 @Composable
 private fun FilterChip(label: String, active: Boolean, modifier: Modifier = Modifier, onFocused: (() -> Unit)? = null, onClick: () -> Unit) {
-    FocusSurface(
-        modifier = modifier.heightIn(min = 32.dp).widthIn(min = 54.dp),
-        corner = 16.dp,
-        onFocused = onFocused,
-        onClick = onClick,
-        surfaceFill = { Color(0x14FFFFFF) },
-        surfaceBorderColor = { focused ->
-            when {
-                focused -> Color.White
-                active -> Accent.copy(alpha = 0.55f)
-                else -> Color(0x24FFFFFF)
-            }
-        },
-        surfaceBorderWidth = { focused -> if (focused) 3.dp else 1.dp },
-    ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            color = if (active) Accent else TextMain,
-            fontSize = 10.sp,
-            maxLines = 1,
-        )
+    FocusSurface(modifier.heightIn(min = 32.dp).widthIn(min = 54.dp).padding(horizontal = 0.dp), corner = 16.dp, scaleTo = 1f, onFocused = onFocused, onClick = onClick) { focused ->
+        Box(Modifier.background(
+            if (active) Accent.copy(alpha = 0.18f) else if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF),
+            RoundedCornerShape(16.dp))
+            .then(if (active) Modifier.border(1.dp, Accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp)) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
+            Text(label, color = if (active) Accent else TextMain, fontSize = 10.sp, maxLines = 1)
+        }
     }
 }

@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.components
 
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -8,14 +9,8 @@ import androidx.compose.ui.zIndex
 
 import android.graphics.Bitmap
 import android.app.ActivityManager
-import com.lumina.tv.ui.theme.*
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.first
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.graphics.compositeOver
-import kotlinx.coroutines.yield
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -62,7 +57,11 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
@@ -95,25 +94,80 @@ import com.lumina.tv.ui.theme.Radius
 import com.lumina.tv.ui.theme.ShapeScale
 import com.lumina.tv.ui.theme.TypeScale
 import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import androidx.compose.animation.core.EaseOutCubic
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
 
-/** Shared static Canvas; decorative idle motion is intentionally absent. */
+/** 极光背景：深空底 + 两团缓慢漂移的光晕，营造 iOS 玻璃质感的空间感。 */
 @Composable
 fun AuroraBackground(
     modifier: Modifier = Modifier,
     active: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    // Canvas is deliberately static. OFF shares the same solid fallback without light blobs.
-    Box(modifier.fillMaxSize().luminaSurface(SurfaceLevel.Canvas), content = content)
+    val drift = remember { Animatable(0f) }
+    LaunchedEffect(active) {
+        if (!active) return@LaunchedEffect
+        while (true) {
+            drift.animateTo(1f, tween(18000))
+            drift.animateTo(0f, tween(18000))
+        }
+    }
+    Box(modifier.fillMaxSize().background(Ink)) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF0B1020), Ink, Color(0xFF0A0D18)),
+                    start = Offset(0f, 0f),
+                    end = Offset(w, h),
+                )
+            )
+            val x1 = w * (0.12f + 0.10f * drift.value)
+            val y1 = h * (0.10f + 0.06f * drift.value)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Accent.copy(alpha = 0.30f), Color.Transparent),
+                    center = Offset(x1, y1),
+                    radius = w * 0.55f,
+                ),
+                radius = w * 0.55f,
+                center = Offset(x1, y1),
+            )
+            val x2 = w * (0.86f - 0.08f * drift.value)
+            val y2 = h * (0.16f + 0.10f * drift.value)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Accent2.copy(alpha = 0.26f), Color.Transparent),
+                    center = Offset(x2, y2),
+                    radius = w * 0.45f,
+                ),
+                radius = w * 0.45f,
+                center = Offset(x2, y2),
+            )
+            val x3 = w * (0.55f + 0.12f * drift.value)
+            val y3 = h * (0.95f - 0.05f * drift.value)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF35E0D0).copy(alpha = 0.14f), Color.Transparent),
+                    center = Offset(x3, y3),
+                    radius = w * 0.38f,
+                ),
+                radius = w * 0.38f,
+                center = Offset(x3, y3),
+            )
+        }
+        content()
+    }
 }
 
-/** Compatibility entry for Content. */
+/** 通用玻璃面板：半透明填色 + 1px 高光描边 + 大圆角，质感跟随设置页档位。 */
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
@@ -122,9 +176,29 @@ fun GlassPanel(
     fillColor: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    LuminaSurface(SurfaceLevel.Content, modifier,
-        shape = RoundedCornerShape(corner ?: TvTokens.GroupCorner), focused = focused,
-        content = content)
+    Box(
+        modifier
+            .clip(corner?.let { RoundedCornerShape(it) } ?: ShapeScale.panel)
+            .background(fillColor ?: ThemeRuntime.glassFill(focused))
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = if (focused) ThemeRuntime.glassEdgeStrong else ThemeRuntime.glassEdge,
+                shape = corner?.let { RoundedCornerShape(it) } ?: ShapeScale.panel,
+            )
+    ) {
+        content()
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                    listOf(ThemeRuntime.glassHighlight, Color.Transparent)
+                    )
+                )
+        )
+    }
 }
 
 @Composable
@@ -137,25 +211,41 @@ fun FrostPanel(
 ) {
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(ActivityManager::class.java) }
-    // Keep the local low-RAM/API guard as well as the central capability policy. Fail closed.
-    val supported = manager?.isLowRamDevice == false && android.os.Build.VERSION.SDK_INT >= 31
-    LuminaSurface(SurfaceLevel.Floating, modifier, RoundedCornerShape(corner),
-        tone = if (strong) SurfaceTone.Raised else SurfaceTone.Neutral,
-        hazeState = hazeState, allowBlur = supported, floatingEffect = true, content = content)
+    val supported = manager?.isLowRamDevice != true
+    LaunchedEffect(supported) { ThemeRuntime.updateDeviceBlurSupported(supported) }
+    val shape = RoundedCornerShape(corner)
+    Box(modifier.clip(shape)) {
+        Box(
+            Modifier.fillMaxSize()
+                .then(if (ThemeRuntime.trueBlurEnabled) Modifier.hazeEffect(
+                    state = hazeState,
+                    style = HazeStyle(
+                        backgroundColor = if (strong) ThemeRuntime.frostStrongFallback else ThemeRuntime.frostFallback,
+                        tint = HazeTint(if (strong) ThemeRuntime.frostStrongTint else ThemeRuntime.frostTint),
+                        blurRadius = ThemeRuntime.glassBlurRadius,
+                        noiseFactor = 0f,
+                    ),
+                ) else Modifier.background(if (strong) ThemeRuntime.frostStrongFallback else ThemeRuntime.frostFallback))
+        )
+        Box(Modifier.fillMaxSize().border(
+            1.dp,
+            if (strong) ThemeRuntime.glassEdgeStrong else ThemeRuntime.glassEdgeNeutral,
+            shape,
+        ))
+        content()
+    }
 }
 
 enum class FocusFamily { Poster, DenseGrid, Button, DetailPanel }
 
 object FocusScale {
-    const val POSTER_LARGE = TvTokenValues.FOCUS_SCALE
-    const val POSTER_MEDIUM = TvTokenValues.FOCUS_SCALE
-    const val DENSE_GRID = TvTokenValues.FOCUS_SCALE
-    const val ULTRA_DENSE = TvTokenValues.FOCUS_SCALE
+    const val POSTER_LARGE = 1.10f
+    const val POSTER_MEDIUM = 1.07f
+    const val DENSE_GRID = 1.06f
+    const val ULTRA_DENSE = 1.05f
 }
 
-internal fun posterTitleAreaHeight(fontScale: Float): Dp = (20f * fontScale + 16f).dp
-
-private const val FOCUS_ANIMATION_DURATION_MS = TvTokenValues.FOCUS_MS
+private const val FOCUS_ANIMATION_DURATION_MS = 160
 
 /** 放大后需要的额外内边距，避免四角卡被 Lazy 容器裁切。 */
 internal fun focusGutter(cardWidth: Dp, maxScale: Float): Dp =
@@ -168,8 +258,49 @@ private data class FocusSpec(
 private fun FocusFamily.spec(): FocusSpec = when (this) {
     FocusFamily.Poster -> FocusSpec(FocusScale.POSTER_LARGE, FOCUS_ANIMATION_DURATION_MS)
     FocusFamily.DenseGrid -> FocusSpec(FocusScale.DENSE_GRID, FOCUS_ANIMATION_DURATION_MS)
-    FocusFamily.Button -> FocusSpec(TvTokenValues.FOCUS_SCALE, FOCUS_ANIMATION_DURATION_MS)
-    FocusFamily.DetailPanel -> FocusSpec(TvTokenValues.FOCUS_SCALE, FOCUS_ANIMATION_DURATION_MS)
+    FocusFamily.Button -> FocusSpec(1.04f, FOCUS_ANIMATION_DURATION_MS)
+    FocusFamily.DetailPanel -> FocusSpec(1.02f, FOCUS_ANIMATION_DURATION_MS)
+}
+
+/**
+ * 海报选中态：一小圈向外的光源，替代整屏/整卡白框与灰黑影。
+ * 未选中直接返回 this；选中时在内容背后叠 3 层逐渐外扩、逐渐变淡的圆角光晕，
+ * 再补一圈 1dp 的半透明白内环（圆角与卡片一致）。
+ */
+internal fun Modifier.posterFocusGlow(strength: () -> Float, corner: Dp, accent: Color): Modifier {
+    return this.drawBehind {
+        val s = strength()
+        if (s <= 0.001f) return@drawBehind
+        val cornerPx = corner.toPx()
+        val layers = arrayOf(
+            3.dp.toPx() to 0.10f,
+            6.dp.toPx() to 0.06f,
+            9.dp.toPx() to 0.03f,
+        )
+        layers.forEach { (expand, alpha) ->
+            drawRoundRect(
+                color = accent.copy(alpha = alpha * s),
+                topLeft = Offset(-expand, -expand),
+                size = Size(size.width + expand * 2f, size.height + expand * 2f),
+                cornerRadius = CornerRadius(cornerPx + expand),
+            )
+        }
+        val ringWidth = 1.dp.toPx()
+        val inset = ringWidth / 2f
+        drawRoundRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.85f * s),
+                    accent.copy(alpha = 0.45f * s),
+                    Color.White.copy(alpha = 0.20f * s),
+                ),
+            ),
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - ringWidth, size.height - ringWidth),
+            cornerRadius = CornerRadius(cornerPx),
+            style = Stroke(width = ringWidth),
+        )
+    }
 }
 
 internal fun activateFocusSurface(enabled: Boolean = true, onClick: () -> Unit) {
@@ -182,7 +313,7 @@ internal suspend fun requestSurfaceInitialFocus(
     request: () -> Unit,
 ) {
     if (!requested || !enabled()) return
-    yield() // Cancellation/disabled-state checkpoint; mounting is awaited by the caller.
+    delay(100)
     if (enabled()) request()
 }
 
@@ -210,9 +341,6 @@ fun FocusSurface(
     onFocused: (() -> Unit)? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
     enabled: Boolean = true,
-    surfaceFill: ((focused: Boolean) -> Color)? = null,
-    surfaceBorderColor: ((focused: Boolean) -> Color)? = null,
-    surfaceBorderWidth: ((focused: Boolean) -> Dp)? = null,
     onClick: () -> Unit,
     content: @Composable (focused: Boolean) -> Unit,
 ) {
@@ -224,18 +352,11 @@ fun FocusSurface(
     val currentEnabled by rememberUpdatedState(enabled)
     val focusSpec = focusFamily.spec()
     val scale = remember { Animatable(1f) }
-    val motion = ThemeRuntime.motion
-    LaunchedEffect(focused, motion) {
-        scale.animateTo(
-            if (focused) minOf(scaleTo ?: focusSpec.scale, motion.focusScale) else 1f,
-            tween(motion.duration(focusSpec.duration), easing = EaseOutCubic),
-        )
+    LaunchedEffect(focused, scaleTo, focusSpec) {
+        scale.animateTo(if (focused) (scaleTo ?: focusSpec.scale) else 1f, tween(focusSpec.duration))
     }
     val requestFocusRequester = remember { FocusRequester() }
-    var mounted by remember { mutableStateOf(false) }
     LaunchedEffect(requestFocus, enabled) {
-        if (!requestFocus || !enabled) return@LaunchedEffect
-        snapshotFlow { mounted }.first { it }
         requestSurfaceInitialFocus(requestFocus, { currentEnabled }) {
             runCatching { requestFocusRequester.requestFocus() }
         }
@@ -248,7 +369,6 @@ fun FocusSurface(
     }
     Box(
         modifier
-            .onGloballyPositioned { mounted = true }
             .then(if (requestFocus) Modifier.focusRequester(requestFocusRequester) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .focusProperties { canFocus = enabled }
@@ -266,11 +386,10 @@ fun FocusSurface(
                 clip = false
             }
             .clip(RoundedCornerShape(corner))
-            .luminaSurface(SurfaceLevel.Content)
-            .then(surfaceFill?.invoke(focused)?.let { Modifier.luminaStatus(it) } ?: Modifier)
+            .background(ThemeRuntime.glassFill(focused))
             .border(
-                if (focused) TvTokens.FocusBorder else (surfaceBorderWidth?.invoke(false) ?: 1.dp),
-                if (focused) Color.White else (surfaceBorderColor?.invoke(false) ?: TvTokens.Boundary),
+                1.dp,
+                if (focused) Color.White.copy(alpha = 0.28f) else Color(0x24FFFFFF),
                 RoundedCornerShape(corner),
             )
             .clickable(enabled = enabled, interactionSource = interaction, indication = null,
@@ -284,14 +403,15 @@ internal fun ResumeRemovalPill(focusRequester: FocusRequester, onClick: () -> Un
     FocusSurface(
         modifier = Modifier.size(width = 84.dp, height = 34.dp),
         corner = 17.dp,
-        scaleTo = TvTokenValues.FOCUS_SCALE,
+        scaleTo = 1.07f,
         focusRequester = focusRequester,
         onClick = onClick,
     ) { focused ->
         val tint = if (focused) Color(0xFFFFC5BD) else TextMain
         Row(
             Modifier.fillMaxSize()
-                .luminaSurface(SurfaceLevel.Content, shape, tone = SurfaceTone.Danger),
+                .background(Brush.verticalGradient(listOf(Color(0x38FFFFFF), Color(0x0DFFFFFF))), shape)
+                .border(if (focused) 1.5.dp else 0.5.dp, tint.copy(alpha = if (focused) 0.9f else 0.36f), shape),
             horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -301,7 +421,7 @@ internal fun ResumeRemovalPill(focusRequester: FocusRequester, onClick: () -> Un
     }
 }
 
-/** A poster keeps its focus animation local to its own interaction state. */
+/** 海报卡片：竖版封面 + 进度条 + 标题。 */
 @Composable
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun PosterCard(
@@ -311,6 +431,7 @@ fun PosterCard(
     aspectRatio: Float = 1.5f,
     titleOverlay: Boolean = false,
     titleAlwaysVisible: Boolean = false,
+    focusScale: Float = FocusScale.POSTER_LARGE,
     requestInitialFocus: Boolean = false,
     focusRequester: FocusRequester? = null,
     upFocus: FocusRequester? = null,
@@ -321,27 +442,29 @@ fun PosterCard(
     val interaction = remember { MutableInteractionSource() }
     val initialFocusRequester = remember { FocusRequester() }
     val focused by interaction.collectIsFocusedAsState()
-    val cardShape = RoundedCornerShape(TvTokens.ContentCorner)
+    val cardShape = if (titleOverlay) RoundedCornerShape(10.dp) else ShapeScale.card
+    // ShapeScale.card 为 RoundedCornerShape(14.dp)，这里用等价 Dp 供光晕圆角使用。
+    val cardCorner = if (titleOverlay) 10.dp else 14.dp
+    // Only this card's interaction owns its animation; neighboring cards stay at rest.
+    // Keep the v1.24.20 spring, lift, image zoom, opacity, shadow and glow endpoints.
     val scale = remember { Animatable(1f) }
-
-    val motion = ThemeRuntime.motion
-    LaunchedEffect(focused, motion) {
+    fun focusProgress(): Float =
+        ((scale.value - 1f) / (focusScale - 1f).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+    LaunchedEffect(focused, focusScale) {
         scale.animateTo(
-            targetValue = if (focused) motion.focusScale else 1f,
-            animationSpec = tween(durationMillis = motion.duration(TvTokenValues.FOCUS_MS), easing = EaseOutCubic),
+            targetValue = if (focused) focusScale else 1f,
+            animationSpec = if (focused) spring(0.78f, 720f) else tween(140, easing = EaseOutCubic),
         )
     }
-    var mounted by remember { mutableStateOf(false) }
-    LaunchedEffect(requestInitialFocus, mounted) {
-        if (requestInitialFocus && mounted) {
-            yield()
+    LaunchedEffect(requestInitialFocus) {
+        if (requestInitialFocus) {
+            kotlinx.coroutines.delay(120)
             runCatching { initialFocusRequester.requestFocus() }
         }
     }
     Column(
         Modifier
-            .onGloballyPositioned { mounted = true }
-            .zIndex(if (focused) 1f else 0f)
+            .zIndex(if (focused) 6f else 0f)
             .then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
             .then(if (titleOverlay) Modifier.aspectRatio(1f / aspectRatio) else Modifier)
             .focusRequester(initialFocusRequester)
@@ -351,9 +474,16 @@ fun PosterCard(
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
+                val progress = focusProgress()
+                translationY = (-4f * progress).dp.toPx()
+                alpha = 0.92f + 0.08f * progress
                 shape = cardShape
                 clip = false
+                shadowElevation = (18f * progress).dp.toPx()
+                ambientShadowColor = Accent.copy(alpha = 0.30f)
+                spotShadowColor = Accent.copy(alpha = 0.45f)
             }
+            .posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent)
             .onPreviewKeyEvent { event ->
                 if (onMenuKey != null && event.type == KeyEventType.KeyDown && event.key == Key.Menu &&
                     event.nativeKeyEvent.repeatCount == 0
@@ -369,20 +499,24 @@ fun PosterCard(
                 .fillMaxWidth()
                 .aspectRatio(1f / aspectRatio)
                 .clip(cardShape)
-                .luminaSurface(SurfaceLevel.Content)
+                .background(Color(0xFF141B2B))
         ) {
             AsyncImage(
                 model = imageUrl,
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    val imageScale = 1f + 0.04f * focusProgress()
+                    scaleX = imageScale
+                    scaleY = imageScale
+                },
             )
             if (AppRuntime.prefs?.showPosterWatchState ?: true) {
                 if (item.played) {
                     Box(
                         Modifier.align(Alignment.TopStart).padding(6.dp)
                             .size(20.dp)
-                            .luminaSurface(SurfaceLevel.Content, CircleShape),
+                            .background(Color(0xCC000000), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("✓", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -391,7 +525,7 @@ fun PosterCard(
                     Box(
                         Modifier.align(Alignment.TopStart).padding(6.dp)
                             .size(20.dp)
-                            .luminaSurface(SurfaceLevel.Content, CircleShape),
+                            .background(Color(0xCC000000), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("✓", color = Color(0x99FFFFFF), fontSize = 11.sp)
@@ -413,8 +547,8 @@ fun PosterCard(
             }
             if (titleOverlay) {
                 Box(
-                    Modifier.align(Alignment.BottomStart).fillMaxWidth().height(44.dp)
-                        .luminaScrim(BackdropShade.PosterTitle)
+                    Modifier.align(Alignment.BottomStart).fillMaxWidth().height(40.dp)
+                        .background(Color.Black.copy(alpha = 0.55f))
                 )
                 Text(
                     item.name,
@@ -427,7 +561,9 @@ fun PosterCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (!item.played) com.lumina.tv.ui.screens.browseProgress(item)?.let { ratio ->
+            if (item.positionTicks > 0 && !item.played) {
+                val total = item.runtimeTicks ?: 0L
+                val ratio = if (total > 0) (item.positionTicks.toFloat() / total).coerceIn(0f, 1f) else 0f
                 Box(
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -445,11 +581,11 @@ fun PosterCard(
             }
             Box(
                 Modifier.matchParentSize().drawBehind {
-                    val edgeWidth = if (focused) TvTokens.FocusBorder.toPx() else 1.dp.toPx()
+                    val edgeWidth = 1.dp.toPx()
                     inset(edgeWidth / 2f) {
                         drawOutline(
                             cardShape.createOutline(size, layoutDirection, this),
-                            color = if (focused) Color.White else GlassLine,
+                            color = if (focused) Color.White.copy(alpha = 0.28f) else GlassLine,
                             style = Stroke(width = edgeWidth),
                         )
                     }
@@ -457,11 +593,24 @@ fun PosterCard(
             )
         }
         if (!titleOverlay) {
+            val titleAlpha by animateFloatAsState(
+                targetValue = when {
+                    focused -> 1f
+                    titleAlwaysVisible -> 0.72f
+                    else -> 0f
+                },
+                animationSpec = if (titleAlwaysVisible) {
+                    tween(durationMillis = 120)
+                } else {
+                    tween(durationMillis = 160, delayMillis = 40)
+                },
+                label = "posterTitleAlpha",
+            )
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .height(posterTitleAreaHeight(LocalDensity.current.fontScale))
-                    .graphicsLayer { alpha = if (titleAlwaysVisible || focused) 1f else 0f }
+                    .height(36.dp)
+                    .graphicsLayer { this.alpha = titleAlpha }
                     .padding(top = 10.dp)
             ) {
                 Text(

@@ -1,11 +1,11 @@
 package com.lumina.tv.ui.screens.settings
 
-import com.lumina.tv.ui.theme.*
 import com.lumina.tv.ui.theme.TypeScale
 
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -76,7 +76,6 @@ fun SettingsAbout(
     onFocused: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val focusContext = LocalSettingsFocusContext.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -98,7 +97,7 @@ fun SettingsAbout(
             Text("关于与诊断", color = TextSub, fontSize = SettingsTokens.GroupLabelSize, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
         }
         item(key = "about:group") {
-            Column(Modifier.fillMaxWidth().luminaSurface(SurfaceLevel.Content, shape = groupShape).glassBorder(groupShape)) {
+            Column(Modifier.fillMaxWidth().background(ThemeRuntime.frostTint, groupShape).glassBorder(groupShape)) {
                 Column(Modifier.fillMaxWidth().heightIn(min = SettingsTokens.RowHeight).padding(horizontal = SettingsTokens.RowPaddingH, vertical = 10.dp), verticalArrangement = Arrangement.Center) {
                     Text("当前版本", color = TextMain, fontSize = SettingsTokens.RowTitleSize)
                     Text(BuildConfig.VERSION_NAME, color = TextSub, fontSize = SettingsTokens.RowDescSize)
@@ -142,8 +141,7 @@ fun SettingsAbout(
                         checkingUpdate = false
                     }
                 }, requesters.getValue(rowKeys[0]), railRequester, onFocused,
-                    downRequester = requesters.getValue(rowKeys[1]),
-                    enabled = !checkingUpdate, disabledReason = "正在检查更新", nextCondition = "检查完成后重试")
+                    downRequester = requesters.getValue(rowKeys[1]))
                 Text(
                     updateResult,
                     color = when {
@@ -164,8 +162,7 @@ fun SettingsAbout(
                             .onFailure { Toast.makeText(context, "打开失败：${it.message}", Toast.LENGTH_LONG).show() }
                     }
                 }, requesters.getValue(rowKeys[1]), railRequester, onFocused,
-                    upRequester = requesters.getValue(rowKeys[0]), downRequester = requesters.getValue(rowKeys[2]),
-                    enabled = releaseUrl != null, disabledReason = "尚未取得发布地址", nextCondition = "先成功检查更新")
+                    upRequester = requesters.getValue(rowKeys[0]), downRequester = requesters.getValue(rowKeys[2]))
                 ActionRow("about:exportDiagnostics", "导出诊断包", "选择现象并保存或分享", if (showDiagExport) "进行中" else "导出", {
                     showDiagExport = true
                 }, requesters.getValue(rowKeys[2]), railRequester, onFocused,
@@ -193,7 +190,10 @@ fun SettingsAbout(
         }
     }
 
-    if (licensesOpen) SettingsDialog("about:licenses", "开源许可", { licensesOpen = false }) { close ->
+    if (licensesOpen) AlertDialog(
+        onDismissRequest = { licensesOpen = false },
+        title = { Text("开源许可") },
+        text = {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -206,16 +206,17 @@ fun SettingsAbout(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(notice.library)
                         Text(notice.license, fontSize = TypeScale.sp11)
-                        SettingsDialogButton("about:license:${notice.library}", "来源与许可（浏览器）") {
+                        TextButton(onClick = {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(notice.source))) }
                                 .onFailure { Toast.makeText(context, "无法打开来源链接", Toast.LENGTH_SHORT).show() }
-                        }
+                        }) { Text("来源与许可（浏览器）") }
                     }
                 }
             }
-        SettingsDialogButton("about:licenses:close", "关闭", initialFocus = true, onClick = close)
-    }
-    DiagExportDialog(visible = showDiagExport, onDismiss = { showDiagExport = false; focusContext.restore(focusContext.key("about:exportDiagnostics")) }) { outcome ->
+        },
+        confirmButton = { TextButton(onClick = { licensesOpen = false }) { Text("关闭") } },
+    )
+    DiagExportDialog(visible = showDiagExport, onDismiss = { showDiagExport = false }) { outcome ->
         withContext(Dispatchers.IO) {
             exportDiagnosticBundle(context, environmentDiagnosticPayload(context, outcome), "environment")
         }

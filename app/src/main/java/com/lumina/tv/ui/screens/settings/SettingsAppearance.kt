@@ -1,6 +1,6 @@
 package com.lumina.tv.ui.screens.settings
 
-import com.lumina.tv.ui.theme.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -37,7 +37,7 @@ fun SettingsAppearance(
     modifier: Modifier = Modifier,
 ) {
     val prefs = AppRuntime.prefs
-    var baseThemeKey by remember { mutableStateOf(resolveBaseThemeKey(prefs?.baseTheme).key) }
+    var baseThemeKey by remember { mutableStateOf(prefs?.baseTheme ?: "ink") }
     var themeKey by remember { mutableStateOf(prefs?.themeColor ?: "blue") }
     var glassKey by remember { mutableStateOf(prefs?.glassStyle ?: "frosted") }
     var detailBackgroundVideo by remember {
@@ -79,7 +79,7 @@ fun SettingsAppearance(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .luminaSurface(SurfaceLevel.Content, shape = groupShape)
+                    .background(ThemeRuntime.frostTint, groupShape)
                     .glassBorder(groupShape),
             ) {
                 Column {
@@ -108,7 +108,7 @@ fun SettingsAppearance(
                             "appearance:themeColor" -> ChoiceRow(
                                 focusKey = spec.key,
                                 title = "主题色",
-                                description = "应用到强调色与选中标记",
+                                description = "应用到强调色与背景光晕",
                                 options = THEME_PRESETS.map {
                                     SettingChoiceOption(it.key, it.label, it.accent)
                                 },
@@ -126,8 +126,12 @@ fun SettingsAppearance(
 
                             "appearance:glassStyle" -> ChoiceRow(
                                 focusKey = spec.key,
-                                title = "视觉效果",
-                                description = "当前生效：${ThemeRuntime.effectTier.displayName} · 浏览页使用实体材质",
+                                title = "玻璃质感",
+                                description = if (glassKey == "off") {
+                                    "已关闭玻璃效果，低配设备更流畅省电"
+                                } else {
+                                    "磨砂更沉浸，清透更轻盈，关闭更省电"
+                                },
                                 options = GLASS_PRESETS.map {
                                     SettingChoiceOption(
                                         key = it.key,
@@ -198,9 +202,6 @@ fun SettingsAppearance(
                     }
                 }
             }
-        }
-        item(key = "appearance:effect-preview") {
-            EffectTierPreview(Modifier.fillMaxWidth().padding(top = 12.dp))
         }
         item(key = "appearance:bottom-space") {
             Spacer(Modifier.height(SettingsTokens.GroupGap))
