@@ -74,9 +74,9 @@ object P2PlaybackChecks {
         check(budget.tryAcquire(0))
         // Neither re-selection, renegotiation, rebuild nor source change acquires/resets the budget.
         repeat(3) { select(dts.copy(sourceId = "source-$it")) }
-        check(budget.attempts == 1 && !budget.tryAcquire(59_999))
-        check(budget.tryAcquire(60_000) && budget.tryAcquire(120_000))
-        check(!budget.tryAcquire(180_000) && budget.exhausted)
+        check(budget.attempts == 1 && !budget.tryAcquire(7_999))
+        check(budget.tryAcquire(8_000) && budget.tryAcquire(16_000))
+        check(!budget.tryAcquire(24_000) && budget.exhausted)
         failures.clearForManualRetry()
         val manualBudget = PlaybackRecoveryBudget()
         check(select() == "mpv" && manualBudget.tryAcquire(180_000))

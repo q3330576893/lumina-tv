@@ -2,4 +2,5 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-files-path name="diagnostics_external" path="diag/" />
     <files-path name="diagnostics_internal" path="diag/" />
+    <external-path name="diagnostics_downloads" path="Download/LuminaTV/" />
 </paths>

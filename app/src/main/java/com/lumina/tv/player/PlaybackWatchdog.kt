@@ -3,7 +3,7 @@ package com.lumina.tv.player
 import android.os.SystemClock
 import com.lumina.tv.diag.PageLog
 
-enum class WatchdogReason { BUFFERING_NO_LOAD, BUFFERING_NO_PROGRESS, PLAYING_NO_PROGRESS, NO_END }
+enum class WatchdogReason { BUFFERING_NO_LOAD, BUFFERING_NO_PROGRESS, PLAYING_NO_PROGRESS, NO_END, RENDER_STALL }
 
 object StabilityMetrics {
     @Volatile var watchdogHits: Long = 0
@@ -95,6 +95,7 @@ internal class PlaybackWatchdog {
         val bufferedAge = lastBufferedAt?.let { now - it }
         val reason = playbackWatchdogReason(PlaybackWatchdogInput(
             positionMs = positionMs,
+            bufferedPositionMs = bufferedMs,
             durationMs = durationMs,
             positionAgeMs = positionMs?.let { now - lastPositionAt },
             bufferedAgeMs = bufferedAge,

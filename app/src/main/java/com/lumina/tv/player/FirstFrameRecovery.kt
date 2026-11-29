@@ -59,13 +59,14 @@ internal class FirstFrameRecovery {
     }
 
     fun tick(now: Long, generation: Int, ready: Boolean, selectedVideo: Boolean,
-             surfaceValid: Boolean, playing: Boolean, budget: PlaybackRecoveryBudget): FirstFrameAction? {
+             surfaceValid: Boolean, playing: Boolean, budget: PlaybackRecoveryBudget,
+             bufferingWithData: Boolean = false): FirstFrameAction? {
         if (generation != observation.generation || rendered || stage == FirstFrameStage.Terminal) return null
         // Positive video renderer failure is sufficient even if track selection never finished.
         if (!selectedVideo && !decoderFailed) return null
         if (!playing) { eligibleAt = null; surfaceAt = null; return null }
         if (startedAt?.let { now - it >= SESSION_LIMIT_MS } == true) return terminate()
-        if (!ready && !decoderFailed) return null
+        if (!ready && !decoderFailed && !bufferingWithData) return null
         if (startedAt == null) startedAt = now
         if (eligibleAt == null) eligibleAt = now
         if (!surfaceValid) {

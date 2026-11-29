@@ -52,6 +52,13 @@ fun DiagExportDialog(
     var resultPath by remember { mutableStateOf<String?>(null) }
     var exportedFile by remember { mutableStateOf<File?>(null) }
     var missingDiagnosticFacts by remember { mutableStateOf(0) }
+    var pendingExport by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val storagePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val action = pendingExport
+        pendingExport = null
+        if (granted) action?.invoke()
+        else Toast.makeText(context, "需要存储权限才能保存到 Download/LuminaTV", Toast.LENGTH_LONG).show()
+    }
     val saveZipLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip"),
     ) { uri ->
@@ -87,7 +94,7 @@ fun DiagExportDialog(
                     TextButton(onClick = { expanded = true }) { Text("选择现象") }
                     Text(if (busy) "正在打包…" else "文件只保存在本机，不会上传。")
                 } else {
-                    Text(resultPath.orEmpty())
+                    Text("已保存到 ${resultPath.orEmpty()}")
                     if (missingDiagnosticFacts > 0) {
                         Text("本次诊断包不完整：缺 $missingDiagnosticFacts 项")
                     }
@@ -124,6 +131,7 @@ fun DiagExportDialog(
         },
         confirmButton = {
             if (resultPath == null) Button(enabled = !busy, onClick = {
+                val startExport: () -> Unit = {
                 busy = true
                 scope.launch {
                     runCatching {
@@ -147,6 +155,13 @@ fun DiagExportDialog(
                         .onFailure { Toast.makeText(context, "导出失败：${it.message}", Toast.LENGTH_LONG).show() }
                     busy = false
                 }
+                Unit
+                }
+                if (android.os.Build.VERSION.SDK_INT <= 28 &&
+                    context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    pendingExport = startExport
+                    storagePermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                } else startExport()
             }) { Text(if (busy) "正在导出" else "导出") }
             else TextButton(onClick = onDismiss) { Text("关闭") }
         },

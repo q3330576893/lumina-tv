@@ -13,6 +13,7 @@
 
 # Keep exception type names readable in exported playback failure records.
 -keepnames class * extends java.lang.Exception
+-keepnames class * extends java.lang.Throwable
 
 # ZXing
 -keep class com.google.zxing.** { *; }

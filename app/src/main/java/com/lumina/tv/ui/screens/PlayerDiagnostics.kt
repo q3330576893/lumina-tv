@@ -19,6 +19,7 @@ import com.lumina.tv.data.MediaSource
 import com.lumina.tv.data.TmdbClient
 import com.lumina.tv.diag.DiagExporter
 import com.lumina.tv.diag.DiagPayload
+import com.lumina.tv.diag.PlaybackFailureStore
 import com.lumina.tv.diag.LogcatCapture
 import com.lumina.tv.diag.AppLog
 import com.lumina.tv.diag.NetLog
@@ -44,6 +45,53 @@ import com.lumina.tv.player.readDisplayHdrTypes
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal data class PlaybackFailureObservation(
+    val event: String,
+    val engine: String?,
+    val state: Int?,
+    val positionMs: Long?,
+    val bufferedPositionMs: Long?,
+    val watchdogReason: String?,
+    val stateAgeMs: Long?,
+    val bytesUnchangedForMs: Long?,
+    val bandwidthMbps: Double?,
+    val requestedBitrateBps: Long?,
+)
+
+internal class PlaybackObservationClock {
+    private var generation: Int? = null
+    private var state: Int? = null
+    private var stateAt: Long? = null
+    private var bytes: Long? = null
+    private var bytesAt: Long? = null
+
+    fun sample(load: Int, now: Long, currentState: Int?, currentBytes: Long?): Pair<Long?, Long?> {
+        if (generation != load) {
+            generation = load
+            state = null; stateAt = null; bytes = null; bytesAt = null
+        }
+        if (currentState == null) { state = null; stateAt = null }
+        else if (state != currentState) { state = currentState; stateAt = now }
+        if (currentBytes == null) { bytes = null; bytesAt = null }
+        else if (bytes != currentBytes) { bytes = currentBytes; bytesAt = now }
+        return stateAt?.let { (now - it).coerceAtLeast(0) } to bytesAt?.let { (now - it).coerceAtLeast(0) }
+    }
+}
+
+internal fun observedPlaybackFailure(input: PlaybackFailureInput, observation: PlaybackFailureObservation): JSONObject =
+    playbackFailureJson(input).apply {
+        put("event", observation.event)
+        put("engine", observation.engine ?: JSONObject.NULL)
+        put("state", observation.state ?: JSONObject.NULL)
+        put("positionMs", observation.positionMs ?: JSONObject.NULL)
+        put("bufferedPositionMs", observation.bufferedPositionMs ?: JSONObject.NULL)
+        put("watchdogReason", observation.watchdogReason ?: JSONObject.NULL)
+        put("stateAgeMs", observation.stateAgeMs ?: JSONObject.NULL)
+        put("bytesUnchangedForMs", observation.bytesUnchangedForMs ?: JSONObject.NULL)
+        put("bandwidthMbps", observation.bandwidthMbps ?: JSONObject.NULL)
+        put("requestedBitrateBps", observation.requestedBitrateBps ?: JSONObject.NULL)
+    }
 
 internal fun buildPlayerDiagPayload(
     context: Context,
@@ -389,7 +437,7 @@ internal suspend fun exportDiagnosticBundle(context: Context, payload: DiagPaylo
         val logs = completePlayerDiagnosticLogs(context, payload)
         val root = context.getExternalFilesDir(null) ?: context.filesDir
         val directory = File(root, "diag").apply { mkdirs() }
-        val out = Files.createTempFile(directory.toPath(), "lumina-diag-$kind-", ".zip").toFile()
+        val out = File(directory, DiagExporter.archiveName(kind))
         fun tail(directory: File, name: String, limit: Int = 120 * 1024): String =
             readDiagnosticTail(File(directory, name), limit)
         fun json(name: String): String {
@@ -419,7 +467,8 @@ internal suspend fun exportDiagnosticBundle(context: Context, payload: DiagPaylo
             val files = linkedMapOf(
                 "meta.json" to DiagExporter.withBuildIdentity(context, logs.metaJson), "playback-info.json" to logs.playbackInfoJson,
                 "streams.json" to logs.streamsJson, "tracks.json" to logs.tracksJson, "errors.json" to logs.errorsJson,
-                "playback-failure.json" to logs.playbackFailureJson, "diagnostics-gap.json" to logs.diagnosticsGapJson,
+                "playback-failure.json" to PlaybackFailureStore.forExport(context, logs.playbackFailureJson),
+                "diagnostics-gap.json" to logs.diagnosticsGapJson,
                 "mpv.log" to logs.mpvLog, "app.log" to appLog,
                 "mpv-audio.jsonl" to tail(context.filesDir, "mpv-audio.jsonl", 384 * 1024),
                 "mpv-audio-system.log" to tail(context.filesDir, "mpv-audio-system.log", 384 * 1024),
@@ -434,8 +483,9 @@ internal suspend fun exportDiagnosticBundle(context: Context, payload: DiagPaylo
             File(root, "crash-latest.txt").takeIf(File::isFile)?.let { files["crash-latest.txt"] = readDiagnosticTail(it) }
             // Explicit allowlist above: private raw native protobufs never enter a diagnostic bundle.
             DiagExporter.writeArchive(out, files)
+            DiagExporter.publishToDownloads(context, out)
         } catch (error: Throwable) {
-            out.delete()
+            // A successfully written app copy remains available even if public export fails.
             throw error
         }
     }
@@ -474,7 +524,7 @@ private fun reflectedValue(instance: Any, property: String): Any? = runCatching 
     getter.invoke(instance)
 }.getOrNull()
 
-private fun decoderHardwareAcceleration(name: String): Boolean? {
+internal fun decoderHardwareAcceleration(name: String): Boolean? {
     if (android.os.Build.VERSION.SDK_INT < 29) return null
     return runCatching {
         android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos

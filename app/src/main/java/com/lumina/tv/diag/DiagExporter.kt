@@ -1,7 +1,10 @@
 package com.lumina.tv.diag
 
 import android.content.Context
+import android.content.ContentValues
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.os.Looper
 import android.system.Os
 import android.util.DisplayMetrics
@@ -130,15 +133,14 @@ object DiagExporter {
     fun export(context: Context, payload: DiagPayload, kind: String = "playback"): File {
         val root = context.getExternalFilesDir(null) ?: context.filesDir
         val dir = File(root, "diag").apply { mkdirs() }
-        val time = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-        val out = File(dir, "lumina-diag-$kind-$time.zip")
+        val out = File(dir, archiveName(kind))
         val files = linkedMapOf(
             "meta.json" to withBuildIdentity(context, payload.metaJson),
             "playback-info.json" to payload.playbackInfoJson,
             "streams.json" to payload.streamsJson,
             "tracks.json" to payload.tracksJson,
             "errors.json" to payload.errorsJson,
-            "playback-failure.json" to payload.playbackFailureJson,
+            "playback-failure.json" to PlaybackFailureStore.forExport(context, payload.playbackFailureJson),
             "diagnostics-gap.json" to payload.diagnosticsGapJson,
             "mpv.log" to payload.mpvLog,
             "app.log" to (AppLog.snapshot() + "\n[logcat]\n" + appLogTail()),
@@ -158,7 +160,53 @@ object DiagExporter {
         }
         (1..5).forEach { n -> File(root, "crash-$n.txt").takeIf(File::exists)?.let { files["crash-$n.txt"] = readPrefix(it) } }
         File(root, "crash-latest.txt").takeIf(File::exists)?.let { files["crash-latest.txt"] = readPrefix(it) }
-        return writeArchive(out, files)
+        writeArchive(out, files)
+        return publishToDownloads(context, out)
+    }
+
+    internal fun archiveName(kind: String, now: Date = Date()): String {
+        require(kind.matches(Regex("[a-z-]+")))
+        return "lumina-diag-$kind-${SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(now)}.zip"
+    }
+
+    /** The app copy remains under diag/. Only the public copy is returned as the export result. */
+    @Suppress("DEPRECATION")
+    internal fun publishToDownloads(context: Context, source: File): File {
+        val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "LuminaTV")
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            check(context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED) { "请允许存储权限后重试导出" }
+            directory.mkdirs()
+            val destination = File(directory, source.name)
+            // Claim this filename before cleanup can run; never remove an earlier export on collision.
+            check(destination.createNewFile()) { "诊断文件已存在，请重试导出" }
+            try { source.copyTo(destination, overwrite = true) }
+            catch (failure: Throwable) { destination.delete(); throw failure }
+            return destination
+        }
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, source.name)
+            put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/LuminaTV/")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("无法创建 Download/LuminaTV 诊断文件")
+        try {
+            resolver.openOutputStream(uri, "w")?.use { destination ->
+                source.inputStream().use { it.copyTo(destination) }
+            } ?: error("无法写入诊断文件")
+            // Query the provider's actual path (including a provider-assigned collision suffix).
+            val path = resolver.query(uri, arrayOf(MediaStore.Downloads.DATA), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf(String::isNotBlank) else null
+            } ?: error("无法确认诊断文件的实际路径")
+            check(resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) == 1)
+            return File(path)
+        } catch (failure: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw failure
+        }
     }
 
     private fun readPrefix(file: File, limit: Int = 120 * 1024): String {
@@ -221,7 +269,7 @@ object DiagExporter {
         val failure = runCatching { JSONObject(this["playback-failure.json"] ?: "{}") }
             .getOrElse { JSONObject() }
         this["playback-failure.json"] = failure.toString()
-        this["diagnostics-gap.json"] = diagnosticsGap(failure).toString()
+        this["diagnostics-gap.json"] = failureGap(failure).toString()
         val sources = JSONObject().put("schemaVersion", 1).put("files", JSONObject())
         val fileSources = sources.getJSONObject("files")
         keys.toList().forEach { name ->
@@ -235,6 +283,8 @@ object DiagExporter {
         }
         this["sources.json"] = sources.toString()
     }
+
+    internal fun failureGap(failure: JSONObject): JSONObject = diagnosticsGap(failure)
 
     private fun archivePermissionFiles(files: Map<String, String>, permissions: String): Map<String, String> =
         LinkedHashMap(files).apply {

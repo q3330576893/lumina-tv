@@ -76,13 +76,13 @@ object A1ReliabilityChecks {
         }
         val budget = PlaybackRecoveryBudget()
         check(budget.tryAcquire(0)) // Audio fallback.
-        check(!budget.tryAcquire(59_999)) // Watchdog cannot bypass the same cooldown.
-        check(budget.cooldownRemainingMs(59_999) == 1L)
-        check(budget.tryAcquire(60_000)) // Watchdog consumes the second shared slot.
-        check(!budget.tryAcquire(60_001))
-        check(budget.tryAcquire(120_000))
+        check(!budget.tryAcquire(7_999)) // Watchdog cannot bypass the same cooldown.
+        check(budget.cooldownRemainingMs(7_999) == 1L)
+        check(budget.tryAcquire(8_000)) // Watchdog consumes the second shared slot.
+        check(!budget.tryAcquire(8_001))
+        check(budget.tryAcquire(16_000))
         check(budget.exhausted && budget.attempts == 3)
         check(!budget.tryAcquire(1_000_000))
-        println("A02 PASS: shared audio/watchdog budget, 60s cooldown, at most 3 attempts")
+        println("A02 PASS: shared audio/watchdog budget, 8s cooldown, at most 3 attempts")
     }
 }

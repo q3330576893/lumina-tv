@@ -158,6 +158,10 @@ import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import com.lumina.tv.player.PlaybackAnalytics
+import com.lumina.tv.diag.DiagExporter
+import com.lumina.tv.player.PlaybackFailureInput
+import com.lumina.tv.diag.PlaybackFailureStore
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -562,7 +566,12 @@ fun PlayerScreen(
     val playbackHttpTrace = remember(item.id) { PlaybackHttpTrace { playbackDiagnostics.identityJson() } }
     val watchdog = remember(item.id) { PlaybackWatchdog() }
     var mpvBufferProgress by remember(item.id) { mutableStateOf<Pair<Long, Long>?>(null) }
-    var recoveryBudget by remember(item.id) { mutableStateOf(PlaybackRecoveryBudget()) }
+    val recoveryBudget = remember(item.id) { PlaybackRecoveryBudget().apply { resetForNewItem() } }
+    val failureObservationClock = remember(item.id) { PlaybackObservationClock() }
+    var requestedBitrateBps by remember(item.id) { mutableStateOf<Long?>(null) }
+    val startupBandwidth = remember(item.id) { StartupBandwidthMonitor() }
+    var startupBandwidthNotice by remember(item.id) { mutableStateOf<String?>(null) }
+    remember(item.id) { PlaybackFailureStore.begin(context, playbackDiagnostics.sessionId) }
     val pathFailures = remember(item.id) { PlaybackPathFailures() }
     var currentPath by remember(item.id) { mutableStateOf<PlaybackPath?>(null) }
     var reloadPending by remember(item.id) { mutableStateOf(false) }
@@ -759,6 +768,17 @@ fun PlayerScreen(
     }
 
     var media3Player by remember(item.id) { mutableStateOf<ExoPlayer?>(null) }
+    var playbackAnalytics by remember(item.id) { mutableStateOf<PlaybackAnalytics?>(null) }
+    var analyticsOwner by remember(item.id) { mutableStateOf<ExoPlayer?>(null) }
+    fun detachPlaybackAnalytics(player: ExoPlayer?) {
+        if (player == null || analyticsOwner !== player) return
+        playbackAnalytics?.let { listener ->
+            player.removeAnalyticsListener(listener)
+            listener.summary()
+        }
+        analyticsOwner = null
+        playbackAnalytics = null
+    }
     val media3Owner = remember(item.id) { java.util.concurrent.atomic.AtomicReference<ExoPlayer?>(null) }
     val exo = media3Player
     var media3ListenersReady by remember(item.id) { mutableStateOf(kotlinx.coroutines.CompletableDeferred<Unit>()) }
@@ -854,24 +874,6 @@ fun PlayerScreen(
             .setAudioOffloadPreferences(media3AudioOffloadPreferences(audioDecodeMode)).build()
     }
 
-    // M3O-4: one summary line per playback session, no behaviour change.
-    val playbackStatsListener = remember(item.id) {
-        androidx.media3.exoplayer.analytics.PlaybackStatsListener(false) { _, stats ->
-            val bwMbps = if (stats.totalBandwidthTimeMs > 0) {
-                stats.totalBandwidthBytes * 8000.0 / stats.totalBandwidthTimeMs / 1_000_000.0
-            } else 0.0
-            PageLog.add(
-                "m3o stats startup=${stats.firstReportedTimeMs} rebuffer=${stats.totalRebufferCount}/${stats.maxRebufferTimeMs}ms " +
-                    "dropped=${stats.totalDroppedFrames} underrun=${stats.totalAudioUnderruns} bw=%.1fMbps".format(bwMbps),
-            )
-        }
-    }
-    DisposableEffect(exo, playbackStatsListener) {
-        if (exo == null) return@DisposableEffect onDispose { }
-        exo.addAnalyticsListener(playbackStatsListener)
-        onDispose { exo.removeAnalyticsListener(playbackStatsListener) }
-    }
-
     // Session authority outlives construction; child work is cancelled at every generation boundary.
     val currentExo by rememberUpdatedState(exo)
     val attachedPlayerView = remember(item.id) { java.util.concurrent.atomic.AtomicReference<PlayerView?>(null) }
@@ -915,11 +917,69 @@ fun PlayerScreen(
         instanceJob.isActive && loadCoordinator.accepts(generation)
     fun isCurrentMedia3(): Boolean = exo != null && currentExo === exo && !reloadPending && activeEngine == "media3" &&
         isCurrentLoad(media3LoadGeneration) && exo.currentMediaItem?.mediaId == "${item.id}:$media3LoadGeneration"
-    fun isCurrentMedia3Event(eventTime: AnalyticsListener.EventTime): Boolean {
-        if (!isCurrentMedia3() || eventTime.timeline.isEmpty) return false
+    fun isCurrentMedia3Event(eventTime: AnalyticsListener.EventTime?): Boolean {
+        val timeline = eventTime?.timeline ?: return false
+        if (!isCurrentMedia3() || timeline.isEmpty) return false
         val window = androidx.media3.common.Timeline.Window()
-        if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return false
-        return eventTime.timeline.getWindow(eventTime.windowIndex, window).mediaItem.mediaId == "${item.id}:$media3LoadGeneration"
+        if (eventTime.windowIndex !in 0 until timeline.windowCount) return false
+        return timeline.getWindow(eventTime.windowIndex, window).mediaItem.mediaId == "${item.id}:$media3LoadGeneration"
+    }
+
+    fun media3BufferedAheadMs(): Long? = runCatching {
+        val player = media3Player?.takeIf { isCurrentMedia3() } ?: return@runCatching null
+        val buffered = player.bufferedPosition.takeIf { it >= 0L } ?: return@runCatching null
+        val current = player.currentPosition.takeIf { it >= 0L } ?: return@runCatching null
+        buffered - current
+    }.getOrNull()
+
+    fun failureObservation(event: String, reason: String? = null): PlaybackFailureObservation {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val player = media3Player?.takeIf { isCurrentMedia3() }
+        val state = runCatching {
+            if (activeEngine == "media3") player?.playbackState else when {
+                mpvBackend == null -> null
+                mpvState.buffering -> Player.STATE_BUFFERING
+                mpvState.ready -> Player.STATE_READY
+                else -> Player.STATE_IDLE
+            }
+        }.getOrNull()
+        val ages = failureObservationClock.sample(sessionGeneration, now, state, bytesLoaded.takeIf { player != null })
+        return PlaybackFailureObservation(event, activeEngine, state,
+            runCatching { if (activeEngine == "media3") player?.currentPosition?.takeIf { it >= 0 }
+                else mpvBackend?.observedPositionMs() }.getOrNull(),
+            runCatching { if (activeEngine == "media3") player?.bufferedPosition?.takeIf { it >= 0 }
+                else mpvState.bufferedPositionMs }.getOrNull(),
+            reason, ages.first, ages.second,
+            playbackAnalytics?.bandwidthBps?.takeIf { it > 0 }?.div(1_000_000.0), requestedBitrateBps)
+    }
+
+    fun capturePlaybackFailure(event: String, watchdogReason: String? = null) {
+        runCatching {
+            val observation = failureObservation(event, watchdogReason)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val input = PlaybackFailureInput(
+                failure = loadDetails.failureThrowable, playbackException = loadDetails.media3Failure,
+                http = playbackHttpTrace.snapshot(playbackDiagnostics.identityJson()),
+                sessionId = playbackDiagnostics.sessionId, generation = sessionGeneration,
+                loadIdentity = playbackDiagnostics.identityJson(), engine = activeEngine,
+                decoderName = activeVideoDecoder,
+                decoderMime = runCatching { media3Player?.videoFormat?.sampleMimeType }.getOrNull(),
+                hardwareAccelerated = activeVideoDecoder?.let(::decoderHardwareAcceleration),
+                initResult = when {
+                    activeVideoDecoder != null -> "initialized"
+                    loadDetails.media3Failure?.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> "init_failed"
+                    else -> null
+                },
+                fallbackHistory = JSONArray(), audioProbe = JSONObject(), audioSelection = JSONObject(),
+                phaseTimeline = JSONObject().put("loadStartedMs", if (loadStartedAt > 0) 0L else JSONObject.NULL)
+                    .put("failureElapsedMs", if (loadStartedAt > 0) now - loadStartedAt else JSONObject.NULL)
+                    .put("mediaPeriodId", loadDetails.mediaPeriodId ?: JSONObject.NULL),
+                nativeVersions = JSONObject(mpvBackend?.diagnosticNativeVersions().orEmpty()),
+                abi = JSONArray(android.os.Build.SUPPORTED_ABIS), hdr = null,
+                engineSelectionReason = engineSwitchTrace.lastOrNull() ?: "preference=${AppRuntime.prefs?.playerEngine}",
+            )
+            PlaybackFailureStore.record(context, playbackDiagnostics.sessionId, observedPlaybackFailure(input, observation))
+        }.onFailure { PageLog.add("playbackFailure snapshotFailed=${it.javaClass.name}") }
     }
 
     fun bindAudioOutput(
@@ -1056,6 +1116,7 @@ fun PlayerScreen(
 
     fun retireMedia3Player(player: ExoPlayer?, reason: String) {
         val exo = player ?: return
+        detachPlaybackAnalytics(exo)
         if (!media3Owner.compareAndSet(exo, null)) return
         val retirement = Media3DecoderRetirements.begin(exo)
         MpvRetirementFence.track(retirement)
@@ -1137,6 +1198,7 @@ fun PlayerScreen(
 
     fun switchEpisode(next: MediaItem, reportStop: Boolean = true) {
         val playNext = onPlayNext ?: return
+        detachPlaybackAnalytics(media3Player)
         cancelCreditsCountdown("episode-switch")
         sessionGeneration++
         loadJob?.cancel()
@@ -1211,6 +1273,7 @@ fun PlayerScreen(
             return
         }
         if (reloadPending) return
+        detachPlaybackAnalytics(media3Player)
         val sample = (observedPlayerPositionMs() ?: lastPlayerPositionMs)?.let(::timelinePosition)
         val retryIntent = explicitIntent ?: playbackReloadIntent(recoveryStartIntent, sample)
         reportStopInAppScope()
@@ -1312,7 +1375,6 @@ fun PlayerScreen(
     fun beginManualAttempt() {
         audioRecoveryJob?.cancel()
         audioRecoveryJob = null
-        recoveryBudget = PlaybackRecoveryBudget()
         firstFrameRecovery = FirstFrameRecovery().also { it.beginLoad(sessionGeneration, android.os.SystemClock.elapsedRealtime()) }
         frameObservation = firstFrameRecovery.observation
         pathFailures.clearForManualRetry()
@@ -1411,6 +1473,7 @@ fun PlayerScreen(
             recovering = true
             error = null
             playbackStatusNotice = null
+            capturePlaybackFailure("automatic_recovery:$reason", reason.takeIf { it.startsWith("watchdog:") }?.substringAfter(':'))
             watchdog.reset()
             PageLog.add("automaticRecovery reason=$reason attempts=${recoveryBudget.attempts} gen=$generation")
             playbackDiagnostics.identity?.let { playbackDiagnostics.recovery(it, android.os.SystemClock.elapsedRealtime(), reason) }
@@ -1763,12 +1826,14 @@ fun PlayerScreen(
         val player = media3Player
         val video = player?.currentTracks?.groups.orEmpty().firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
         val surface = (attachedPlayerView.get()?.videoSurfaceView as? SurfaceView)?.holder?.surface
+        val bufferingWithData = player?.playbackState == Player.STATE_BUFFERING &&
+            (media3BufferedAheadMs()?.let { it >= 30_000L } == true)
         val action = firstFrameRecovery.tick(now, sessionGeneration,
             ready = activeEngine == "media3" && player?.playbackState == Player.STATE_READY,
-            selectedVideo = video != null || firstFrameRecovery.ownsRecovery && !firstFrameRendered &&
+            selectedVideo = video != null || (firstFrameRecovery.ownsRecovery || bufferingWithData) && !firstFrameRendered &&
                 playbackSource?.streams.orEmpty().any { it.type == "Video" },
             surfaceValid = if (activeEngine == "media3") surface?.isValid == true else currentSurface?.isValid == true,
-            playing = desiredPlaying, budget = recoveryBudget)
+            playing = desiredPlaying, budget = recoveryBudget, bufferingWithData = bufferingWithData)
         if (action == null && !firstFrameRecovery.ownsRecovery) return
         val counters = player?.videoDecoderCounters
         counters?.ensureUpdated()
@@ -1800,6 +1865,7 @@ fun PlayerScreen(
             return
         }
         playbackDiagnostics.identity?.let { playbackDiagnostics.recovery(it, now, "first-frame:$action") }
+        capturePlaybackFailure("automatic_recovery:first-frame:$action")
         PageLog.add("firstFrameGuard action=$action evidence=$evidence attempts=${recoveryBudget.attempts}")
         when (action) {
             FirstFrameAction.REBIND -> runCatching {
@@ -1877,6 +1943,10 @@ fun PlayerScreen(
         reloadPending = false
         media3LoadGeneration = -1
         loadStartedAt = android.os.SystemClock.elapsedRealtime()
+        requestedBitrateBps = null
+        startupBandwidthNotice = null
+        bytesLoaded = 0L
+        estimatedBitrate = 0L
         readyAt = 0L
         firstFrameAt = 0L
         firstFrameRendered = false
@@ -1925,6 +1995,7 @@ fun PlayerScreen(
         mpvState = MpvPlayerController.State()
         // Keep decoder callbacks attached until stop/clear has drained the old physical load.
         val retiringPlayer = media3Player
+        detachPlaybackAnalytics(retiringPlayer)
         retiringPlayer?.let { exo ->
             val exoRetirement = Media3DecoderRetirements.begin(exo)
             MpvRetirementFence.track(exoRetirement)
@@ -2452,6 +2523,7 @@ fun PlayerScreen(
                     }.getOrDefault(0)
                     if (!isCurrentLoad(generation) || !loadCoordinator.accepts(loadPermit)) return@launch
                     val resourcePlan = Media3ResourcePlan.resolve(target.source, totalMemMb, fastStart, retirementPermit)
+                    requestedBitrateBps = resourcePlan.videoBitrateBps.takeIf { it > 0 }
                     val sourceWiring = Media3SourceWiring(optionalFactory)
                     val exo = createMedia3Player(resourcePlan, sourceWiring)
                     val listenersReady = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -2459,6 +2531,15 @@ fun PlayerScreen(
                     media3Owner.set(exo)
                     media3Player = exo
                     media3LoadGeneration = generation
+                    val loadAnalytics = PlaybackAnalytics(loadStartedAt, accepts = { event ->
+                        media3Owner.get() === exo && isCurrentLoad(generation) && !reloadPending &&
+                            event.windowIndex in 0 until event.timeline.windowCount &&
+                            event.timeline.getWindow(event.windowIndex, androidx.media3.common.Timeline.Window())
+                                .mediaItem.mediaId == "${item.id}:$generation"
+                    })
+                    playbackAnalytics = loadAnalytics
+                    analyticsOwner = exo
+                    exo.addAnalyticsListener(loadAnalytics)
                     // Listener effects must be installed before prepare can emit decoder/frame events.
                     listenersReady.await()
                     if (!isCurrentLoad(generation) || media3Player !== exo || !loadCoordinator.accepts(loadPermit)) return@launch
@@ -2496,6 +2577,7 @@ fun PlayerScreen(
                     },
                 ) { message ->
                     details.recordFailure(e)
+                    capturePlaybackFailure("load_error")
                     if (failurePhase == "未知") failurePhase = "解析"
                     // PlaybackInfo/HTTP negotiation is shared by both engines.
                     if (isCertificateFailure(e)) showCertificateError(activeEngine)
@@ -2523,7 +2605,7 @@ fun PlayerScreen(
             }))
         val load = loadDetails.snapshot(currentLoadKey())
         val source = playbackSource?.takeIf { load.current && load.urlType in setOf("static", "hls") && it.id == load.key.sourceId }
-        return buildPlayerDiagPayload(
+        val payload = buildPlayerDiagPayload(
             context, outcome, activeEngine, MpvAvailabilityProbe.process.snapshot(context),
             mpvBackend.takeIf { load.current }, item, source, load,
             audioDecodeMode, audioSupport.name, audioCaps, degraded, engineSwitchTrace, exo,
@@ -2534,6 +2616,9 @@ fun PlayerScreen(
             duration, playbackDiagnostics, playbackHttpTrace.snapshot(playbackDiagnostics.identityJson()),
             selectedAudioStreamIndex, audioOutputLedger.current().takeIf { load.current },
         )
+        val failure = PlaybackFailureStore.snapshot(playbackDiagnostics.sessionId)
+        return payload.copy(playbackFailureJson = failure,
+            diagnosticsGapJson = DiagExporter.failureGap(JSONObject(failure)).toString())
     }
 
     LaunchedEffect(item.id) {
@@ -2709,6 +2794,8 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlayerError(err: androidx.media3.common.PlaybackException) {
                 if (currentExo !== exo || !isCurrentMedia3()) return
+                loadDetails.recordMedia3Failure(err, null)
+                capturePlaybackFailure("Player.ERROR")
                 val errorClass = classifyPlaybackError(err, client?.baseUrl.orEmpty())
                 val rendererFailure = classifyRendererFailure(err, source = currentSourceId,
                     audioSupportUnsupported = audioSupport == AudioSupport.UNSUPPORTED)
@@ -3017,6 +3104,7 @@ fun PlayerScreen(
                     android.os.SystemClock.elapsedRealtime(), "Media3.onPlaybackStateChanged:$state") }
                 updateStalled(state == Player.STATE_BUFFERING && exo.playWhenReady)
                 watchdog.onPlaybackStateChanged(state)
+                failureObservation("state")
                 if (state == Player.STATE_READY) {
                     completeMedia3AudioReady()
                     if (!phaseTimes.has("seekOffsetMs")) {
@@ -3226,6 +3314,7 @@ fun PlayerScreen(
             override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: androidx.media3.common.PlaybackException) {
                 if (currentExo !== exo || !isCurrentMedia3Event(eventTime)) return
                 loadDetails.recordMedia3Failure(error, eventTime.mediaPeriodId?.toString())
+                capturePlaybackFailure("Player.ERROR")
             }
 
             override fun onAudioDecoderInitialized(
@@ -3374,6 +3463,7 @@ fun PlayerScreen(
     DisposableEffect(item.id) {
         onDispose {
             cancelSeekPreview("page-exit")
+            detachPlaybackAnalytics(media3Player)
             reportStopInAppScope()
             prewarm.invalidate()
             prewarmJob?.cancel()
@@ -3668,13 +3758,15 @@ fun PlayerScreen(
     }
 
     fun requestWatchdogRecovery(reason: WatchdogReason) {
+        if (startupBandwidthNotice != null && reason in setOf(
+                WatchdogReason.BUFFERING_NO_LOAD, WatchdogReason.BUFFERING_NO_PROGRESS)) return
         if (firstFrameRecovery.ownsRecovery || recovering || audioRecoveryJob?.isActive == true || optionMenu || error != null || reloadPending) return
         val generation = sessionGeneration
         val recoveryPosition = position
         val mpvLoad = mpvBackend?.diagnosticLoadIdentity().takeIf { activeEngine == "mpv" }
         val bufferedAtHit = mpvState.bufferedPositionMs
         recordPathFailure(PlaybackFailureReason.WATCHDOG, reason.name)
-        recoverAutomatically("watchdog:${reason.name}", generation, 300L,
+        recoverAutomatically("watchdog:${reason.name}", generation,
             stillNeeded = {
                 val waitingForMpvCache = mpvLoad != null &&
                     (reason == WatchdogReason.BUFFERING_NO_LOAD || reason == WatchdogReason.BUFFERING_NO_PROGRESS)
@@ -3718,6 +3810,21 @@ fun PlayerScreen(
             if (!instanceJob.isActive) return@LaunchedEffect
             val target = currentTarget
             val now = android.os.SystemClock.elapsedRealtime()
+            playbackAnalytics?.observeBuffering(exo?.playbackState == Player.STATE_BUFFERING, now)
+            failureObservation("sample")
+            val bandwidthNotice = startupBandwidth.sample(sessionGeneration, now,
+                playbackAnalytics?.bandwidthBps ?: 0L, requestedBitrateBps ?: 0L,
+                eligible = isCurrentMedia3() && !firstFrameRendered && desiredPlaying && autoNextForeground &&
+                    error == null && !reloadPending && (media3BufferedAheadMs() ?: 0L) < 30_000L)
+            if (bandwidthNotice != startupBandwidthNotice) {
+                if (playbackStatusNotice == startupBandwidthNotice) playbackStatusNotice = null
+                startupBandwidthNotice = bandwidthNotice
+                if (bandwidthNotice != null) {
+                    playbackStatusNotice = bandwidthNotice
+                    failurePhase = "带宽"
+                    capturePlaybackFailure("low_bandwidth")
+                }
+            }
             tickFirstFrameRecovery(now)
             val watchdogEngine = activeEngine
             val watchdogBackend = mpvBackend
@@ -3775,7 +3882,7 @@ fun PlayerScreen(
             val reason = if (ownsEngine) watchdog.onTick(
                 timeline = nativeTimeline,
                 expectedLoad = WatchdogLoadIdentity(sessionGeneration, watchdogMpvLoad?.physicalId),
-                bufferedMs = if (activeEngine == "media3") exo?.bufferedPosition?.takeIf { it >= 0L } else mpvState.bufferedPositionMs,
+                bufferedMs = if (activeEngine == "media3") runCatching { exo?.bufferedPosition?.takeIf { it >= 0L } }.getOrNull() else mpvState.bufferedPositionMs,
                 state = if (activeEngine == "media3") exo?.playbackState ?: Player.STATE_IDLE else if (isActuallyStalled) Player.STATE_BUFFERING else if (mpvState.ready) Player.STATE_READY else Player.STATE_IDLE,
                 playWhenReady = if (activeEngine == "media3") exo?.playWhenReady == true else mpvState.playing,
                 isSeeking = seekConfirmation != null || seekInFlight || seekHint != null || seekHoldActive || previewActive,
@@ -3785,6 +3892,7 @@ fun PlayerScreen(
                 nowMs = now,
             ) else null
             if (reason != null) {
+                capturePlaybackFailure("watchdog", reason.name)
                 playbackDiagnostics.identity?.takeIf { it.generation == sessionGeneration }?.let {
                     playbackDiagnostics.watchdog(it, android.os.SystemClock.elapsedRealtime(), reason.name,
                         JSONObject().put("positionMs", position).put("buffering", isActuallyStalled)
@@ -3850,8 +3958,15 @@ fun PlayerScreen(
                     bufferingSince = now
                 } else if (!bufferingTimedOut && !firstFrameRendered && now - bufferingSince >= 15_000L) {
                     bufferingTimedOut = true
-                    playbackStatusNotice = "缓冲超时：服务端未返回数据"
-                    failurePhase = "连接"
+                    val attribution = bufferingTimeoutAttribution(media3BufferedAheadMs(), startupBandwidthNotice)
+                    playbackStatusNotice = attribution.first
+                    failurePhase = attribution.second
+                    capturePlaybackFailure("buffering_timeout")
+                } else if (bufferingTimedOut && !firstFrameRendered && (media3BufferedAheadMs() ?: 0L) >= 30_000L) {
+                    // A later arrival of data invalidates an earlier connection/bandwidth attribution.
+                    val attribution = bufferingTimeoutAttribution(media3BufferedAheadMs())
+                    playbackStatusNotice = attribution.first
+                    failurePhase = attribution.second
                 }
             } else {
                 bufferingSince = 0L
@@ -5412,6 +5527,29 @@ internal data class M3oBufferPlan(
     val targetBytes: Int,
     val backSec: Int,
 )
+
+internal class StartupBandwidthMonitor {
+    private var generation: Int? = null
+    private var lowSinceMs: Long? = null
+
+    fun sample(load: Int, nowMs: Long, bandwidthBps: Long, requiredBps: Long, eligible: Boolean): String? {
+        if (generation != load) { generation = load; lowSinceMs = null }
+        if (!eligible || bandwidthBps <= 0 || requiredBps <= 0 || bandwidthBps >= requiredBps * 1.2) {
+            lowSinceMs = null
+            return null
+        }
+        val since = lowSinceMs ?: nowMs.also { lowSinceMs = it }
+        if (nowMs - since < 6_000L) return null
+        return "当前网络 %.1f Mbps，片源需要 %.0f Mbps".format(java.util.Locale.US,
+            bandwidthBps / 1_000_000.0, requiredBps / 1_000_000.0)
+    }
+}
+
+internal fun bufferingTimeoutAttribution(bufferedAheadMs: Long?, bandwidthNotice: String? = null): Pair<String, String> =
+    if (bufferedAheadMs != null && bufferedAheadMs >= 30_000L)
+        "正在准备画面，请稍候" to "渲染"
+    else if (bandwidthNotice != null) bandwidthNotice to "带宽"
+    else "缓冲超时：服务端未返回数据" to "连接"
 
 internal fun m3oBufferPlan(totalMemMb: Int, highBitrate: Boolean, fastStart: Boolean): M3oBufferPlan {
     val tier = when {

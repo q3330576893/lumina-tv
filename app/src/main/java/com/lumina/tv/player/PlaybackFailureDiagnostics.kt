@@ -266,7 +266,7 @@ internal fun playbackFailureJson(input: PlaybackFailureInput): JSONObject {
         .put("source", input.source)
     val exception = root?.let { causeJson(it, input.source) } ?: JSONObject()
         .put("class", JSONObject.NULL).put("message", JSONObject.NULL)
-        .put("cause", JSONObject.NULL).put("stackFrames", JSONArray())
+        .put("cause", JSONObject.NULL).put("stackFrames", JSONObject.NULL)
     exception.put("source", input.source)
     return JSONObject()
         .put("schemaVersion", 1)
@@ -301,6 +301,8 @@ internal fun playbackFailureJson(input: PlaybackFailureInput): JSONObject {
 
 internal fun diagnosticsGap(record: JSONObject, reason: String = "required playback facts were not captured"): JSONObject {
     val required = listOf(
+        "engine", "state", "positionMs", "bufferedPositionMs", "watchdogReason", "stateAgeMs",
+        "bytesUnchangedForMs", "bandwidthMbps", "requestedBitrateBps",
         "exception.class", "exception.message", "exception.cause", "exception.stackFrames",
         "media3.errorCode", "media3.errorCodeName", "media3.rendererName", "media3.mediaPeriodId",
         "http.url", "http.status", "http.responseContentType", "http.redirectChain", "http.attemptCount", "http.attempts",
@@ -313,7 +315,12 @@ internal fun diagnosticsGap(record: JSONObject, reason: String = "required playb
     )
     val missing = JSONArray()
     required.filterNot { hasJsonPath(record, it) }.forEach(missing::put)
-    return JSONObject().put("missing", missing).put("reason", reason)
+    return JSONObject().put("missing", missing).put("reason", reason).apply {
+        if (record.length() == 0) {
+            put("playbackFailure", "empty")
+            put("reason", "no failure observed this session")
+        }
+    }
 }
 
 private fun hasJsonPath(root: JSONObject, path: String): Boolean {

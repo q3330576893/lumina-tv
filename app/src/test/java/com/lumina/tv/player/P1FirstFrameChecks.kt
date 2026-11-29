@@ -21,13 +21,13 @@ object P1FirstFrameChecks {
         check(budget.attempts == 1)
         machine.beginLoad(2, 10_001)
         check(tick(10_001) == null)
-        check(tick(18_001) == null) // Shared cooldown is measured, not accumulated delay.
-        check(tick(69_999) == null)
-        check(tick(70_000) == FirstFrameAction.ALTERNATE); stages += machine.stage
+        check(tick(17_999) == null) // Both the shared cooldown and frame grace must elapse.
+        check(tick(18_000) == null)
+        check(tick(18_001) == FirstFrameAction.ALTERNATE); stages += machine.stage
         check(budget.attempts == 2)
-        machine.beginLoad(3, 70_001)
-        check(tick(70_001) == null)
-        check(tick(78_001) == FirstFrameAction.TERMINAL); stages += machine.stage
+        machine.beginLoad(3, 18_002)
+        check(tick(18_002) == null)
+        check(tick(26_002) == FirstFrameAction.TERMINAL); stages += machine.stage
         check(stages == FirstFrameStage.entries)
         repeat(50) { check(tick(80_000L + it * 10_000) == null) }
         machine.beginLoad(4, 600_000)
@@ -102,6 +102,6 @@ object P1FirstFrameChecks {
         check("firstFrameRecovery.videoFailure(sessionGeneration)" in screen)
         check("firstFrameRecovery.ownsRecovery || recovering" in screen)
         check("请重试、更换片源或退出播放" in screen)
-        println("P1FirstFrameChecks PASS: five stages; 78.001s convergence; two READY rounds; late/absent Surface; audio exclusion; VIDEO init; shared ceiling; stale load/seek frames")
+        println("P1FirstFrameChecks PASS: five stages; 26.002s convergence; two READY rounds; late/absent Surface; audio exclusion; VIDEO init; shared ceiling; stale load/seek frames")
     }
 }

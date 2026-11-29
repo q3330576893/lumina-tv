@@ -11,7 +11,10 @@ internal class PlaybackRecoveryBudget {
     val exhausted: Boolean get() = attempts >= 3
 
     fun cooldownRemainingMs(now: Long): Long =
-        lastAttemptAt?.let { (60_000L - (now - it)).coerceAtLeast(0L) } ?: 0L
+        if (attempts == 0) 0L
+        else lastAttemptAt?.let { (8_000L - (now - it)).coerceAtLeast(0L) } ?: 0L
+
+    fun resetForNewItem() { attempts = 0; lastAttemptAt = null; used.clear() }
 
     fun available(kind: PlaybackRecoveryKind): Boolean = !exhausted &&
         (kind == PlaybackRecoveryKind.GENERAL || kind !in used)
