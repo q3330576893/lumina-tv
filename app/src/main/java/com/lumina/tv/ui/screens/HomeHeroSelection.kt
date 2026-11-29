@@ -40,6 +40,6 @@ internal fun rememberHomeHeroItems(
     }
     val latestHeroIds = remember(latest) { latest.map { it.id }.toHashSet() }
     return remember(heroPool, latestHeroIds, unavailableHeroIds) {
-        pick(heroPool.filterNot { it.id in unavailableHeroIds }, latestHeroIds, 6)
+        pick(heroPool.filterNot { it.id in unavailableHeroIds }, latestHeroIds, HomeHeroSpec.COUNT)
     }
 }

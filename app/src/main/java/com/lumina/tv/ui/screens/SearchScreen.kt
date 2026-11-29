@@ -150,6 +150,8 @@ fun SearchScreen(
     var focusedHistoryEntry by remember { mutableStateOf<String?>(null) }
     var inputHasFocus by remember { mutableStateOf(false) }
     var focusedItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var resultRestoreId by remember { mutableStateOf(focusedItemId) }
+    var resultFocusPending by remember { mutableStateOf(true) }
     var focusedLatestId by remember { mutableStateOf<String?>(null) }
     var typeFilter by rememberSaveable { mutableIntStateOf(0) }
     var favoritesOnly by rememberSaveable { mutableStateOf(false) }
@@ -163,6 +165,8 @@ fun SearchScreen(
     fun invalidateSearchFocus() {
         searchGeneration.invalidate()
         focusedItemId = null
+        resultRestoreId = null
+        resultFocusPending = true
         focusedLatestId = null
     }
 
@@ -490,11 +494,15 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         itemsIndexed(visibleResults, key = { _, item -> item.id }) { index, item ->
-                            val requestFocus = item.id == focusedItemId ||
-                                (focusedItemId == null && item == visibleResults.firstOrNull())
+                            val targetId = resultRestoreId?.takeIf { id -> visibleResults.any { it.id == id } }
+                                ?: visibleResults.firstOrNull()?.id
+                            val requestFocus = resultFocusPending && item.id == targetId
                             PosterCard(item = item, imageUrl = client?.imageUrl(item), width = 150.dp,
                                 requestInitialFocus = requestFocus,
-                                onFocused = { searchGeneration.accept(searchTicket) { focusedItemId = item.id } }) {
+                                onFocused = {
+                                    searchGeneration.accept(searchTicket) { focusedItemId = item.id }
+                                    searchGeneration.accept(searchTicket) { resultFocusPending = false }
+                                }) {
                                 searchGeneration.accept(searchTicket) { onOpenDetail(item.seriesId ?: item.id) }
                             }
                         }

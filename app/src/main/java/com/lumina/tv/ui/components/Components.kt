@@ -310,10 +310,11 @@ internal fun activateFocusSurface(enabled: Boolean = true, onClick: () -> Unit) 
 internal suspend fun requestSurfaceInitialFocus(
     requested: Boolean,
     enabled: () -> Boolean,
+    awaitReady: suspend () -> Unit = { kotlinx.coroutines.yield() },
     request: () -> Unit,
 ) {
     if (!requested || !enabled()) return
-    delay(100)
+    awaitReady()
     if (enabled()) request()
 }
 
@@ -345,7 +346,7 @@ fun FocusSurface(
     content: @Composable (focused: Boolean) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val interactionFocused by interaction.collectIsFocusedAsState()
+    var interactionFocused by remember { mutableStateOf(false) }
     val focused = enabled && interactionFocused
     var wasFocused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
@@ -357,7 +358,7 @@ fun FocusSurface(
     }
     val requestFocusRequester = remember { FocusRequester() }
     LaunchedEffect(requestFocus, enabled) {
-        requestSurfaceInitialFocus(requestFocus, { currentEnabled }) {
+        requestSurfaceInitialFocus(requestFocus, { currentEnabled }, awaitReady = { androidx.compose.runtime.withFrameNanos { } }) {
             runCatching { requestFocusRequester.requestFocus() }
         }
     }
@@ -373,6 +374,7 @@ fun FocusSurface(
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .focusProperties { canFocus = enabled }
             .onFocusChanged {
+                interactionFocused = it.isFocused
                 // Keep ownership until the disable effect can choose a legal successor.
                 if (enabled || it.isFocused) wasFocused = it.isFocused
                 onFocusChanged?.invoke(enabled && it.isFocused)
@@ -437,11 +439,12 @@ fun PosterCard(
     upFocus: FocusRequester? = null,
     onFocused: (() -> Unit)? = null,
     onMenuKey: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val initialFocusRequester = remember { FocusRequester() }
-    val focused by interaction.collectIsFocusedAsState()
+    var focused by remember(item.id) { mutableStateOf(false) }
     val cardShape = if (titleOverlay) RoundedCornerShape(10.dp) else ShapeScale.card
     // ShapeScale.card 为 RoundedCornerShape(14.dp)，这里用等价 Dp 供光晕圆角使用。
     val cardCorner = if (titleOverlay) 10.dp else 14.dp
@@ -458,19 +461,24 @@ fun PosterCard(
     }
     LaunchedEffect(requestInitialFocus) {
         if (requestInitialFocus) {
-            kotlinx.coroutines.delay(120)
-            runCatching { initialFocusRequester.requestFocus() }
+            androidx.compose.runtime.withFrameNanos { }
+            val restored = runCatching { initialFocusRequester.requestFocus(); focused }.getOrDefault(false)
+            if (!restored) {
+                androidx.compose.runtime.withFrameNanos { }
+                if (!runCatching { initialFocusRequester.requestFocus(); focused }.getOrDefault(false))
+                    com.lumina.tv.diag.PageLog.add("posterFocus restore failed")
+            }
         }
     }
     Column(
-        Modifier
+        modifier
             .zIndex(if (focused) 6f else 0f)
             .then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
             .then(if (titleOverlay) Modifier.aspectRatio(1f / aspectRatio) else Modifier)
             .focusRequester(initialFocusRequester)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .focusProperties { if (upFocus != null) up = upFocus }
-            .onFocusChanged { if (it.isFocused) onFocused?.invoke() }
+            .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused?.invoke() }
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value

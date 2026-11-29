@@ -6,7 +6,7 @@ import com.lumina.tv.data.WideImageCandidate
 
 /** Home-only policy; no playback state or shared data/cache policy is changed here. */
 internal object HomeHeroSpec {
-    const val COUNT = 6
+    const val COUNT = 24
     const val THUMB_WIDTH = 152f
     const val THUMB_HEIGHT = 85.5f
     const val GAP = 16f

@@ -15,7 +15,7 @@ object M12Checks {
         selectionAndTiming()
         fallbackLoading()
         homeWiring()
-        println("M12 PASS: 6 recommendations; 152/85.5/16 and 5.5 visible; independent resume; selection; 8000ms/30000ms; Primary fallback; local 600ms Crossfade")
+        println("M12 PASS: min(latest, 24) recommendations; 152/85.5/16 and 5.5 visible; independent resume; selection; 8000ms/30000ms; Primary fallback; local 600ms Crossfade")
     }
 
     private fun close(actual: Float, expected: Float) = check(abs(actual - expected) < 0.001f) { "$actual != $expected" }
@@ -36,10 +36,10 @@ object M12Checks {
     }
 
     private fun independentListsAndMetadata() {
-        val latest = (0..8).map { MediaItem("new-$it", "New $it", "Movie", imageTag = "primary") }
+        val latest = (0..29).map { MediaItem("new-$it", "New $it", "Movie", imageTag = "primary") }
         val resume = listOf(MediaItem("resume-only", "Continue", "Episode", positionTicks = 123_000L))
         val lists = homeHeroLists(listOf(latest[0], latest[0]) + latest.drop(1), resume)
-        check(lists.recommendations.map { it.id } == latest.take(6).map { it.id })
+        check(lists.recommendations.map { it.id } == latest.take(minOf(latest.size, 24)).map { it.id })
         check(lists.continueWatching === resume)
         check(lists.recommendations.none { it.id == "resume-only" })
         check(homeHeroLists(latest, resume.reversed()).recommendations == lists.recommendations)
@@ -123,9 +123,10 @@ object M12Checks {
         check("c.getLatest(null, 24)" in home)
         check("homeLists.recommendations, emptyList(), emptyList(), emptyList()" in home)
         check("RowSection(\"继续观看\", homeLists.continueWatching" in home)
-        check("upFocus = heroArtworkFocus" in home)
-        check("onSelect = { heroIndex = homeHeroSelectedIndex(it, heroItems.size) }" in home)
-        check("if (hasReceivedThumbnailFocus || currentIndex != index) selectThumbnail(index)" in hero)
+        check("selectedThumbnail = ::selectedThumbnailFocus" in home && "selectedThumbnail()" in home)
+        check("selection.intValue = homeHeroSelectedIndex(index, items.size)" in hero)
+        check("onNavigate = { step -> navigateThumbnail(index + step) }" in hero)
+        check("selectThumbnail" !in hero.substringAfter("private fun HeroThumbnail(").substringBefore("private fun HeroDescription("))
         check("save = { it.nextAtMs }, restore = { HomeHeroTiming(it) }" in hero)
         check("onOpenDetail(media.seriesId ?: media.id)" in hero)
         check("onPlay" !in hero && "rememberPlayableItemAction" !in hero && "FocusSurface(" !in hero)

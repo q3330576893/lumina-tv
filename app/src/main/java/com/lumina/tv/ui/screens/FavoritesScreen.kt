@@ -34,6 +34,7 @@ internal fun FavoritesScreen(
     revision: Long,
     firstItemFocus: FocusRequester,
     onOpenDetail: (String) -> Unit,
+    focusRegistry: HomeFocusRegistry? = null,
 ) {
     val scope = rememberCoroutineScope()
     var refresh by remember { mutableIntStateOf(0) }
@@ -143,8 +144,12 @@ internal fun FavoritesScreen(
                             imageUrl = client.imageUrl(item),
                             width = cardWidth,
                             requestInitialFocus = requestFocus,
+                            modifier = if (index == 0 && focusRegistry != null) Modifier.observeHomeFocus(firstItemFocus, focusRegistry) else Modifier,
                             focusRequester = if (index == 0) firstItemFocus else null,
-                            onFocused = { focusedId = item.id; restoreFocusId = null; savePosition() },
+                            onFocused = {
+                                focusedId = item.id; restoreFocusId = null; savePosition()
+                                scope.launch { if (gridState.needsFocusScroll(index)) gridState.scrollToItem(index) }
+                            },
                             onClick = { savePosition(); onOpenDetail(item.id) },
                         )
                     }

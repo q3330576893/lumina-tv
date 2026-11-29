@@ -130,7 +130,7 @@ object E4Checks {
                 compositions++
                 result = rememberHomeHeroItems(latest, items, emptyList(), items.take(2), unavailable) { pool, ids, size ->
                     computations++
-                    check(pool.map { it.id }.distinct().size == pool.size && size == 6)
+                    check(pool.map { it.id }.distinct().size == pool.size && size == com.lumina.tv.ui.screens.HomeHeroSpec.COUNT)
                     check(pool.none { it.id in unavailable } && ids == latest.map { it.id }.toSet())
                     pickHeroItems(pool, ids, size)
                 }

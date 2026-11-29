@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.lumina.tv.ui.screens
 
@@ -8,6 +8,11 @@ import android.util.Log
 import android.app.Activity
 import android.app.ActivityManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableIntState
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
@@ -219,6 +224,8 @@ fun HomeScreen(
     val userDataRevision = LibraryCache.userDataRevision
     val context = LocalContext.current
     val homeIdentity = client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }
+    val focusMemory = rememberSaveable(homeIdentity, saver = HomeFocusMemory.Saver) { HomeFocusMemory() }
+    val homeFocus = remember(homeIdentity) { HomeFocusRegistry() }
     val prefetchSemaphore = remember { kotlinx.coroutines.sync.Semaphore(3) }
     val hazeState = remember { HazeState() }
     LaunchedEffect(context) {
@@ -296,7 +303,7 @@ fun HomeScreen(
     fun heroIsAtTop() = recListState.firstVisibleItemIndex == 0 && recListState.firstVisibleItemScrollOffset == 0
     suspend fun ensureHeroAtTop(source: String) {
         // scrollToItem already owns the list's scroll mutation.
-        recListState.scrollToItem(0)
+        if (!heroIsAtTop()) recListState.scrollToItem(0)
         val now = android.os.SystemClock.elapsedRealtime()
         val lastLoggedAt = heroTopLogTimes[source]
         if (lastLoggedAt == null || now - lastLoggedAt >= 300L) {
@@ -307,13 +314,6 @@ fun HomeScreen(
     fun closeSortMenu() {
         sortMenuOpen = false
         restoreSortFocus = true
-        scope.launch { delay(180); restoreSortFocus = false }
-    }
-    LaunchedEffect(sortMenuOpen, librarySort) {
-        if (sortMenuOpen) {
-            delay(80)
-            runCatching { sortItemRequesters[librarySort]?.requestFocus() }
-        }
     }
     // 保存位置：只有"恢复完成"之后才写回，避免刚进页面时的 (0,0) 把记忆冲掉
     LaunchedEffect(gridStateKey, gridState, pendingGridRestore, userDataRevision) {
@@ -422,20 +422,14 @@ fun HomeScreen(
     }
     // 各媒体库视图的横向内容（id → items）
     var viewContents by remember(userDataRevision) { mutableStateOf<Map<String, List<MediaItem>>>(emptyMap()) }
-    var initialFocusPending by rememberSaveable { mutableStateOf(true) }
-    var focusedMediaId by rememberSaveable { mutableStateOf<String?>(null) }
     // One-shot focus restore target. Set only on entry / return-from-detail / library or sort switch,
-    // cleared once a card takes focus. Cards never read focusedMediaId, so moving focus no longer
+    // cleared once a card takes focus. Cards never read focusMemory.mediaId, so moving focus no longer
     // invalidates every visible card and no longer re-requests focus in a loop.
     var restoreTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var lastGridKeyAt by remember { mutableLongStateOf(0L) }
     val gridLogCounter = remember { intArrayOf(0) }
     var resumeRowFocused by remember { mutableStateOf(false) }
-    var focusedMediaSection by rememberSaveable { mutableStateOf<String?>(null) }
-    var focusedLibraryId by rememberSaveable(client) { mutableStateOf<String?>(null) }
-    var heroIndex by rememberSaveable(homeIdentity) { mutableStateOf(0) }
-    var heroHasFocus by remember { mutableStateOf(false) }
-    var restoreHeroFocus by rememberSaveable { mutableStateOf(false) }
+    val heroSelection = rememberSaveable(homeIdentity) { mutableIntStateOf(0) }
     var heroResetPending by remember { mutableStateOf(false) }
     var lastExitBackAt by remember { mutableStateOf(0L) }
     val inputModeManager = LocalInputModeManager.current
@@ -445,8 +439,8 @@ fun HomeScreen(
     }
 
     fun resetToHero() {
-        focusedMediaId = null
-        focusedMediaSection = null
+        focusMemory.mediaId = null
+        focusMemory.mediaSection = null
         restoreTargetId = null
         heroResetPending = true
         lastExitBackAt = 0L
@@ -473,7 +467,7 @@ fun HomeScreen(
                 recListState.firstVisibleItemIndex,
                 recListState.firstVisibleItemScrollOffset,
                 inputModeManager.inputMode == InputMode.Keyboard,
-                heroHasFocus,
+                focusMemory.heroHasFocus,
                 heroResetPending,
             ) -> resetToHero()
             else -> {
@@ -670,6 +664,7 @@ fun HomeScreen(
         }
         gridLoading = requestTab == HomeTab.Media || gridItems.isEmpty()
         if (requestTab == HomeTab.Media && gridItems.isNotEmpty()) gridRefreshing = true
+        withFrameNanos { }
         try {
             val result = runCatching {
                 when (requestTab) {
@@ -784,124 +779,141 @@ fun HomeScreen(
     val heroItems = rememberScopedHomeHeroItems(homeIdentity, heroHour,
         homeLists.recommendations, emptyList(), emptyList(), emptyList(), emptySet(), heroExposureHistory)
     LaunchedEffect(heroItems.size) {
-        if (heroItems.isEmpty()) heroIndex = 0
-        else if (heroIndex > heroItems.lastIndex) heroIndex = heroItems.lastIndex
+        if (heroItems.isEmpty()) heroSelection.intValue = 0
+        else if (heroSelection.intValue > heroItems.lastIndex) heroSelection.intValue = heroItems.lastIndex
     }
     val hiddenHomeViewIds = AppRuntime.prefs?.hiddenViewIds.orEmpty()
     val homeLibraries = remember(views, hiddenHomeViewIds) {
         views.filterNot { it.id in hiddenHomeViewIds }
     }
-    val firstSectionKey: String? = when {
-        resume.isEmpty() && favorites.isEmpty() -> "empty"
-        resume.isNotEmpty() -> "resume"
-        homeLibraries.isNotEmpty() -> "library-${homeLibraries.first().id}"
-        favorites.isNotEmpty() -> "favorites"
-        else -> homeLibraries.firstNotNullOfOrNull { view ->
-            viewContents[view.id]?.takeIf { it.isNotEmpty() }?.let { "view-${view.id}" }
+    // The indices mirror the LazyColumn, including non-focusable skeleton rows.
+    val homeRows = remember(resume, favorites, homeLibraries, viewContents) {
+        buildList {
+            var index = 1
+            if (resume.isEmpty() && favorites.isEmpty()) add(HomeFocusRow("empty", listOf("browse"), index++))
+            if (resume.isNotEmpty()) add(HomeFocusRow("resume", resume.map { it.id }, index++))
+            if (homeLibraries.isNotEmpty()) add(HomeFocusRow("libraries", homeLibraries.map { it.id }, index++))
+            if (favorites.isNotEmpty()) add(HomeFocusRow("favorites", favorites.map { it.id }, index++))
+            homeLibraries.forEach { view ->
+                val content = viewContents[view.id]
+                if (content == null) index++
+                else if (content.isNotEmpty()) add(HomeFocusRow("view-${view.id}", content.map { it.id }, index++))
+            }
         }
     }
-    val navFocus = remember { FocusRequester() }
+    val heroIds = remember(heroItems) { heroItems.map { it.id } }
+    val thumbnailFocus = remember(heroIds, homeFocus) { heroIds.map { homeFocus.requester(HomeFocusTarget("hero", it)) } }
+    val thumbnailRowState = homeFocus.rowState("hero")
+    val navKey = when (tab) {
+        HomeTab.Favorites -> "favorites"
+        HomeTab.Media -> "media"
+        else -> "home"
+    }
+    val navFocus = homeFocus.requester(HomeFocusTarget("nav", navKey))
     val libraryBackFocus = remember { FocusRequester() }
     val librarySortFocus = remember { FocusRequester() }
+    LaunchedEffect(sortMenuOpen, librarySort, restoreSortFocus) {
+        if (sortMenuOpen || restoreSortFocus) {
+            val target = if (sortMenuOpen) sortItemRequesters.getValue(librarySort) else librarySortFocus
+            requestHomeFocus(listOf(target, librarySortFocus, libraryBackFocus), prepare = {},
+                request = { homeFocus.request(it) }, nextFrame = { withFrameNanos { } },
+                failed = { _, attempt, reason -> PageLog.add("homeFocus sort attempt=$attempt reason=$reason") })
+            restoreSortFocus = false
+        }
+    }
     val favoritesContentFocus = remember { FocusRequester() }
     val mediaLibraryContentFocus = remember { FocusRequester() }
-
-    val heroArtworkFocus = remember { FocusRequester() }
-    val firstContentFocus = remember { FocusRequester() }
-    val firstContentListIndex = remember(resume, homeLibraries, favorites, viewContents, views) {
-        var index = 1 // Hero
-        when {
-            resume.isEmpty() && favorites.isEmpty() -> index // Empty-state action
-            resume.isNotEmpty() -> index
-            homeLibraries.isNotEmpty() -> index
-            favorites.isNotEmpty() -> index
-            else -> {
-                index += if (homeLibraries.isNotEmpty()) 1 else 0
-                if (favorites.isNotEmpty()) index++
-                val firstView = views.firstOrNull { view ->
-                    !(AppRuntime.prefs?.isViewHidden(view.id) ?: false) && viewContents[view.id]?.isNotEmpty() == true
-                }
-                if (firstView == null) -1 else {
-                    val preceding = views.filterNot { AppRuntime.prefs?.isViewHidden(it.id) ?: false }
-                        .takeWhile { it.id != firstView.id }
-                    index + preceding.size
-                }
+    val heroArtworkFocus = homeFocus.requester(HomeFocusTarget("hero", ""))
+    fun selectedHeroTarget() = HomeFocusTarget("hero", heroIds.getOrNull(homeHeroSelectedIndex(heroSelection.intValue, heroIds.size)).orEmpty())
+    fun selectedThumbnailFocus() = thumbnailFocus.getOrNull(homeHeroSelectedIndex(heroSelection.intValue, heroIds.size)) ?: heroArtworkFocus
+    val firstContentFocus = homeFocus.requester(homeDownTargets(homeRows).first())
+    val contentTopInset = with(LocalDensity.current) { 76.dp.roundToPx() }
+    val latestRows by rememberUpdatedState(homeRows)
+    val latestHeroIds by rememberUpdatedState(heroIds)
+    LaunchedEffect(active, tab, homeFocus) {
+        if (!active || tab != HomeTab.Recommend) return@LaunchedEffect
+        homeFocus.requests.receiveAsFlow().collectLatest { targets ->
+            val result = requestHomeFocus(
+                targets = targets,
+                prepare = { target ->
+                    when (target.section) {
+                        "nav" -> Unit
+                        "hero" -> {
+                            ensureHeroAtTop("focus-route")
+                            val index = latestHeroIds.indexOf(target.id)
+                            check(index >= 0 || latestHeroIds.isEmpty()) { "Hero destination removed" }
+                            if (index >= 0 && thumbnailRowState.needsFocusScroll(index)) thumbnailRowState.scrollToItem(index)
+                        }
+                        else -> {
+                            val row = checkNotNull(latestRows.firstOrNull { it.section == target.section && target.id in it.ids }) { "Content destination removed" }
+                            if (!homeFocus.hasFocusInSection(target.section) && recListState.needsFocusScroll(row.listIndex))
+                                recListState.scrollToItem(row.listIndex, -contentTopInset)
+                            if (row.section != "empty") {
+                                val state = homeFocus.rowState(row.section)
+                                val index = row.ids.indexOf(target.id)
+                                if (state.needsFocusScroll(index)) state.scrollToItem(index)
+                            }
+                        }
+                    }
+                },
+                request = { homeFocus.request(homeFocus.requester(it)) },
+                nextFrame = { withFrameNanos { } },
+                failed = { target, attempt, reason -> PageLog.add("homeFocus section=${target.section} attempt=$attempt fallback=true reason=$reason") },
+            )
+            if (result?.section == "hero") {
+                val index = latestHeroIds.indexOf(result.id)
+                if (index >= 0) heroSelection.intValue = index
             }
+            if (result == null) PageLog.add("homeFocus exhausted including navigation")
+            heroResetPending = false
         }
     }
     val hasContentTarget = when (tab) {
-        HomeTab.Recommend -> firstSectionKey != null
+        HomeTab.Recommend -> homeRows.isNotEmpty()
         HomeTab.Favorites -> favoritesPager?.state?.items?.isNotEmpty() == true
-        HomeTab.Media -> selectedLibraryId == null && views.any { !(AppRuntime.prefs?.isViewHidden(it.id) ?: false) }
+        HomeTab.Media -> selectedLibraryId == null && homeLibraries.isNotEmpty()
         else -> false
     }
     fun navigateToFirstContent(): Boolean {
-        if (!hasContentTarget) return false
-        val targetFocus = when (tab) {
-            HomeTab.Recommend -> firstContentFocus
-            HomeTab.Favorites -> favoritesContentFocus
-            HomeTab.Media -> mediaLibraryContentFocus
-            else -> return false
-        }
         if (tab == HomeTab.Recommend) {
-            focusedMediaId = null
-            focusedMediaSection = null
-            restoreTargetId = null
+            homeFocus.navigate(homeDownTargets(homeRows))
+            return true
         }
-        if (runCatching { targetFocus.requestFocus() }.isSuccess) return true
-
+        if (!hasContentTarget) return false
         scope.launch {
-            when (tab) {
-                HomeTab.Recommend -> {
-                    if (firstContentListIndex >= 0) {
-                        recListState.scrollToItem(firstContentListIndex)
-                        repeat(6) {
-                            withFrameNanos { }
-                            if (runCatching { firstContentFocus.requestFocus() }.isSuccess) return@launch
-                            delay(40)
-                        }
-                    }
-                    resetToHero()
-                }
-                HomeTab.Favorites -> {
-                    favoritesGridState.scrollToItem(0)
-                    withFrameNanos { }
-                    withFrameNanos { }
-                    runCatching { favoritesContentFocus.requestFocus() }
-                }
-                HomeTab.Media -> {
-                    mediaLibraryGridState.scrollToItem(0)
-                    withFrameNanos { }
-                    withFrameNanos { }
-                    runCatching { mediaLibraryContentFocus.requestFocus() }
-                }
-                else -> Unit
-            }
+            val state = if (tab == HomeTab.Favorites) favoritesGridState else mediaLibraryGridState
+            val target = if (tab == HomeTab.Favorites) favoritesContentFocus else mediaLibraryContentFocus
+            requestHomeFocus(listOf(target, navFocus),
+                prepare = { if (it === target && state.layoutInfo.visibleItemsInfo.none { card -> card.index == 0 }) state.scrollToItem(0) },
+                request = { homeFocus.request(it) }, nextFrame = { withFrameNanos { } },
+                failed = { _, attempt, reason -> PageLog.add("homeFocus grid attempt=$attempt reason=$reason") })
         }
         return true
     }
     val navContentFocus = when (tab) {
         HomeTab.Recommend -> heroArtworkFocus
-        HomeTab.Favorites -> if (hasContentTarget) favoritesContentFocus else FocusRequester.Default
-        HomeTab.Media -> if (selectedLibraryId == null && views.any { !(AppRuntime.prefs?.isViewHidden(it.id) ?: false) }) mediaLibraryContentFocus else FocusRequester.Default
-        else -> FocusRequester.Default
+        HomeTab.Favorites -> if (hasContentTarget) favoritesContentFocus else navFocus
+        HomeTab.Media -> if (hasContentTarget) mediaLibraryContentFocus else navFocus
+        else -> navFocus
     }
-
-    LaunchedEffect(active, loading, error, tab, initialFocusPending, restoreHeroFocus, heroResetPending) {
-        if (active && !loading && error == null && tab == HomeTab.Recommend &&
-            (initialFocusPending || restoreHeroFocus || heroResetPending)
-        ) {
-            val source = if (heroResetPending) "back" else if (restoreHeroFocus) "return" else "initial"
-            ensureHeroAtTop(source)
-            withFrameNanos { }
-            if (inputModeManager.inputMode == InputMode.Keyboard) runCatching { heroArtworkFocus.requestFocus() }
-            initialFocusPending = false
-            restoreHeroFocus = false
-            heroResetPending = false
+    LaunchedEffect(active, loading, error, tab, heroIds) {
+        if (!active || tab != HomeTab.Recommend) {
+            homeFocus.entryRestored = false
+        } else if (!loading && error == null && !homeFocus.entryRestored) {
+            homeFocus.entryRestored = true
+            // The initial target is thumbnailFocus[0]; later entries use the saved region/item.
+            if (!heroResetPending) homeFocus.navigate(homeInitialTargets(focusMemory, heroIds, homeRows))
+        }
+    }
+    LaunchedEffect(heroResetPending, active, tab) {
+        if (heroResetPending && active && tab == HomeTab.Recommend) {
+            homeFocus.navigate(listOf(selectedHeroTarget(), HomeNavTarget))
         }
     }
 
     // 导航在顶部，右键不再劫持（原来的右键跳竖栏逻辑会让影片行无法继续右移）
+    val menuFocusScroll = LocalBringIntoViewSpec.current
+    CompositionLocalProvider(LocalBringIntoViewSpec provides HomeNoAutomaticFocusScroll) {
     Box(Modifier.fillMaxSize().background(Ink).onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && isGridNavKey(event.key) &&
             tab == HomeTab.Media && selectedLibraryId != null
@@ -913,7 +925,7 @@ fun HomeScreen(
             }
         }
         if (event.type == KeyEventType.KeyDown && event.key == Key.Menu) {
-            val inResume = resumeRowFocused || (focusedMediaId != null && resume.any { it.id == focusedMediaId })
+            val inResume = resumeRowFocused || (focusMemory.mediaId != null && resume.any { it.id == focusMemory.mediaId })
             if (inResume) false else {
                 runCatching { navFocus.requestFocus() }
                 true
@@ -923,7 +935,7 @@ fun HomeScreen(
         when {
             tab == HomeTab.Favorites && client != null && favoritesPager != null -> FavoritesScreen(
                 client, favoritesPager, favoritesGridState, favorites, userDataRevision,
-                favoritesContentFocus, onOpenDetail,
+                favoritesContentFocus, onOpenDetail, focusRegistry = homeFocus,
             )
             loading -> LoadingView(text = "正在读取影库…")
                 error != null -> Column(
@@ -953,16 +965,22 @@ fun HomeScreen(
                             active = active,
                             heroWidth = heroWidth,
                             heroHeight = heroHeight,
-                            currentIndex = heroIndex,
-                            onSelect = { heroIndex = homeHeroSelectedIndex(it, heroItems.size) },
-                            onNext = { heroIndex = homeHeroNextIndex(heroIndex, heroItems.size) },
-                            onOpenDetail = { restoreHeroFocus = true; onOpenDetail(it) },
+                            selection = heroSelection,
+                            onOpenDetail = { id ->
+                                focusMemory.lastTarget = selectedHeroTarget()
+                                onOpenDetail(id)
+                            },
+                            thumbnailFocus = thumbnailFocus,
+                            rowState = thumbnailRowState,
+                            downFocus = firstContentFocus,
+                            onThumbnailFocused = { index -> focusMemory.lastTarget = HomeFocusTarget("hero", heroIds[index]) },
                             artworkFocus = heroArtworkFocus,
+                            homeFocus = homeFocus,
                             navFocus = navFocus,
                             onNavigateDown = ::navigateToFirstContent,
                             onHeroFocusChanged = {
-                                heroHasFocus = it
-                                if (it && !heroIsAtTop() && !heroResetPending) {
+                                val entering = focusMemory.heroFocus.update(it)
+                                if (entering && !heroIsAtTop() && !heroResetPending) {
                                     scope.launch { ensureHeroAtTop("focus") }
                                 }
                             },
@@ -976,8 +994,19 @@ fun HomeScreen(
                         item {
                             FocusSurface(
                                 modifier = Modifier.padding(horizontal = 34.dp, vertical = 12.dp)
-                                    .fillMaxWidth().height(56.dp).focusProperties { up = heroArtworkFocus },
-                                focusRequester = if (firstSectionKey == "empty") firstContentFocus else null,
+                                    .fillMaxWidth().height(56.dp)
+                                    .observeHomeFocus(homeFocus.requester(HomeFocusTarget("empty", "browse")), homeFocus)
+                                    .focusProperties { up = selectedThumbnailFocus() }
+                                    .onPreviewKeyEvent { event ->
+                                        if (event.type != KeyEventType.KeyDown) false
+                                        else when (event.key) {
+                                            Key.DirectionUp -> { homeFocus.navigate(listOf(selectedHeroTarget(), HomeNavTarget)); true }
+                                            Key.DirectionDown -> { homeFocus.navigate(homeDownTargets(homeRows, "empty")); true }
+                                            else -> false
+                                        }
+                                    },
+                                focusRequester = homeFocus.requester(HomeFocusTarget("empty", "browse")),
+                                onFocused = { focusMemory.lastTarget = HomeFocusTarget("empty", "browse") },
                                 corner = 28.dp,
                                 scaleTo = 1.02f,
                                 onClick = { tab = HomeTab.Media; selectedLibraryId = null },
@@ -992,17 +1021,28 @@ fun HomeScreen(
                             }
                         }
                     }
-                    if (resume.isNotEmpty()) item { RowSection("继续观看", homeLists.continueWatching, width = 170.dp, topPadding = 12.dp, upFocus = heroArtworkFocus, requestInitialFocus = restoreTargetId == RESTORE_FIRST && firstSectionKey == "resume", focusItemId = restoreTargetId, actualFocusItemId = focusedMediaId, sectionKey = "resume", focusedSection = focusedMediaSection, firstItemFocus = if (firstSectionKey == "resume") firstContentFocus else null, onItemFocused = { restoreTargetId = null; focusedMediaId = it; focusedMediaSection = "resume" }, onRowFocusChanged = { resumeRowFocused = it }, onItemMenu = { pendingResumeRemoval = it }) { restoreTargetId = it.id; onOpenDetail(it.seriesId ?: it.id) } }
+                    if (resume.isNotEmpty()) item(key = "home-resume") {
+                        RowSection("继续观看", homeLists.continueWatching, width = 170.dp, topPadding = 12.dp,
+                            sectionKey = "resume", registry = homeFocus, rows = homeRows,
+                            selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
+                            onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("resume", it); focusMemory.mediaId = it; focusMemory.mediaSection = "resume" },
+                            onRowFocusChanged = { resumeRowFocused = it }, onItemMenu = { pendingResumeRemoval = it },
+                        ) { onOpenDetail(it.seriesId ?: it.id) }
+                    }
                     if (homeLibraries.isNotEmpty()) item(key = "home-libraries") {
                         HomeLibraryRow(
-                            views = homeLibraries,
-                            contents = viewContents,
-                            counts = libraryCounts,
-                            firstItemFocus = if (firstSectionKey == "library-${homeLibraries.first().id}") firstContentFocus else null,
-                            onOpenLibrary = { tab = HomeTab.Media; selectedLibraryId = it.id; focusedLibraryId = it.id; focusedMediaId = null; restoreTargetId = RESTORE_FIRST; LibraryCache.clearGridPosition(libraryBrowseKey(it.id, librarySort, librarySortOrder)) },
+                            views = homeLibraries, contents = viewContents, counts = libraryCounts,
+                            registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget,
+                            onFocused = { focusMemory.lastTarget = HomeFocusTarget("libraries", it) },
+                            onOpenLibrary = { tab = HomeTab.Media; selectedLibraryId = it.id; focusMemory.libraryId = it.id; focusMemory.mediaId = null; restoreTargetId = RESTORE_FIRST; LibraryCache.clearGridPosition(libraryBrowseKey(it.id, librarySort, librarySortOrder)) },
                         )
                     }
-                    if (favorites.isNotEmpty()) item { RowSection("我的收藏", favorites, width = 130.dp, requestInitialFocus = restoreTargetId == RESTORE_FIRST && firstSectionKey == "favorites", focusItemId = restoreTargetId, actualFocusItemId = focusedMediaId, sectionKey = "favorites", focusedSection = focusedMediaSection, firstItemFocus = if (firstSectionKey == "favorites") firstContentFocus else null, onItemFocused = { restoreTargetId = null; focusedMediaId = it; focusedMediaSection = "favorites" }) { restoreTargetId = it.id; onOpenDetail(it.id) } }
+                    if (favorites.isNotEmpty()) item(key = "home-favorites") {
+                        RowSection("我的收藏", favorites, width = 130.dp, sectionKey = "favorites",
+                            registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
+                            onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("favorites", it); focusMemory.mediaId = it; focusMemory.mediaSection = "favorites" },
+                        ) { onOpenDetail(it.id) }
+                    }
                     // 媒体库全分类直接融入首页推荐流，支持无限往下滑
                     val enabledViews = views.filter { v -> !(AppRuntime.prefs?.isViewHidden(v.id) ?: false) }
                     enabledViews.forEach { v ->
@@ -1013,7 +1053,10 @@ fun HomeScreen(
                             }
                         } else if (items.isNotEmpty()) {
                             item(key = "home-view-${v.id}") {
-                                RowSection(v.name, items, requestInitialFocus = restoreTargetId == RESTORE_FIRST && firstSectionKey == "view-" + v.id, focusItemId = restoreTargetId, actualFocusItemId = focusedMediaId, sectionKey = "view-" + v.id, focusedSection = focusedMediaSection, firstItemFocus = if (firstSectionKey == "view-${v.id}") firstContentFocus else null, onItemFocused = { restoreTargetId = null; focusedMediaId = it; focusedMediaSection = "view-" + v.id }) { restoreTargetId = it.id; onOpenDetail(it.id) }
+                                RowSection(v.name, items, sectionKey = "view-${v.id}",
+                                    registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
+                                    onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("view-${v.id}", it); focusMemory.mediaId = it; focusMemory.mediaSection = "view-${v.id}" },
+                                ) { onOpenDetail(it.id) }
                             }
                         }
                     }
@@ -1026,9 +1069,10 @@ fun HomeScreen(
                     counts = libraryCounts,
                     gridState = mediaLibraryGridState,
                     active = active,
-                    focusedLibraryId = focusedLibraryId,
-                    onLibraryFocused = { focusedLibraryId = it },
-                    onOpenLibrary = { selectedLibraryId = it.id; focusedLibraryId = it.id; focusedMediaId = null; restoreTargetId = RESTORE_FIRST; LibraryCache.clearGridPosition(libraryBrowseKey(it.id, librarySort, librarySortOrder)) },
+                    focusMemory = focusMemory,
+                    homeFocus = homeFocus,
+                    onLibraryFocused = { focusMemory.libraryId = it },
+                    onOpenLibrary = { selectedLibraryId = it.id; focusMemory.libraryId = it.id; focusMemory.mediaId = null; restoreTargetId = RESTORE_FIRST; LibraryCache.clearGridPosition(libraryBrowseKey(it.id, librarySort, librarySortOrder)) },
                     firstItemFocus = mediaLibraryContentFocus,
                 )
                 tab == HomeTab.Media && selectedLibrary != null -> Column(Modifier.fillMaxSize()) {
@@ -1036,7 +1080,7 @@ fun HomeScreen(
                         Modifier.fillMaxWidth().height(96.dp).padding(start = 40.dp, end = 40.dp, top = 24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FocusSurface(modifier = Modifier.size(40.dp).focusRequester(libraryBackFocus).focusProperties { right = librarySortFocus }, corner = 20.dp, onClick = { selectedLibraryId = null; gridItems = emptyList() }) { focused ->
+                        FocusSurface(modifier = Modifier.size(40.dp).focusRequester(libraryBackFocus).observeHomeFocus(libraryBackFocus, homeFocus).focusProperties { right = librarySortFocus }, corner = 20.dp, onClick = { selectedLibraryId = null; gridItems = emptyList() }) { focused ->
                             Box(
                                 Modifier.fillMaxSize().then(if (focused) Modifier.border(1.dp, Accent, CircleShape) else Modifier),
                                 contentAlignment = Alignment.Center,
@@ -1057,9 +1101,8 @@ fun HomeScreen(
                         Spacer(Modifier.weight(1f))
                         Box {
                             FocusSurface(
-                                modifier = Modifier.height(40.dp).width(112.dp).focusRequester(librarySortFocus).focusProperties { left = libraryBackFocus },
+                                modifier = Modifier.height(40.dp).width(112.dp).focusRequester(librarySortFocus).observeHomeFocus(librarySortFocus, homeFocus).focusProperties { left = libraryBackFocus },
                                 corner = 20.dp, scaleTo = 1.03f,
-                                requestFocus = restoreSortFocus,
                                 onClick = { sortMenuOpen = true },
                             ) { focused ->
                                 Box(
@@ -1081,6 +1124,7 @@ fun HomeScreen(
                                     }
                                 }
                             }
+                            CompositionLocalProvider(LocalBringIntoViewSpec provides menuFocusScroll) {
                             DropdownMenu(
                                 expanded = sortMenuOpen,
                                 onDismissRequest = { closeSortMenu() },
@@ -1102,6 +1146,7 @@ fun HomeScreen(
                                                     .fillMaxWidth()
                                                     .height(44.dp)
                                                     .focusRequester(sortItemRequesters.getValue(key))
+                                                    .observeHomeFocus(sortItemRequesters.getValue(key), homeFocus)
                                                     .onFocusChanged { itemFocused = it.isFocused }
                                                     .clickable(
                                                         interactionSource = remember { MutableInteractionSource() },
@@ -1160,7 +1205,8 @@ fun HomeScreen(
                             }
                         }
                     }
-                    if (gridLoading && gridItems.isEmpty()) LoadingView(text = "正在读取 ${selectedLibrary?.name.orEmpty()}…")
+                    }
+                    if (gridLoading && gridItems.isEmpty()) HomeRowSkeleton(selectedLibrary?.name.orEmpty())
                     else if (libraryError != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("读取失败：${libraryError}", color = TextSub, fontSize = TypeScale.sp13)
                     }
@@ -1202,14 +1248,15 @@ fun HomeScreen(
                                     upFocus = if (index < libraryGridColumns) librarySortFocus else null,
                                     onFocused = {
                                         if (restoreTargetId != null) restoreTargetId = null
-                                        focusedMediaId = media.id
+                                        focusMemory.mediaId = media.id
+                                        scope.launch { if (gridState.needsFocusScroll(index)) gridState.scrollToItem(index) }
                                         if (com.lumina.tv.BuildConfig.DEBUG && ++gridLogCounter[0] % 20 == 0) {
                                             PageLog.add("gridFocus sample id=${media.id} costMs=${android.os.SystemClock.elapsedRealtime() - lastGridKeyAt}")
                                         }
                                     },
                                     onClick = {
                                         restoreTargetId = media.id
-                                        focusedMediaId = media.id
+                                        focusMemory.mediaId = media.id
                                         onOpenDetail(media.id)
                                     },
                                 )
@@ -1269,14 +1316,15 @@ fun HomeScreen(
                                 focusRequester = if (tab == HomeTab.Favorites && index == 0) favoritesContentFocus else null,
                                 onFocused = {
                                     if (restoreTargetId != null) restoreTargetId = null
-                                    focusedMediaId = it.id
+                                    focusMemory.mediaId = it.id
+                                    scope.launch { if (gridState.needsFocusScroll(index)) gridState.scrollToItem(index) }
                                     if (com.lumina.tv.BuildConfig.DEBUG && ++gridLogCounter[0] % 20 == 0) {
                                         PageLog.add("gridFocus sample id=${it.id} costMs=${android.os.SystemClock.elapsedRealtime() - lastGridKeyAt}")
                                     }
                                 },
                                 onClick = {
                                     restoreTargetId = it.id
-                                    focusedMediaId = it.id
+                                    focusMemory.mediaId = it.id
                                     onOpenDetail(it.id)
                                 },
                             )
@@ -1293,6 +1341,7 @@ fun HomeScreen(
                 modifier = Modifier.align(Alignment.TopEnd).zIndex(3f).padding(top = 18.dp, end = 34.dp),
             )
         }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides menuFocusScroll) {
         if (!(tab == HomeTab.Media && selectedLibraryId != null)) NavBar(
             modifier = Modifier.fillMaxWidth().wrapContentHeight().zIndex(2f),
                 tab = tab,
@@ -1317,11 +1366,13 @@ fun HomeScreen(
                     libraryRecentBackdropUrls = emptyMap()
                     selectedLibraryId = null
                     gridItems = emptyList()
-                    focusedMediaId = null
+                    focusMemory.mediaId = null
                     restoreTargetId = null
                     reloadToken++
                 },
                 navFocus = navFocus,
+                homeFocus = homeFocus,
+                onNavFocused = { focusMemory.lastTarget = HomeFocusTarget("nav", it) },
                 contentFocus = navContentFocus,
                 onNavigateDown = {
                     if (tab == HomeTab.Recommend && !loading && error == null) {
@@ -1331,6 +1382,7 @@ fun HomeScreen(
                 },
                 hazeState = hazeState,
             )
+        }
         LaunchedEffect(pendingResumeRemoval?.id) {
             if (pendingResumeRemoval != null) {
                 withFrameNanos { }
@@ -1354,14 +1406,15 @@ fun HomeScreen(
                             val oldIndex = resume.indexOfFirst { it.id == item.id }
                             AppRuntime.prefs?.hideResumeItem(item)
                             val nextFocus = resume.getOrNull(oldIndex + 1) ?: resume.getOrNull(oldIndex - 1)
-                            focusedMediaId = nextFocus?.id
-                            focusedMediaSection = nextFocus?.let { "resume" }
+                            focusMemory.mediaId = nextFocus?.id
+                            focusMemory.mediaSection = nextFocus?.let { "resume" }
                             restoreTargetId = nextFocus?.id
                             pendingResumeRemoval = null
                             resumeFilterVersion++
                             scope.launch {
                                 withFrameNanos { }
                                 if (nextFocus == null) resetToHero()
+                                else homeFocus.navigate(listOf(HomeFocusTarget("resume", nextFocus.id), selectedHeroTarget(), HomeNavTarget))
                             }
                         }
                     )
@@ -1369,6 +1422,7 @@ fun HomeScreen(
                 dismissButton = { TextButton(onClick = { pendingResumeRemoval = null }) { Text("取消") } },
             )
         }
+    }
     }
 }
 
@@ -1383,6 +1437,8 @@ private fun NavBar(
     onLogout: () -> Unit,
     onServerSwitched: () -> Unit,
     navFocus: FocusRequester,
+    homeFocus: HomeFocusRegistry,
+    onNavFocused: (String) -> Unit,
     contentFocus: FocusRequester,
     onNavigateDown: () -> Boolean,
     hazeState: HazeState,
@@ -1394,7 +1450,11 @@ private fun NavBar(
             onLogout = onLogout,
             onServerSwitched = onServerSwitched,
             navFocus = navFocus,
+            homeFocus = homeFocus,
             contentFocus = contentFocus,
+            serverFocus = homeFocus.requester(HomeFocusTarget("nav", "server")),
+            onFocused = { onNavFocused("server") },
+            onNavigateDown = onNavigateDown,
         )
         TopNavBar(
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = Space.l),
@@ -1403,6 +1463,8 @@ private fun NavBar(
             onSettings = onSettings,
             onSearch = onSearch,
             navFocus = navFocus,
+            homeFocus = homeFocus,
+            onNavFocused = onNavFocused,
             contentFocus = contentFocus,
             onNavigateDown = onNavigateDown,
             hazeState = hazeState,
@@ -1417,7 +1479,11 @@ private fun ServerCapsule(
     onLogout: () -> Unit,
     onServerSwitched: () -> Unit,
     navFocus: FocusRequester,
+    homeFocus: HomeFocusRegistry,
     contentFocus: FocusRequester,
+    serverFocus: FocusRequester,
+    onFocused: () -> Unit,
+    onNavigateDown: () -> Boolean,
 ) {
     val context = LocalContext.current
     var serverMenuOpen by remember { mutableStateOf(false) }
@@ -1432,6 +1498,9 @@ private fun ServerCapsule(
                 .widthIn(min = 92.dp, max = 204.dp)
                 .clip(glassShape)
                 .glassSurface(glassShape, tone = if (capsuleFocused) GlassTone.Accent else GlassTone.Normal)
+                .focusRequester(serverFocus).observeHomeFocus(serverFocus, homeFocus)
+                .onFocusChanged { if (it.isFocused) onFocused() }
+                .focusProperties { down = contentFocus }
                 .clickable(
                     interactionSource = capsuleInteraction,
                     indication = null,
@@ -1441,7 +1510,7 @@ private fun ServerCapsule(
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) false
                     else when (event.key) {
-                        Key.DirectionDown -> runCatching { contentFocus.requestFocus() }.isSuccess
+                        Key.DirectionDown -> onNavigateDown()
                         Key.DirectionRight -> {
                             runCatching { navFocus.requestFocus() }
                             true
@@ -1611,6 +1680,8 @@ private fun TopNavBar(
     onSettings: () -> Unit,
     onSearch: () -> Unit,
     navFocus: FocusRequester,
+    homeFocus: HomeFocusRegistry,
+    onNavFocused: (String) -> Unit,
     contentFocus: FocusRequester,
     onNavigateDown: () -> Boolean,
     hazeState: HazeState,
@@ -1629,6 +1700,8 @@ private fun TopNavBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         entries.forEachIndexed { index, (label, icon, active) ->
+            val navKeys = listOf("home", "favorites", "media", "search", "settings")
+            val navTarget = HomeFocusTarget("nav", navKeys[index])
             Box(Modifier.width(56.dp).height(48.dp)) {
             var focusedState by remember { mutableStateOf(false) }
             var labelVisible by remember { mutableStateOf(false) }
@@ -1640,8 +1713,13 @@ private fun TopNavBar(
             }
             FocusSurface(
                 modifier = Modifier.fillMaxSize()
-                    .then(if (active) Modifier.focusRequester(navFocus) else Modifier)
-                    .focusProperties { down = contentFocus }
+                    .focusRequester(homeFocus.requester(navTarget))
+                    .observeHomeFocus(homeFocus.requester(navTarget), homeFocus)
+                    .focusProperties {
+                        down = contentFocus
+                        left = homeFocus.requester(HomeFocusTarget("nav", navKeys.getOrNull(index - 1) ?: "server"))
+                        right = navKeys.getOrNull(index + 1)?.let { homeFocus.requester(HomeFocusTarget("nav", it)) } ?: FocusRequester.Cancel
+                    }
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
                             onNavigateDown()
@@ -1649,6 +1727,8 @@ private fun TopNavBar(
                     },
                 corner = 24.dp,
                 scaleTo = 1.08f,
+                onFocused = { onNavFocused(navTarget.id) },
+                onFocusChanged = { focusedState = it },
                 onClick = {
                     when (index) {
                         0 -> onSelect(HomeTab.Recommend, null)
@@ -1659,7 +1739,6 @@ private fun TopNavBar(
                     }
                 },
             ) { focused ->
-                focusedState = focused
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -1792,7 +1871,10 @@ private fun HomeLibraryRow(
     views: List<LibraryView>,
     contents: Map<String, List<MediaItem>>,
     counts: Map<String, Int?>,
-    firstItemFocus: FocusRequester?,
+    registry: HomeFocusRegistry,
+    rows: List<HomeFocusRow>,
+    selectedHero: () -> HomeFocusTarget,
+    onFocused: (String) -> Unit,
     onOpenLibrary: (LibraryView) -> Unit,
 ) {
     Column(Modifier.padding(top = Space.section)) {
@@ -1804,11 +1886,12 @@ private fun HomeLibraryRow(
             modifier = Modifier.padding(start = 40.dp, bottom = 10.dp),
         )
         LazyRow(
+            state = registry.rowState("libraries"),
             modifier = Modifier.fillMaxWidth().focusGroup(),
             contentPadding = PaddingValues(horizontal = 40.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            items(views, key = { "libcard-${it.id}" }) { view ->
+            itemsIndexed(views, key = { _, view -> "libcard-${view.id}" }) { index, view ->
                 val shape = RoundedCornerShape(10.dp)
                 val ownImage = remember(view.id, view.imageTag) {
                     view.imageTag?.let { AppRuntime.client?.libraryPrimaryImageUrl(view.id) }
@@ -1816,10 +1899,12 @@ private fun HomeLibraryRow(
                 val posterImage = contents[view.id]?.firstOrNull()?.let { AppRuntime.client?.imageUrl(it) }
                 val imageUrl = ownImage ?: posterImage
                 FocusSurface(
-                    modifier = Modifier.width(280.dp).height(150.dp),
+                    modifier = Modifier.width(280.dp).height(150.dp)
+                        .homeRowNavigation(registry, rows, "libraries", index, selectedHero),
                     corner = 10.dp,
                     scaleTo = 1.04f,
-                    focusRequester = if (view == views.firstOrNull()) firstItemFocus else null,
+                    focusRequester = registry.requester(HomeFocusTarget("libraries", view.id)),
+                    onFocused = { onFocused(view.id) },
                     onClick = { onOpenLibrary(view) },
                 ) { focused ->
                     Box(Modifier.fillMaxSize().background(InkSoft, shape)) {
@@ -1871,7 +1956,8 @@ private fun MediaLibrary(
     counts: Map<String, Int?>,
     gridState: LazyGridState,
     active: Boolean,
-    focusedLibraryId: String?,
+    focusMemory: HomeFocusMemory,
+    homeFocus: HomeFocusRegistry,
     onLibraryFocused: (String) -> Unit,
     onOpenLibrary: (LibraryView) -> Unit,
     firstItemFocus: FocusRequester,
@@ -1882,7 +1968,8 @@ private fun MediaLibrary(
         }
         return
     }
-    var pendingRestoreId by remember(gridState) { mutableStateOf(focusedLibraryId) }
+    val categoryScope = rememberCoroutineScope()
+    var pendingRestoreId by remember(gridState) { mutableStateOf(focusMemory.libraryId) }
     val restoreIndex = pendingRestoreId?.let { id -> views.indexOfFirst { it.id == id }.coerceAtLeast(0) } ?: -1
     val restoreId = views.getOrNull(restoreIndex)?.id
     val restoreFocus = remember { FocusRequester() }
@@ -1896,7 +1983,10 @@ private fun MediaLibrary(
         snapshotFlow(isTargetVisible).first { it }
         withFrameNanos { }
         val targetFocus = if (restoreIndex == 0) firstItemFocus else restoreFocus
-        runCatching { targetFocus.requestFocus() }
+        requestHomeFocus(listOf(targetFocus, firstItemFocus),
+            prepare = { if (it === firstItemFocus && gridState.needsFocusScroll(0)) gridState.scrollToItem(0) },
+            request = { homeFocus.request(it) }, nextFrame = { withFrameNanos { } },
+            failed = { _, attempt, reason -> PageLog.add("homeFocus category attempt=$attempt reason=$reason") })
         pendingRestoreId = null
     }
     Column(Modifier.fillMaxSize()) {
@@ -1911,19 +2001,24 @@ private fun MediaLibrary(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            items(views, key = { it.id }) { v ->
+            itemsIndexed(views, key = { _, view -> view.id }) { index, v ->
                 val libraryItems = contents[v.id].orEmpty()
+                val cardRequester = when (v.id) {
+                    views.first().id -> firstItemFocus
+                    restoreId -> restoreFocus
+                    else -> null
+                }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     FocusSurface(
-                        modifier = Modifier.width(300.dp).height(132.dp),
+                        modifier = Modifier.width(300.dp).height(132.dp)
+                            .then(cardRequester?.let { Modifier.observeHomeFocus(it, homeFocus) } ?: Modifier),
                         corner = 20.dp,
                         scaleTo = 1.04f,
-                        focusRequester = when (v.id) {
-                            views.first().id -> firstItemFocus
-                            restoreId -> restoreFocus
-                            else -> null
+                        focusRequester = cardRequester,
+                        onFocused = {
+                            onLibraryFocused(v.id)
+                            categoryScope.launch { if (gridState.needsFocusScroll(index)) gridState.scrollToItem(index) }
                         },
-                        onFocused = { onLibraryFocused(v.id) },
                         onClick = { onOpenLibrary(v) },
                     ) { focused ->
                         val shape = RoundedCornerShape(20.dp)
@@ -2055,7 +2150,7 @@ internal fun heroDisplayLayer(
 ): HeroImageLayer? = top?.takeIf { topLoaded && pastWipeMidpoint } ?: bottom
 
 /** Weighted sampling without replacement, deterministic for a seed and independent of input order. */
-internal fun pickHeroItems(pool: List<MediaItem>, recentIds: Set<String>, size: Int = 6,
+internal fun pickHeroItems(pool: List<MediaItem>, recentIds: Set<String>, size: Int = HomeHeroSpec.COUNT,
     seed: Long = heroHourContext(System.currentTimeMillis()), shownIds: Set<String> = emptySet()): List<MediaItem> {
     if (pool.isEmpty() || size <= 0) return emptyList()
     fun score(item: MediaItem): Double {
@@ -2119,18 +2214,23 @@ private fun Hero(
     items: List<MediaItem>,
     heroWidth: Dp,
     heroHeight: Dp,
-    currentIndex: Int,
-    onSelect: (Int) -> Unit,
-    onNext: () -> Unit,
+    selection: MutableIntState,
+    thumbnailFocus: List<FocusRequester>,
+    rowState: LazyListState,
+    downFocus: FocusRequester,
+    onThumbnailFocused: (Int) -> Unit,
     onOpenDetail: (String) -> Unit,
     artworkFocus: FocusRequester,
     navFocus: FocusRequester,
+    homeFocus: HomeFocusRegistry,
     onNavigateDown: () -> Boolean,
     onHeroFocusChanged: (Boolean) -> Unit,
     onItemVisible: (String, String) -> Unit,
     hazeState: HazeState,
     active: Boolean = true,
 ) {
+    val currentIndex = selection.intValue
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val client = AppRuntime.client
@@ -2167,13 +2267,13 @@ private fun Hero(
     ) {
         mutableStateOf(HomeHeroTiming(android.os.SystemClock.elapsedRealtime() + HomeHeroSpec.AUTO_MS))
     }
-    val advance by rememberUpdatedState(onNext)
+    val advance by rememberUpdatedState { selection.intValue = homeHeroNextIndex(selection.intValue, items.size) }
     fun pauseAutomatic() {
         timing = timing.afterManual(android.os.SystemClock.elapsedRealtime())
     }
     fun selectThumbnail(index: Int) {
         pauseAutomatic()
-        onSelect(homeHeroSelectedIndex(index, items.size))
+        selection.intValue = homeHeroSelectedIndex(index, items.size)
     }
     LaunchedEffect(itemIds, active, autoAllowed, lifecycle) {
         if (!active || items.size < 2) return@LaunchedEffect
@@ -2227,16 +2327,22 @@ private fun Hero(
     val exposureTracker = remember(client) { HeroExposureTracker() }
     var viewportVisible by remember(client) { mutableStateOf(false) }
     val displayLayer = frame?.let { HeroImageLayer(it.itemId, it.imageUrl) }
-    val rowState = rememberLazyListState()
-    val thumbnailFocus = remember(itemIds) { itemIds.map { FocusRequester() } }
     var rowHasFocus by remember { mutableStateOf(false) }
-    var hasReceivedThumbnailFocus by rememberSaveable(client?.baseUrl, client?.userId) { mutableStateOf(false) }
-    LaunchedEffect(currentIndex, rowHasFocus) {
-        if (rowHasFocus || items.isEmpty()) return@LaunchedEffect
-        val visible = rowState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == currentIndex }
-        if (visible == null) rowState.scrollToItem(currentIndex)
-        else if (visible.offset + visible.size > rowState.layoutInfo.viewportEndOffset) {
-            rowState.scrollToItem((currentIndex - 4).coerceAtLeast(0))
+    // Automatic selection may scroll the thumbnail row, but never moves the user's focus.
+    LaunchedEffect(currentIndex) {
+        if (!rowHasFocus && items.isNotEmpty() && rowState.needsFocusScroll(currentIndex)) rowState.scrollToItem(currentIndex)
+    }
+    val thumbnailNavigation = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    fun navigateThumbnail(index: Int) {
+        pauseAutomatic()
+        val target = homeHeroSelectedIndex(index, items.size)
+        thumbnailNavigation[0]?.cancel()
+        thumbnailNavigation[0] = scope.launch {
+            requestHomeFocus(listOf(thumbnailFocus[target], navFocus),
+                prepare = { if (it === thumbnailFocus[target] && rowState.needsFocusScroll(target)) rowState.scrollToItem(target) },
+                request = { homeFocus.request(it) }, nextFrame = { withFrameNanos { } },
+                failed = { _, attempt, reason -> PageLog.add("homeFocus thumbnail=$target attempt=$attempt reason=$reason") },
+            )?.let { if (it === thumbnailFocus[target]) selectThumbnail(target) }
         }
     }
 
@@ -2251,7 +2357,13 @@ private fun Hero(
                 exposureTracker.onDraw(accountScope, displayLayer, active, lifecycleState.isAtLeast(Lifecycle.State.STARTED),
                     viewportVisible, displayLayer?.imageUrl in loadedHeroImages, onItemVisible)
             }
-            .onFocusChanged { onHeroFocusChanged(it.hasFocus) },
+            .focusRequester(artworkFocus)
+            .onFocusChanged {
+                if (!it.hasFocus) thumbnailNavigation[0]?.cancel()
+                homeFocus.observe(artworkFocus, it.hasFocus)
+                onHeroFocusChanged(it.hasFocus)
+            }
+            .focusGroup(),
     ) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(InkSoft, Ink))))
         androidx.compose.animation.Crossfade(
@@ -2268,7 +2380,7 @@ private fun Hero(
             1.00f to Ink.copy(alpha = 0.92f),
         )))
         if (item == null) {
-            Box(Modifier.fillMaxSize().focusRequester(artworkFocus).focusProperties { up = navFocus }
+            Box(Modifier.fillMaxSize().focusProperties { up = navFocus; down = downFocus }
                 .onPreviewKeyEvent { it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && onNavigateDown() }
                 .focusable()) {
                 Text("暂无推荐影片", Modifier.align(Alignment.Center), color = TextSub, fontSize = TypeScale.sp13)
@@ -2286,7 +2398,6 @@ private fun Hero(
                 state = rowState,
                 modifier = Modifier.width(minOf(homeHeroRowWidth().dp + focusPadding, heroWidth - horizontalInset))
                     .offset(x = -focusPadding)
-                    .focusRequester(artworkFocus)
                     .focusProperties { enter = { thumbnailFocus[homeHeroSelectedIndex(currentIndex, items.size)] } }
                     .onFocusChanged { rowHasFocus = it.hasFocus }
                     .focusGroup(),
@@ -2294,45 +2405,55 @@ private fun Hero(
                 horizontalArrangement = Arrangement.spacedBy(HomeHeroSpec.GAP.dp),
             ) {
                 itemsIndexed(enrichedItems, key = { _, media -> media.id }) { index, media ->
-                    val selected = currentIndex == index
-                    val interaction = remember { MutableInteractionSource() }
-                    Box(
-                        Modifier.size(HomeHeroSpec.THUMB_WIDTH.dp, HomeHeroSpec.THUMB_HEIGHT.dp)
-                            .graphicsLayer {
-                                scaleX = if (selected) HomeHeroSpec.SELECTED_SCALE else 1f
-                                scaleY = if (selected) HomeHeroSpec.SELECTED_SCALE else 1f
-                            }
-                            .focusRequester(thumbnailFocus[index])
-                            .focusProperties { up = navFocus }
-                            .onFocusChanged {
-                                if (it.isFocused) {
-                                    if (hasReceivedThumbnailFocus || currentIndex != index) selectThumbnail(index)
-                                    hasReceivedThumbnailFocus = true
-                                }
-                            }
-                            .onPreviewKeyEvent { event ->
-                                if (event.type != KeyEventType.KeyDown) false
-                                else when (event.key) {
-                                    Key.DirectionDown -> { pauseAutomatic(); onNavigateDown() }
-                                    Key.DirectionLeft -> { pauseAutomatic(); index == 0 }
-                                    Key.DirectionRight -> { pauseAutomatic(); index == items.lastIndex }
-                                    else -> false
-                                }
-                            }
-                            .clip(RoundedCornerShape(HomeHeroSpec.CORNER.dp))
-                            .clickable(interactionSource = interaction, indication = null) {
-                                selectThumbnail(index)
-                                onOpenDetail(media.seriesId ?: media.id)
-                            },
-                    ) {
-                        HeroThumb(media, client)
-                        if (selected) Box(Modifier.fillMaxSize().border(
-                            HomeHeroSpec.BORDER.dp, Accent, RoundedCornerShape(HomeHeroSpec.CORNER.dp),
-                        ))
-                    }
+                    HeroThumbnail(
+                        media = media, client = client,
+                        requester = thumbnailFocus[index], navFocus = navFocus, downFocus = downFocus,
+                        homeFocus = homeFocus,
+                        onFocused = { onThumbnailFocused(index) },
+                        onNavigate = { step -> navigateThumbnail(index + step) },
+                        onDown = { thumbnailNavigation[0]?.cancel(); pauseAutomatic(); onNavigateDown() },
+                        onClick = { selectThumbnail(index); onOpenDetail(media.seriesId ?: media.id) },
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HeroThumbnail(
+    media: MediaItem, client: EmbyClient?, requester: FocusRequester,
+    homeFocus: HomeFocusRegistry,
+    navFocus: FocusRequester, downFocus: FocusRequester,
+    onFocused: () -> Unit, onNavigate: (Int) -> Unit, onDown: () -> Boolean, onClick: () -> Unit,
+) {
+    var isFocused by remember(media.id) { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val scale = remember { Animatable(1f) }
+    LaunchedEffect(isFocused) {
+        scale.animateTo(if (isFocused) HomeHeroSpec.SELECTED_SCALE else 1f, tween(140))
+    }
+    Box(
+        Modifier.size(HomeHeroSpec.THUMB_WIDTH.dp, HomeHeroSpec.THUMB_HEIGHT.dp)
+            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .focusRequester(requester).observeHomeFocus(requester, homeFocus)
+            .focusProperties { up = navFocus; down = downFocus }
+            .onFocusChanged { isFocused = it.isFocused; if (it.isFocused) onFocused() }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+                    Key.DirectionDown -> onDown()
+                    Key.DirectionLeft -> { onNavigate(-1); true }
+                    Key.DirectionRight -> { onNavigate(1); true }
+                    else -> false
+                }
+            }
+            .clip(RoundedCornerShape(HomeHeroSpec.CORNER.dp))
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+    ) {
+        HeroThumb(media, client)
+        if (isFocused) Box(Modifier.fillMaxSize().border(
+            HomeHeroSpec.BORDER.dp, Accent, RoundedCornerShape(HomeHeroSpec.CORNER.dp),
+        ))
     }
 }
 
@@ -2400,68 +2521,70 @@ private fun RowSection(
     aspectRatio: Float = 1.5f,
     topPadding: Dp = Space.section,
     titleOverlay: Boolean = false,
-    requestInitialFocus: Boolean = false,
-    focusItemId: String? = null,
-    actualFocusItemId: String? = null,
     sectionKey: String = title,
-    focusedSection: String? = null,
-    upFocus: FocusRequester? = null,
-    firstItemFocus: FocusRequester? = null,
+    registry: HomeFocusRegistry,
+    rows: List<HomeFocusRow>,
+    selectedHero: () -> HomeFocusTarget,
+    selectedThumbnail: () -> FocusRequester,
     onItemFocused: ((String) -> Unit)? = null,
     onRowFocusChanged: ((Boolean) -> Unit)? = null,
     onItemMenu: ((MediaItem) -> Unit)? = null,
     onClick: (MediaItem) -> Unit,
 ) {
     val client = AppRuntime.client
-    val listState = rememberLazyListState()
-    LaunchedEffect(listState, items, focusItemId, focusedSection, sectionKey) {
-        val targetId = focusItemId ?: return@LaunchedEffect
-        if (focusedSection != sectionKey) return@LaunchedEffect
-        val targetIndex = items.indexOfFirst { it.id == targetId }
-        if (targetIndex < 0) return@LaunchedEffect
-        val isTargetVisible = {
-            listState.layoutInfo.visibleItemsInfo.any { it.key == targetId }
-        }
-        withFrameNanos { }
-        if (isTargetVisible()) return@LaunchedEffect
-        listState.scrollToItem(targetIndex)
-        snapshotFlow(isTargetVisible).first { it }
-    }
+    val listState = registry.rowState(sectionKey)
     Column(Modifier.padding(top = topPadding)) {
         if (titleOverlay) {
             Text(title, Modifier.padding(start = 40.dp, bottom = 10.dp), color = TextMain, fontSize = TypeScale.sp20, fontWeight = FontWeight.Medium)
         } else SectionTitle(title, Modifier.padding(start = 40.dp, bottom = 10.dp))
         LazyRow(
             state = listState,
-            modifier = Modifier
-                .focusGroup()
-                .onFocusChanged { onRowFocusChanged?.invoke(it.hasFocus) },
+            modifier = Modifier.onFocusChanged { onRowFocusChanged?.invoke(it.hasFocus) }.focusGroup(),
             contentPadding = PaddingValues(
                 start = 40.dp + focusGutter(width, FocusScale.POSTER_MEDIUM),
                 end = 40.dp + focusGutter(width, FocusScale.POSTER_MEDIUM),
             ),
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
-            itemsIndexed(items, key = { _, it -> it.id }) { index, it ->
-                val requestFocus = (focusedSection == sectionKey && it.id == focusItemId) ||
-                    (requestInitialFocus && it == items.firstOrNull())
+            itemsIndexed(items, key = { _, it -> it.id }) { index, media ->
                 PosterCard(
-                    item = it,
-                    imageUrl = client?.imageUrl(it),
-                    width = width,
-                    aspectRatio = aspectRatio,
-                    titleOverlay = titleOverlay,
-                    titleAlwaysVisible = true,
+                    item = media, imageUrl = client?.imageUrl(media), width = width,
+                    aspectRatio = aspectRatio, titleOverlay = titleOverlay, titleAlwaysVisible = true,
                     focusScale = FocusScale.POSTER_MEDIUM,
-                    requestInitialFocus = requestFocus,
-                    focusRequester = if (it == items.firstOrNull()) firstItemFocus else null,
-                    upFocus = upFocus,
-                    onFocused = { onItemFocused?.invoke(it.id) },
-                    onMenuKey = onItemMenu?.let { callback -> { callback(it) } },
-                    onClick = { onClick(it) },
+                    modifier = Modifier.homeRowNavigation(registry, rows, sectionKey, index, selectedHero, selectedThumbnail),
+                    focusRequester = registry.requester(HomeFocusTarget(sectionKey, media.id)),
+                    onFocused = { onItemFocused?.invoke(media.id) },
+                    onMenuKey = onItemMenu?.let { callback -> { callback(media) } },
+                    onClick = { onClick(media) },
                 )
             }
         }
+    }
+}
+
+private fun Modifier.homeRowNavigation(
+    registry: HomeFocusRegistry, rows: List<HomeFocusRow>, section: String, column: Int,
+    selectedHero: () -> HomeFocusTarget, selectedThumbnail: (() -> FocusRequester)? = null,
+): Modifier = onFocusChanged { state ->
+    rows.firstOrNull { it.section == section }?.at(column)?.let {
+        registry.observe(registry.requester(it), state.isFocused)
+    }
+}.focusProperties {
+    up = if (section == "resume" && selectedThumbnail != null) selectedThumbnail()
+        else registry.requester(homeUpTargets(rows, section, column, selectedHero()).first())
+    down = registry.requester(homeDownTargets(rows, section, column).first())
+}.onPreviewKeyEvent { event ->
+    if (event.type != KeyEventType.KeyDown) false
+    else {
+        val row = rows.firstOrNull { it.section == section }
+        val targets = when (event.key) {
+            Key.DirectionUp -> homeUpTargets(rows, section, column, selectedHero())
+            Key.DirectionDown -> homeDownTargets(rows, section, column)
+            Key.DirectionLeft -> listOfNotNull(row?.at((column - 1).coerceAtLeast(0))) + HomeNavTarget
+            Key.DirectionRight -> listOfNotNull(row?.at(column + 1)) + HomeNavTarget
+            else -> null
+        }
+        if (targets == null) false else { registry.navigate(targets); true }
     }
 }
 
