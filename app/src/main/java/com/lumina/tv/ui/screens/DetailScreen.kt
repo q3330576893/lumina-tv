@@ -2,14 +2,17 @@ package com.lumina.tv.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +48,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material.icons.Icons
@@ -84,6 +88,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -1320,34 +1325,20 @@ fun DetailScreen(
                                 FocusSurface(
                                     modifier = Modifier
                                         .height(46.dp)
-                                        .animateContentSize(
-                                            animationSpec = tween(240, easing = FastOutSlowInEasing),
-                                        )
-                                        .widthIn(min = 46.dp, max = 300.dp),
+                                        .width(46.dp),
                                     corner = 23.dp,
                                     focusRequester = sourceFocus,
                                     onFocusChanged = { sourceFocused = it },
                                     onClick = { showSourceMenu = true },
                                 ) { focused ->
                                     Row(
-                                        Modifier.fillMaxHeight().background(
+                                        Modifier.fillMaxSize().background(
                                             if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)
                                         ).padding(horizontal = 12.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(Icons.Rounded.Layers, null, tint = TextMain, modifier = Modifier.size(18.dp))
-                                        if (focused) {
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                sourceLabel,
-                                                color = TextMain,
-                                                fontSize = TypeScale.sp13,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.widthIn(max = 252.dp),
-                                            )
-                                        }
+                                        Icon(Icons.Rounded.Layers, sourceLabel, tint = TextMain, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -1845,37 +1836,48 @@ private fun PickerDialog(
             withFrameNanos { }
             initialKey?.let { catchingRequest { requesters.getValue(it).requestFocus() } }
         }
-        Box(Modifier.fillMaxSize().background(Color(0xB3000000)), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(560.dp), corner = 22.dp) {
-                Column(Modifier.padding(22.dp)) {
-                    Text(title, color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(14.dp))
-                    if (loading) Text("正在读取列表…", color = TextSub, fontSize = TypeScale.sp12)
-                    else if (options.isEmpty()) Text("没有可选项", color = TextSub, fontSize = TypeScale.sp12)
-                    Column(
-                        Modifier.heightIn(max = 46.dp * 8 + 40.dp).verticalScroll(rememberScrollState()).focusGroup(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        entries.forEachIndexed { index, (id, label) ->
-                          key(id) {
-                            FocusSurface(
-                                modifier = Modifier.fillMaxWidth().height(46.dp)
-                                    .focusRequester(entryFocuses[index])
-                                    .focusProperties {
-                                        up = pickerNeighbor(index, -1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel
-                                        down = pickerNeighbor(index, 1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel
-                                        left = FocusRequester.Cancel
-                                        right = FocusRequester.Cancel
-                                    },
-                                corner = 12.dp, scaleTo = 1f, onClick = { onPick(id) },
-                            ) { focused ->
-                                Row(Modifier.fillMaxSize().background(if (focused) Color(0x2EFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(if (id == currentKey) Icons.Rounded.CheckCircle else Icons.Rounded.Layers, null, tint = if (id == currentKey) Accent else TextSub, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(label, color = TextMain, fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().background(Color(0xB3000000))
+                .pointerInput(onClose) { detectTapGestures { onClose() } })
+            val panelVisible = remember { MutableTransitionState(false).apply { targetState = true } }
+            AnimatedVisibility(
+                visibleState = panelVisible,
+                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(0.9f).heightIn(max = maxHeight * 0.8f),
+                enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.96f),
+                // The caller removes the Dialog immediately; preserve its existing focus-return timing.
+                exit = ExitTransition.None,
+            ) {
+                GlassPanel(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }, corner = 22.dp) {
+                    Column(Modifier.padding(22.dp)) {
+                        Text(title, color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(14.dp))
+                        if (loading) Text("正在读取列表…", color = TextSub, fontSize = TypeScale.sp12)
+                        else if (options.isEmpty()) Text("没有可选项", color = TextSub, fontSize = TypeScale.sp12)
+                        Column(
+                            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).focusGroup(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            entries.forEachIndexed { index, (id, label) ->
+                                key(id) {
+                                    FocusSurface(
+                                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                                            .focusRequester(entryFocuses[index])
+                                            .focusProperties {
+                                                up = pickerNeighbor(index, -1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel
+                                                down = pickerNeighbor(index, 1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel
+                                                left = FocusRequester.Cancel
+                                                right = FocusRequester.Cancel
+                                            },
+                                        corner = 12.dp, scaleTo = 1f, onClick = { onPick(id) },
+                                    ) { focused ->
+                                        Row(Modifier.fillMaxSize().background(if (focused) Color(0x2EFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(if (id == currentKey) Icons.Rounded.CheckCircle else Icons.Rounded.Layers, null, tint = if (id == currentKey) Accent else TextSub, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(label, color = TextMain, fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
                                 }
                             }
-                          }
                         }
                     }
                 }

@@ -57,6 +57,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -263,26 +264,28 @@ private fun FocusFamily.spec(): FocusSpec = when (this) {
 }
 
 /**
- * 海报选中态：一小圈向外的光源，替代整屏/整卡白框与灰黑影。
- * 未选中直接返回 this；选中时在内容背后叠 3 层逐渐外扩、逐渐变淡的圆角光晕，
- * 再补一圈 1dp 的半透明白内环（圆角与卡片一致）。
+ * 海报选中态：光晕只属于封面，圆角内的三层柔光与 1dp 内环不覆盖片名区。
+ * 先绘制封面，再叠加向内渐淡的光晕；浮起阴影由封面自己的 graphicsLayer 提供。
  */
 internal fun Modifier.posterFocusGlow(strength: () -> Float, corner: Dp, accent: Color): Modifier {
-    return this.drawBehind {
+    return this.clip(RoundedCornerShape(corner)).drawWithContent {
+        drawContent()
         val s = strength()
-        if (s <= 0.001f) return@drawBehind
+        if (s <= 0.001f) return@drawWithContent
         val cornerPx = corner.toPx()
         val layers = arrayOf(
             3.dp.toPx() to 0.10f,
             6.dp.toPx() to 0.06f,
             9.dp.toPx() to 0.03f,
         )
-        layers.forEach { (expand, alpha) ->
+        layers.forEach { (width, alpha) ->
+            val inset = width / 2f
             drawRoundRect(
                 color = accent.copy(alpha = alpha * s),
-                topLeft = Offset(-expand, -expand),
-                size = Size(size.width + expand * 2f, size.height + expand * 2f),
-                cornerRadius = CornerRadius(cornerPx + expand),
+                topLeft = Offset(inset, inset),
+                size = Size(size.width - width, size.height - width),
+                cornerRadius = CornerRadius((cornerPx - inset).coerceAtLeast(0f)),
+                style = Stroke(width = width),
             )
         }
         val ringWidth = 1.dp.toPx()
@@ -342,6 +345,7 @@ fun FocusSurface(
     onFocused: (() -> Unit)? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
     enabled: Boolean = true,
+    activeBorder: Color? = null,
     onClick: () -> Unit,
     content: @Composable (focused: Boolean) -> Unit,
 ) {
@@ -391,7 +395,7 @@ fun FocusSurface(
             .background(ThemeRuntime.glassFill(focused))
             .border(
                 1.dp,
-                if (focused) Color.White.copy(alpha = 0.28f) else Color(0x24FFFFFF),
+                activeBorder ?: if (focused) Color.White.copy(alpha = 0.28f) else Color(0x24FFFFFF),
                 RoundedCornerShape(corner),
             )
             .clickable(enabled = enabled, interactionSource = interaction, indication = null,
@@ -485,13 +489,7 @@ fun PosterCard(
                 val progress = focusProgress()
                 translationY = (-4f * progress).dp.toPx()
                 alpha = 0.92f + 0.08f * progress
-                shape = cardShape
-                clip = false
-                shadowElevation = (18f * progress).dp.toPx()
-                ambientShadowColor = Accent.copy(alpha = 0.30f)
-                spotShadowColor = Accent.copy(alpha = 0.45f)
             }
-            .posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent)
             .onPreviewKeyEvent { event ->
                 if (onMenuKey != null && event.type == KeyEventType.KeyDown && event.key == Key.Menu &&
                     event.nativeKeyEvent.repeatCount == 0
@@ -506,7 +504,14 @@ fun PosterCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f / aspectRatio)
-                .clip(cardShape)
+                .graphicsLayer {
+                    shape = cardShape
+                    clip = false
+                    shadowElevation = (18f * focusProgress()).dp.toPx()
+                    ambientShadowColor = if (focused) Accent.copy(alpha = 0.30f) else Color.Transparent
+                    spotShadowColor = if (focused) Accent.copy(alpha = 0.45f) else Color.Transparent
+                }
+                .posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent)
                 .background(Color(0xFF141B2B))
         ) {
             AsyncImage(

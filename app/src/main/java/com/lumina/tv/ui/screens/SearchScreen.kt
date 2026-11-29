@@ -4,7 +4,6 @@ import com.lumina.tv.data.catchingRequest
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -665,12 +664,13 @@ internal fun searchFailureMessage(error: Throwable): String {
 
 @Composable
 private fun FilterChip(label: String, active: Boolean, modifier: Modifier = Modifier, onFocused: (() -> Unit)? = null, onClick: () -> Unit) {
-    FocusSurface(modifier.heightIn(min = 32.dp).widthIn(min = 54.dp).padding(horizontal = 0.dp), corner = 16.dp, scaleTo = 1f, onFocused = onFocused, onClick = onClick) { focused ->
-        Box(Modifier.background(
-            if (active) Accent.copy(alpha = 0.18f) else if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF),
-            RoundedCornerShape(16.dp))
-            .then(if (active) Modifier.border(1.dp, Accent.copy(alpha = 0.55f), RoundedCornerShape(16.dp)) else Modifier)
-            .padding(horizontal = 12.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
+    FocusSurface(
+        modifier.heightIn(min = 32.dp).widthIn(min = 54.dp).padding(horizontal = 0.dp),
+        corner = 16.dp, scaleTo = 1f,
+        activeBorder = if (active) Accent.copy(alpha = 0.55f) else null,
+        onFocused = onFocused, onClick = onClick,
+    ) {
+        Box(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
             Text(label, color = if (active) Accent else TextMain, fontSize = 10.sp, maxLines = 1)
         }
     }

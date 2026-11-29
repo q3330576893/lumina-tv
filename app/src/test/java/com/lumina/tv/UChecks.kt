@@ -114,7 +114,9 @@ object UChecks {
         check(".clickable {" in seasons && ".focusable()" !in seasons)
         val detail = source("ui/screens/DetailScreen.kt")
         check("item?.id, selectedSeason?.id, episodeReloadTick, episodePages)" in detail)
-        check(".heightIn(max = 46.dp * 8 + 40.dp).verticalScroll(" in detail)
+        val picker = detail.substringAfter("private fun PickerDialog(").substringBefore("private fun SettingRow(")
+        check(".heightIn(max = maxHeight * 0.8f)" in picker)
+        check(".weight(1f, fill = false).verticalScroll(rememberScrollState()).focusGroup()" in picker)
         check("down = pickerNeighbor(index, 1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel" in detail)
         println("B14 PASS U7/U8/U9: speed focus exit, loaded and retryable season pages, scrollable bounded version focus")
     }
