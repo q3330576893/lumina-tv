@@ -170,7 +170,10 @@ internal fun buildPlayerDiagPayload(
     val audioProbe = audioCaps.probe?.json() ?: JSONObject()
         .put("api", JSONObject.NULL).put("input", JSONObject.NULL).put("rawResult", JSONObject.NULL)
         .put("state", "not_collected")
-    val meta = DiagExporter.baseMeta(context, outcome)
+    val mpvRendering = if (load.current && activeEngine == "mpv") {
+        mpvBackend?.diagnosticRendering(playbackDiagnostics.identity)
+    } else null
+    val meta = DiagExporter.baseMeta(context, outcome, mpvRendering)
         .put("load", loadIdentity)
         .put("display", JSONObject().put("hdr", displayHdrDiagnostic(displayHdrTypes)?.let(::JSONArray) ?: JSONObject.NULL))
         .put("engine", mpvAvailability.addTo(JSONObject()

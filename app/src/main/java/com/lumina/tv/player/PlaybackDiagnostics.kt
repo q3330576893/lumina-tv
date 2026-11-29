@@ -6,6 +6,26 @@ import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
+/** Native readback only; missing or rejected properties must not masquerade as requested defaults. */
+internal fun mpvRenderDiagnostic(properties: Map<String, String>): JSONObject {
+    fun actual(key: String): String? = properties[key]?.trim()?.takeUnless {
+        it.isEmpty() || it in setOf("unavailable", "unknown", "N/A", "(null)")
+    }
+    return JSONObject()
+        .put("toneMapping", actual("options/tone-mapping") ?: JSONObject.NULL)
+        .put("vo", actual("current-vo") ?: JSONObject.NULL)
+        .put("toneMappingFallback", properties["toneMappingFallback"]?.toBooleanStrictOrNull() ?: JSONObject.NULL)
+        .put("targetPeak", actual("options/target-peak") ?: JSONObject.NULL)
+        .put("hdrComputePeak", actual("options/hdr-compute-peak") ?: JSONObject.NULL)
+        .put("targetColorspaceHint", actual("options/target-colorspace-hint") ?: JSONObject.NULL)
+        .put("ditherDepth", actual("options/dither-depth") ?: JSONObject.NULL)
+        .put("videoParams", JSONObject()
+            .put("primaries", actual("video-params/primaries") ?: JSONObject.NULL)
+            .put("gamma", actual("video-params/gamma") ?: JSONObject.NULL)
+            .put("colormatrix", actual("video-params/colormatrix") ?: JSONObject.NULL)
+            .put("sigPeak", actual("video-params/sig-peak") ?: JSONObject.NULL))
+}
+
 /** Per PlayerScreen instance, never global. Only numeric timings and fixed event names enter the log. */
 internal class PlaybackDiagnostics(private val log: (String) -> Unit = {}) {
     val sessionId: String = UUID.randomUUID().toString()

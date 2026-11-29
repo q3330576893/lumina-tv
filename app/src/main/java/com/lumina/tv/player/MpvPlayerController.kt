@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicBoolean
 import android.util.Log
 import android.view.Surface
 import com.lumina.tv.data.MediaStream
@@ -21,6 +22,91 @@ import java.util.concurrent.Executors
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import org.json.JSONArray
+
+internal fun mpvStartupOptions(software: Boolean, audioSpdifCodecs: String): List<Pair<String, String>> = listOf(
+    "config" to "no",
+    "load-scripts" to "no",
+    "ytdl" to "no",
+    "load-auto-profiles" to "no",
+    "terminal" to "no",
+    "msg-level" to "all=info",
+    "vo" to "gpu",
+    "gpu-context" to "android",
+    "tone-mapping" to "bt.2390",
+    "hdr-compute-peak" to "yes",
+    "target-peak" to "100",
+    "hwdec" to if (software) "no" else "mediacodec",
+    "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1",
+    "cache" to "yes",
+    "keep-open" to "no",
+    "sub-scale" to "1.0",
+    "audio-spdif" to audioSpdifCodecs,
+    "demuxer-max-bytes" to "64MiB",
+    "demuxer-max-back-bytes" to "32MiB",
+    "dither-depth" to "auto",
+)
+
+internal val MPV_RENDER_PROPERTIES = listOf(
+    "video-params/primaries", "video-params/gamma", "video-params/colormatrix", "video-params/sig-peak",
+    "options/tone-mapping", "current-vo", "options/target-peak", "options/hdr-compute-peak",
+    "options/target-colorspace-hint", "options/dither-depth",
+)
+
+/** Optional rendering options must never turn a rejected HDR hint into a failed playback load. */
+internal fun applyMpvRenderOption(
+    name: String,
+    value: String,
+    setOption: (String, String) -> Int,
+    log: (String) -> Unit,
+): Boolean {
+    val result = runCatching { setOption(name, value) }
+    val code = result.getOrNull()
+    if (code != null && code >= 0) return true
+    log("mpv renderOption=$name value=$value rejected=${code ?: result.exceptionOrNull()?.javaClass?.simpleName}")
+    return false
+}
+
+/** One instance per native load; readers on the native log thread see an immutable snapshot. */
+internal class MpvRenderDiagnostics {
+    @Volatile private var properties: Map<String, String> = emptyMap()
+    private val toneMappingFallback = AtomicBoolean(false)
+    private var requestedColorspaceHint: String? = null
+
+    fun refresh(readProperty: (String) -> String?, log: (String) -> Unit) {
+        val current = MPV_RENDER_PROPERTIES.associateWith { key ->
+            runCatching { readProperty(key)?.trim()?.takeIf(String::isNotEmpty) }.getOrNull() ?: "unavailable"
+        }
+        current.forEach { (key, value) ->
+            if (properties[key] != value) log("property $key=$value")
+        }
+        properties = current
+    }
+
+    fun applyHdrHint(supportedHdrTypes: IntArray?, setOption: (String, String) -> Int, log: (String) -> Unit): Boolean {
+        val hint = if (supportsContentHdr(supportedHdrTypes, properties["video-params/gamma"]) == true) "yes" else "no"
+        if (requestedColorspaceHint == hint) return false
+        requestedColorspaceHint = hint
+        log("mpv targetColorspaceHint=requested value=$hint gamma=${properties["video-params/gamma"] ?: "unavailable"}")
+        if (!applyMpvRenderOption("target-colorspace-hint", hint, setOption, log) && hint == "yes") {
+            applyMpvRenderOption("target-colorspace-hint", "no", setOption, log)
+        }
+        return true
+    }
+
+    fun recordLog(text: String, log: (String) -> Unit): Boolean {
+        if (!text.contains("Tone mapping curve unsupported", ignoreCase = true) ||
+            !toneMappingFallback.compareAndSet(false, true)) return false
+        // This is the native option readback. mpv does not expose the internally substituted curve.
+        log("mpv toneMapping=fallback curve=${properties["options/tone-mapping"] ?: "unavailable"}")
+        return true
+    }
+
+    fun snapshot(): Map<String, String> = properties + mapOf(
+        "toneMapping" to (properties["options/tone-mapping"] ?: "unavailable"),
+        "vo" to (properties["current-vo"] ?: "unavailable"),
+        "toneMappingFallback" to toneMappingFallback.get().toString(),
+    )
+}
 
 /** Diagnostic-only live readback; unavailable states are kept distinct from native values. */
 internal fun nativeVersionDiagnosticProperties(
@@ -167,6 +253,7 @@ class MpvPlayerController internal constructor(
 
     // Each observer closes over this object, never a mutable generation field.
     private inner class NativeLoad(val identity: LoadIdentity, val engine: MPVLib) {
+        val renderDiagnostics = MpvRenderDiagnostics()
         val subtitleIo = LoadScopedIo(identity, { isActive(this) }, { task -> handler.post(task) })
         val subtitleFiles = mutableSetOf<File>() // Only accessed on subtitleIo's serial executor.
         val subtitleAliases = ConcurrentHashMap<String, Int>()
@@ -186,6 +273,10 @@ class MpvPlayerController internal constructor(
         var telemetryPending = false
         val observer = object : MPVLib.EventObserver {
             override fun eventProperty(property: String) {
+                if (property in MPV_RENDER_PROPERTIES) {
+                    enqueue(this@NativeLoad) { refreshRenderDiagnostics(this@NativeLoad, configureHdr = true) }
+                    return
+                }
                 if (property != "demuxer-cache-time" && property != "cache-speed") return
                 enqueue(this@NativeLoad) {
                     if (property == "demuxer-cache-time") bufferedPositionMs = null
@@ -211,7 +302,19 @@ class MpvPlayerController internal constructor(
                 val at = timestamp()
                 endFileEvidence.log(level, text)
                 // Log ingress is bounded before dispatching to main; keep playback error handling unchanged.
-                if (isActive(this@NativeLoad)) appendMpvLog("$at load=${identity.physicalId} $prefix/$level $text")
+                if (isActive(this@NativeLoad)) {
+                    appendMpvLog("$at load=${identity.physicalId} $prefix/$level $text")
+                    // vo_gpu emits this as a warning, so inspect it before the error-only filter.
+                    if (renderDiagnostics.recordLog(text) { message ->
+                            PageLog.add(message)
+                            appendMpvLog("$at load=${identity.physicalId} $message toneMappingFallback=true")
+                        }) {
+                        enqueue(this@NativeLoad, requireStarted = false) {
+                            observedProperties.putAll(renderDiagnostics.snapshot())
+                            persistSessionState()
+                        }
+                    }
+                }
                 if (!isMpvErrorLogLevel(level)) return
                 enqueue(this@NativeLoad, requireStarted = false) {
                     if (isMpvCertificateFailure(text)) {
@@ -347,27 +450,11 @@ class MpvPlayerController internal constructor(
             created = load
             loadGate.activate(load)
             audioDiagnostics.beginLoad(load.identity)
-            listOf(
-                "config" to "no",
-                "load-scripts" to "no",
-                "ytdl" to "no",
-                "load-auto-profiles" to "no",
-                "terminal" to "no",
-                "msg-level" to "all=info",
-                "vo" to "gpu",
-                "gpu-context" to "android",
-                "tone-mapping" to "bt.2446a",
-                "hdr-compute-peak" to "yes",
-                "target-peak" to "auto",
-                "hwdec" to if (software) "no" else "mediacodec",
-                "hwdec-codecs" to "h264,hevc,mpeg4,mpeg2video,vp8,vp9,av1",
-                "cache" to "yes",
-                "keep-open" to "no",
-                "sub-scale" to "1.0",
-                "audio-spdif" to audioSpdifCodecs,
-                "demuxer-max-bytes" to "64MiB",
-                "demuxer-max-back-bytes" to "32MiB",
-            ).forEach { (key, value) -> engine.setOptionString(key, value) }
+            mpvStartupOptions(software, audioSpdifCodecs).forEach { (key, value) ->
+                if ("options/$key" in MPV_RENDER_PROPERTIES) {
+                    applyMpvRenderOption(key, value, engine::setOptionString) { appendMpvLog(it) }
+                } else engine.setOptionString(key, value)
+            }
             if (anime4k.shaderPaths.isNotEmpty() && !software) {
                 engine.setOptionString("hwdec", "mediacodec-copy")
                 engine.setOptionString("gpu-api", "opengl")
@@ -378,6 +465,7 @@ class MpvPlayerController internal constructor(
                 check(engine.setOptionString(key, value) >= 0) { "无法启用 TLS 证书验证" }
             }
             engine.init()
+            refreshRenderDiagnostics(load, configureHdr = false)
             engine.addObserver(load.observer)
             engine.addLogObserver(load.logObserver)
             engine.observeProperty("time-pos", MPVLib.MpvFormat.MPV_FORMAT_DOUBLE)
@@ -393,6 +481,10 @@ class MpvPlayerController internal constructor(
             engine.observeProperty("pause", MPVLib.MpvFormat.MPV_FORMAT_FLAG)
             listOf("hwdec-current", "current-vo", "video-params/pixelformat")
                 .forEach { engine.observeProperty(it, MPVLib.MpvFormat.MPV_FORMAT_STRING) }
+            MPV_RENDER_PROPERTIES.filterNot { it == "current-vo" }.forEach { property ->
+                runCatching { engine.observeProperty(property, MPVLib.MpvFormat.MPV_FORMAT_STRING) }
+                    .onFailure { appendMpvLog("mpv renderObservation=$property failed=${it.javaClass.simpleName}") }
+            }
             listOf("video-params/w", "video-params/h")
                 .forEach { engine.observeProperty(it, MPVLib.MpvFormat.MPV_FORMAT_INT64) }
             engine.observeProperty("vo-drop-frame-count", MPVLib.MpvFormat.MPV_FORMAT_INT64)
@@ -836,6 +928,14 @@ class MpvPlayerController internal constructor(
         return nativeVersionDiagnosticProperties(engine != null) { key -> engine?.getPropertyString(key) }
     }
 
+    fun diagnosticRendering(identity: LoadIdentity?): JSONObject {
+        checkMainThread()
+        val load = activeLoad?.takeIf { isActive(it) && it.identity == identity }
+            ?: return mpvRenderDiagnostic(emptyMap())
+        refreshRenderDiagnostics(load, configureHdr = false)
+        return mpvRenderDiagnostic(load.renderDiagnostics.snapshot())
+    }
+
     /** Fresh readback only: never expose cached properties from a retired physical load as actual output. */
     fun diagnosticReadback(identity: LoadIdentity?): Map<String, String> {
         checkMainThread()
@@ -848,7 +948,10 @@ class MpvPlayerController internal constructor(
     fun diagnosticProperties(): Map<String, String> {
         checkMainThread()
         val properties = observedProperties.toMutableMap()
-        val engine = activeLoad?.takeIf(::isActive)?.engine ?: return properties
+        val load = activeLoad?.takeIf(::isActive) ?: return properties
+        val engine = load.engine
+        refreshRenderDiagnostics(load, configureHdr = false)
+        properties.putAll(load.renderDiagnostics.snapshot())
         listOf("aid", "audio-params", "audio-out-params", "current-ao", "audio-device", "track-list",
             "audio-codec-name", "audio-decoder", "af", "af-metadata")
             .forEach { key ->
@@ -1044,6 +1147,15 @@ class MpvPlayerController internal constructor(
         diagnosticLogBuffer.add(line)
     }
 
+    private fun refreshRenderDiagnostics(load: NativeLoad, configureHdr: Boolean) {
+        val log: (String) -> Unit = { appendMpvLog("${timestamp()} load=${load.identity.physicalId} $it") }
+        load.renderDiagnostics.refresh(load.engine::getPropertyString, log)
+        if (configureHdr && load.renderDiagnostics.applyHdrHint(readDisplayHdrTypes(appContext), load.engine::setOptionString, log)) {
+            load.renderDiagnostics.refresh(load.engine::getPropertyString, log)
+        }
+        observedProperties.putAll(load.renderDiagnostics.snapshot())
+    }
+
     private fun recordPreviousAbnormalSession() {
         val prior = runCatching { JSONObject(readDiagnosticTail(sessionStateFile, 32 * 1024)) }.getOrNull() ?: return
         if (!prior.optBoolean("active", false)) return
@@ -1074,6 +1186,7 @@ class MpvPlayerController internal constructor(
             .put("physicalLoadId", identity.physicalId)
             .put("hwdec", properties["hwdec-current"] ?: "pending")
             .put("vo", properties["current-vo"] ?: "pending")
+            .put("mpv", mpvRenderDiagnostic(properties))
             .put("video", JSONObject()
                 .put("pixelformat", properties["video-params/pixelformat"] ?: JSONObject.NULL)
                 .put("w", properties["video-params/w"] ?: JSONObject.NULL)
@@ -1187,6 +1300,10 @@ class MpvPlayerController internal constructor(
     }
 
     private fun handleProperty(load: NativeLoad, property: String, value: String) {
+        if (property in MPV_RENDER_PROPERTIES) {
+            refreshRenderDiagnostics(load, configureHdr = property == "video-params/gamma")
+            persistSessionState()
+        }
         if (property in MPV_DIAGNOSTIC_PROPERTIES) {
             synchronized(observedProperties) { observedProperties[property] = value }
             appendMpvLog("${timestamp()} property $property=$value")
@@ -1265,6 +1382,7 @@ class MpvPlayerController internal constructor(
                 val pauseForLoad = shouldPauseMpv(pauseIntent, audioFocusHold)
                 load.engine.setPropertyBoolean("pause", pauseForLoad)
                 fileLoaded = true
+                refreshRenderDiagnostics(load, configureHdr = true)
                 applyAspectMode(load)
                 buffering = false
                 Log.i(TAG, "${timestamp()} received FILE_LOADED")
@@ -1280,6 +1398,7 @@ class MpvPlayerController internal constructor(
             }
             MPVLib.MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
                 val firstReady = !ready
+                if (firstReady) refreshRenderDiagnostics(load, configureHdr = true)
                 ready = true
                 if (firstReady) Log.i(TAG, "${timestamp()} received PLAYBACK_RESTART (first frame ready)")
                 buffering = false

@@ -14,6 +14,7 @@ import com.lumina.tv.AppRuntime
 import com.lumina.tv.BuildConfig
 import com.lumina.tv.player.MpvAvailabilityProbe
 import com.lumina.tv.player.diagnosticsGap
+import com.lumina.tv.player.mpvRenderDiagnostic
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -70,14 +71,18 @@ object DiagExporter {
         )
     }
 
-    fun baseMeta(context: Context, outcome: String): JSONObject {
+    /** Rendering is captured from the current load on main before export moves to a worker. */
+    internal fun withMpvRendering(meta: JSONObject, rendering: JSONObject?): JSONObject =
+        meta.put("mpv", rendering ?: mpvRenderDiagnostic(emptyMap()))
+
+    fun baseMeta(context: Context, outcome: String, mpvRendering: JSONObject? = null): JSONObject {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         val manager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         @Suppress("DEPRECATION")
         manager?.defaultDisplay?.getRealMetrics(metrics)
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-        return JSONObject()
+        return withMpvRendering(JSONObject(), mpvRendering)
             .put("app", JSONObject()
                 .put("versionName", BuildConfig.VERSION_NAME)
                 .put("versionCode", if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode)
