@@ -452,6 +452,12 @@ fun PosterCard(
     val initialFocusRequester = remember { FocusRequester() }
     var focused by remember(item.id) { mutableStateOf(false) }
     val cardShape = if (titleOverlay) RoundedCornerShape(10.dp) else ShapeScale.card
+    val imageContext = LocalContext.current
+    val imageRequest = remember(imageContext, imageUrl) {
+        coil.request.ImageRequest.Builder(imageContext).data(imageUrl).crossfade(false).build()
+    }
+    val placeholder = remember { androidx.compose.ui.graphics.painter.ColorPainter(ArtworkPlaceholderColor) }
+    var imageLoading by remember(imageUrl) { mutableStateOf(imageUrl != null) }
     // ShapeScale.card 为 RoundedCornerShape(14.dp)，这里用等价 Dp 供光晕圆角使用。
     val cardCorner = if (titleOverlay) 10.dp else 14.dp
     val focusBorderBrush = remember { Brush.verticalGradient(TopLightBorderSpec.colors) }
@@ -535,15 +541,18 @@ fun PosterCard(
                 .background(Color(0xFF141B2B))
         ) {
             AsyncImage(
-                model = imageUrl,
+                model = imageRequest,
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
+                placeholder = placeholder, error = placeholder, fallback = placeholder,
+                onLoading = { imageLoading = true }, onSuccess = { imageLoading = false }, onError = { imageLoading = false },
                 modifier = Modifier.fillMaxSize().graphicsLayer {
                     val imageScale = 1f + 0.04f * focusProgress()
                     scaleX = imageScale
                     scaleY = imageScale
                 },
             )
+            if (imageLoading) LoadingSkeleton(Modifier.fillMaxSize(), corner = cardCorner)
             if (AppRuntime.prefs?.showPosterWatchState ?: true) {
                 if (item.played) {
                     Box(

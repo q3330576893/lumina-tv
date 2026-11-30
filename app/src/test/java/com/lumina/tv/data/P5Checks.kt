@@ -47,19 +47,19 @@ object P5Checks {
         val qr = requireNotNull(parseServerAddress("https://example.test/Emby/web/index.html?user=a&pass=b#login"))
         val pairing = requireNotNull(parseServerAddress("example.test", "https", "443", "/Emby/"))
         val legacyPairing = requireNotNull(parseServerAddress(expected))
-        check(listOf(manual, qr, pairing, legacyPairing).all { it.baseUrl == expected })
-        check(manual.withEndpoint("http", 8096).baseUrl == "http://example.test:8096/Emby")
-        check(manual.resolve("/Videos/id/stream") == "$expected/Videos/id/stream")
-        check(manual.resolve("/Emby/Videos/id/stream") == "$expected/Videos/id/stream")
-        check(parseServerAddress("https://[::1]:8920/emby/")?.hostWithPath == "[::1]/emby")
-        check(parseServerAddress("host/emby", "http", "8096")?.baseUrl == "http://host:8096/emby")
-        check(parseServerAddress("host", "http", "99999") == null)
-        check(parseServerAddress("ftp://host/emby") == null)
-        check(identityScope(expected, "a") == identityScope("HTTPS://EXAMPLE.TEST:443/Emby/", "a"))
-        check(identityScope(expected, "a") != identityScope(expected, "b"))
-        check(identityScope(expected, "a") != identityScope("https://example.test/emby", "a"))
-        check(identityScope(expected, "a") != identityScope("https://example.test", "a"))
-        check(identityScope(expected, "") == null)
+        check(listOf(manual, qr, pairing, legacyPairing).all { it.baseUrl == expected }) { "p5-addressChecks-L50" }
+        check(manual.withEndpoint("http", 8096).baseUrl == "http://example.test:8096/Emby") { "p5-addressChecks-L51" }
+        check(manual.resolve("/Videos/id/stream") == "$expected/Videos/id/stream") { "p5-addressChecks-L52" }
+        check(manual.resolve("/Emby/Videos/id/stream") == "$expected/Videos/id/stream") { "p5-addressChecks-L53" }
+        check(parseServerAddress("https://[::1]:8920/emby/")?.hostWithPath == "[::1]/emby") { "p5-addressChecks-L54" }
+        check(parseServerAddress("host/emby", "http", "8096")?.baseUrl == "http://host:8096/emby") { "p5-addressChecks-L55" }
+        check(parseServerAddress("host", "http", "99999") == null) { "p5-addressChecks-L56" }
+        check(parseServerAddress("ftp://host/emby") == null) { "p5-addressChecks-L57" }
+        check(identityScope(expected, "a") == identityScope("HTTPS://EXAMPLE.TEST:443/Emby/", "a")) { "p5-addressChecks-L58" }
+        check(identityScope(expected, "a") != identityScope(expected, "b")) { "p5-addressChecks-L59" }
+        check(identityScope(expected, "a") != identityScope("https://example.test/emby", "a")) { "p5-addressChecks-L60" }
+        check(identityScope(expected, "a") != identityScope("https://example.test", "a")) { "p5-addressChecks-L61" }
+        check(identityScope(expected, "") == null) { "p5-addressChecks-L62" }
     }
 
     private fun contentStateChecks() {
@@ -73,18 +73,18 @@ object P5Checks {
         second.setIntroSeconds(item.id, 60)
         first.toggleViewHidden("library")
         first.hideResumeItem(item, 100L)
-        check(JSONObject(first.introMapJson).getInt(item.id) == 30)
-        check(JSONObject(second.introMapJson).getInt(item.id) == 60)
-        check(first.hiddenViewIds == setOf("library") && second.hiddenViewIds.isEmpty())
-        check(first.visibleResumeItems(listOf(item)).isEmpty())
-        check(second.visibleResumeItems(listOf(item)) == listOf(item))
-        check(AccountContentState(prefs.sp, a).visibleResumeItems(listOf(item)).isEmpty())
-        check(first.visibleResumeItems(listOf(item.copy(positionTicks = 456L))).size == 1)
-        check(first.hiddenResumeIds.isEmpty())
-        check(prefs.values["global_intro_seconds"] == 17)
+        check(JSONObject(first.introMapJson).getInt(item.id) == 30) { "p5-contentStateChecks-L76" }
+        check(JSONObject(second.introMapJson).getInt(item.id) == 60) { "p5-contentStateChecks-L77" }
+        check(first.hiddenViewIds == setOf("library") && second.hiddenViewIds.isEmpty()) { "p5-contentStateChecks-L78" }
+        check(first.visibleResumeItems(listOf(item)).isEmpty()) { "p5-contentStateChecks-L79" }
+        check(second.visibleResumeItems(listOf(item)) == listOf(item)) { "p5-contentStateChecks-L80" }
+        check(AccountContentState(prefs.sp, a).visibleResumeItems(listOf(item)).isEmpty()) { "p5-contentStateChecks-L81" }
+        check(first.visibleResumeItems(listOf(item.copy(positionTicks = 456L))).size == 1) { "p5-contentStateChecks-L82" }
+        check(first.hiddenResumeIds.isEmpty()) { "p5-contentStateChecks-L83" }
+        check(prefs.values["global_intro_seconds"] == 17) { "p5-contentStateChecks-L84" }
         prefs.transactions.filter { edit -> edit.keys.any { it.startsWith("hidden_resume_") } }.forEach { edit ->
-            check(edit.containsKey("hidden_resume_ids_account_v1_$a"))
-            check(edit.containsKey("hidden_resume_positions_account_v1_$a"))
+            check(edit.containsKey("hidden_resume_ids_account_v1_$a")) { "p5-contentStateChecks-L86" }
+            check(edit.containsKey("hidden_resume_positions_account_v1_$a")) { "p5-contentStateChecks-L87" }
         }
 
         val legacy = mapOf<String, Any>("intro_map" to "{\"same\":42}", "hidden_view_ids" to setOf("library"),
@@ -92,32 +92,39 @@ object P5Checks {
         val unknown = MemoryPrefs(legacy)
         listOf(a, b, a, b).forEach { scope ->
             val state = AccountContentState(unknown.sp, scope)
-            check(state.introMapJson == "{}" && state.hiddenViewIds.isEmpty() && state.hiddenResumeIds.isEmpty())
+            check(state.introMapJson == "{}" && state.hiddenViewIds.isEmpty() && state.hiddenResumeIds.isEmpty()) { "p5-contentStateChecks-L95" }
         }
-        check(legacy.all { (key, value) -> unknown.values[key] == value })
+        check(legacy.all { (key, value) -> unknown.values[key] == value }) { "p5-contentStateChecks-L97" }
 
         val known = MemoryPrefs(legacy + ("legacy_content_owner_scope" to a))
-        check(AccountContentState(known.sp, b).hiddenResumeIds.isEmpty())
+        check(AccountContentState(known.sp, b).hiddenResumeIds.isEmpty()) { "p5-contentStateChecks-L100" }
+        val beforeMigration = LibraryCache.userDataRevision
         val migrated = AccountContentState(known.sp, a)
-        check(JSONObject(migrated.introMapJson).getInt("same") == 42)
-        check(migrated.hiddenViewIds == setOf("library"))
-        check(migrated.hiddenResumeIds == mapOf("same" to 100L))
-        check(migrated.visibleResumeItems(listOf(item)).isEmpty())
+        check(LibraryCache.userDataRevision > beforeMigration) { "p5-migration-publishes-cache-revision" }
+        check(JSONObject(migrated.introMapJson).getInt("same") == 42) { "p5-contentStateChecks-L102" }
+        check(migrated.hiddenViewIds == setOf("library")) { "p5-contentStateChecks-L103" }
+        check(migrated.hiddenResumeIds == mapOf("same" to 100L)) { "p5-contentStateChecks-L104" }
+        check(migrated.visibleResumeItems(listOf(item)).isEmpty()) { "p5-contentStateChecks-L105" }
         val import = known.transactions.last()
         check(import.keys.containsAll(listOf("hidden_resume_ids", "hidden_resume_positions",
-            "hidden_resume_ids_account_v1_$a", "hidden_resume_positions_account_v1_$a", "content_migrated_account_v1_$a")))
+            "hidden_resume_ids_account_v1_$a", "hidden_resume_positions_account_v1_$a", "content_migrated_account_v1_$a"))) { "p5-contentStateChecks-L107" }
         val count = known.transactions.size
+        val migratedRevision = LibraryCache.userDataRevision
         AccountContentState(known.sp, a)
-        check(known.transactions.size == count)
-        check(AccountContentState(known.sp, b).hiddenResumeIds.isEmpty())
+        check(LibraryCache.userDataRevision == migratedRevision) { "p5-idempotent-migration-keeps-cache-revision" }
+        check(known.transactions.size == count) { "p5-contentStateChecks-L111" }
+        check(AccountContentState(known.sp, b).hiddenResumeIds.isEmpty()) { "p5-contentStateChecks-L112" }
 
         val interrupted = MemoryPrefs(legacy + ("legacy_content_owner_scope" to a))
         interrupted.failApply = true
-        check(runCatching { AccountContentState(interrupted.sp, a) }.isFailure)
-        check(interrupted.values["hidden_resume_ids"] == legacy["hidden_resume_ids"])
-        check(!interrupted.values.containsKey("content_migrated_account_v1_$a"))
+        val beforeInterruption = LibraryCache.userDataRevision
+        check(runCatching { AccountContentState(interrupted.sp, a) }.isFailure) { "p5-contentStateChecks-L116" }
+        check(LibraryCache.userDataRevision == beforeInterruption) { "p5-failed-migration-keeps-cache-revision" }
+        check(interrupted.values["hidden_resume_ids"] == legacy["hidden_resume_ids"]) { "p5-contentStateChecks-L117" }
+        check(!interrupted.values.containsKey("content_migrated_account_v1_$a")) { "p5-contentStateChecks-L118" }
         interrupted.failApply = false
-        check(AccountContentState(interrupted.sp, a).hiddenResumeIds == migrated.hiddenResumeIds)
+        check(AccountContentState(interrupted.sp, a).hiddenResumeIds == migrated.hiddenResumeIds) { "p5-contentStateChecks-L120" }
+        check(LibraryCache.userDataRevision > beforeInterruption) { "p5-migration-retry-publishes-cache-revision" }
     }
 
     private fun previewChecks() {
@@ -126,26 +133,26 @@ object P5Checks {
         fun key(user: String = "a", current: MediaItem = item, media: MediaSource = source, type: String = "clip") =
             requireNotNull(previewCacheKey("https://host/emby", user, current, media, type))
         val first = key()
-        check(first == key())
-        check(first != key(user = "b"))
-        check(first != key(media = source.copy(id = "other")))
-        check(first != key(current = item.copy(contentVersion = "v2")))
-        check(first != key(media = source.copy(size = 2000L)))
-        check(first != key(type = "trailer"))
-        check(first == key(current = item.copy(positionTicks = 99L, played = true)))
-        check(previewResourceKey(first, "etag1", null, "1000") != previewResourceKey(first, "etag2", null, "1000"))
+        check(first == key()) { "p5-previewChecks-L129" }
+        check(first != key(user = "b")) { "p5-previewChecks-L130" }
+        check(first != key(media = source.copy(id = "other"))) { "p5-previewChecks-L131" }
+        check(first != key(current = item.copy(contentVersion = "v2"))) { "p5-previewChecks-L132" }
+        check(first != key(media = source.copy(size = 2000L))) { "p5-previewChecks-L133" }
+        check(first != key(type = "trailer")) { "p5-previewChecks-L134" }
+        check(first == key(current = item.copy(positionTicks = 99L, played = true))) { "p5-previewChecks-L135" }
+        check(previewResourceKey(first, "etag1", null, "1000") != previewResourceKey(first, "etag2", null, "1000")) { "p5-previewChecks-L136" }
         check(previewContentVersion(JSONObject("{\"Path\":\"a\",\"DateModified\":\"v1\"}")) !=
-            previewContentVersion(JSONObject("{\"Path\":\"a\",\"DateModified\":\"v2\"}")))
+            previewContentVersion(JSONObject("{\"Path\":\"a\",\"DateModified\":\"v2\"}"))) { "p5-previewChecks-L137" }
         val normal = PreviewCacheRecovery()
-        check(!normal.shouldRemove(false) && !normal.shouldRemove(true))
-        check(!normal.retry(false, false)) // Network / decoder capability failure.
+        check(!normal.shouldRemove(false) && !normal.shouldRemove(true)) { "p5-previewChecks-L140" }
+        check(!normal.retry(false, false)) { "p5-previewChecks-L141" } // Network / decoder capability failure.
         val suspected = PreviewCacheRecovery()
-        check(suspected.retry(false, true) && !suspected.shouldRemove(false))
-        check(suspected.shouldRemove(true) && !suspected.shouldRemove(true))
-        check(!suspected.retry(false, true))
+        check(suspected.retry(false, true) && !suspected.shouldRemove(false)) { "p5-previewChecks-L143" }
+        check(suspected.shouldRemove(true) && !suspected.shouldRemove(true)) { "p5-previewChecks-L144" }
+        check(!suspected.retry(false, true)) { "p5-previewChecks-L145" }
         val corrupt = PreviewCacheRecovery()
-        check(corrupt.retry(true, false) && corrupt.shouldRemove(false))
-        check(!corrupt.retry(true, false) && !corrupt.shouldRemove(true))
+        check(corrupt.retry(true, false) && corrupt.shouldRemove(false)) { "p5-previewChecks-L147" }
+        check(!corrupt.retry(true, false) && !corrupt.shouldRemove(true)) { "p5-previewChecks-L148" }
     }
 
     private fun homeDiskChecks() {
@@ -157,28 +164,28 @@ object P5Checks {
         val store = HomeCacheDiskStore(lock, 30_000L, account::get, revision::get) { now }
         val file = File(directory, "home.json")
         fun snapshot(write: Boolean = false) = requireNotNull(store.snapshot(file, account.get(), revision.get(), write))
-        fun write(text: String): Boolean = store.write(snapshot(true)) { check(!Thread.holdsLock(lock)); text }
+        fun write(text: String): Boolean = store.write(snapshot(true)) { check(!Thread.holdsLock(lock)) { "p5-homeDiskChecks-L160" }; text }
         try {
-            check(store.snapshot(file, "b", revision.get()) == null)
-            check(store.snapshot(file, "a", 0L) == null)
-            check(write("first") && file.readText() == "first")
-            check(store.snapshot(file, "a", revision.get(), forWrite = true) == null)
-            check(store.read(snapshot()) { check(!Thread.holdsLock(lock)); it } == "first")
+            check(store.snapshot(file, "b", revision.get()) == null) { "p5-homeDiskChecks-L162" }
+            check(store.snapshot(file, "a", 0L) == null) { "p5-homeDiskChecks-L163" }
+            check(write("first") && file.readText() == "first") { "p5-homeDiskChecks-L164" }
+            check(store.snapshot(file, "a", revision.get(), forWrite = true) == null) { "p5-homeDiskChecks-L165" }
+            check(store.read(snapshot()) { check(!Thread.holdsLock(lock)) { "p5-homeDiskChecks-L166-outside-lock" }; it } == "first") { "p5-homeDiskChecks-L166-result" }
             now += 30_000L
             val older = snapshot(true)
             val newer = snapshot(true)
-            check(store.write(newer) { "newest" })
-            check(!store.write(older) { "older" } && file.readText() == "newest")
+            check(store.write(newer) { "newest" }) { "p5-homeDiskChecks-L170" }
+            check(!store.write(older) { "older" } && file.readText() == "newest") { "p5-homeDiskChecks-L171" }
 
             store.invalidate()
             val obsoleteRevision = snapshot(true)
             revision.incrementAndGet()
-            check(!store.write(obsoleteRevision) { "stale revision" })
+            check(!store.write(obsoleteRevision) { "stale revision" }) { "p5-homeDiskChecks-L176" }
             val obsoleteAccount = snapshot(true)
             val obsoleteRead = snapshot()
             account.set("b")
-            check(!store.write(obsoleteAccount) { "wrong account" })
-            check(store.read(obsoleteRead) { it } == null && file.readText() == "newest")
+            check(!store.write(obsoleteAccount) { "wrong account" }) { "p5-homeDiskChecks-L180" }
+            check(store.read(obsoleteRead) { it } == null && file.readText() == "newest") { "p5-homeDiskChecks-L181" }
             account.set("a")
             store.invalidate()
 
@@ -188,17 +195,17 @@ object P5Checks {
             val readerSnapshot = snapshot()
             val reader = thread {
                 result.set(store.read(readerSnapshot) {
-                    check(!Thread.holdsLock(lock))
+                    check(!Thread.holdsLock(lock)) { "p5-homeDiskChecks-L191" }
                     readStarted.countDown()
-                    check(readRelease.await(3, TimeUnit.SECONDS))
+                    check(readRelease.await(3, TimeUnit.SECONDS)) { "p5-homeDiskChecks-L193" }
                     it
                 })
             }
             try {
-                check(readStarted.await(3, TimeUnit.SECONDS))
+                check(readStarted.await(3, TimeUnit.SECONDS)) { "p5-homeDiskChecks-L198" }
                 synchronized(lock) { revision.incrementAndGet(); store.invalidate() }
             } finally { readRelease.countDown(); reader.join(3_000L) }
-            check(!reader.isAlive && result.get() == null)
+            check(!reader.isAlive && result.get() == null) { "p5-homeDiskChecks-L201" }
 
             // A paused serializer must not hold the cache lock or resurrect a removed/account-switched file.
             for (switchAccount in listOf(false, true)) {
@@ -209,34 +216,34 @@ object P5Checks {
                 val pending = snapshot(true)
                 val writer = thread {
                     committed.set(store.write(pending) {
-                        check(!Thread.holdsLock(lock))
+                        check(!Thread.holdsLock(lock)) { "p5-homeDiskChecks-L212" }
                         writeStarted.countDown()
-                        check(writeRelease.await(3, TimeUnit.SECONDS))
+                        check(writeRelease.await(3, TimeUnit.SECONDS)) { "p5-homeDiskChecks-L214" }
                         "stale"
                     })
                 }
                 try {
-                    check(writeStarted.await(3, TimeUnit.SECONDS))
+                    check(writeStarted.await(3, TimeUnit.SECONDS)) { "p5-homeDiskChecks-L219" }
                     synchronized(lock) {
                         if (switchAccount) account.set("b")
                         store.invalidate(file)
                     }
                 } finally { writeRelease.countDown(); writer.join(3_000L) }
-                check(!writer.isAlive && committed.get() == false && !file.exists())
-                check(directory.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+                check(!writer.isAlive && committed.get() == false && !file.exists()) { "p5-homeDiskChecks-L225" }
+                check(directory.listFiles().orEmpty().none { it.name.endsWith(".tmp") }) { "p5-homeDiskChecks-L226" }
                 account.set("a")
             }
 
             // A failed replacement leaves the existing document intact and does not consume its retry interval.
-            check(write("retained"))
+            check(write("retained")) { "p5-homeDiskChecks-L231" }
             now += 30_000L
-            check(!store.write(snapshot(true)) { throw java.io.IOException("encode failure") })
-            check(file.readText() == "retained" && write("retry") && file.readText() == "retry")
-            val blocked = File(directory, "blocked").also { check(it.mkdir()) }
+            check(!store.write(snapshot(true)) { throw java.io.IOException("encode failure") }) { "p5-homeDiskChecks-L233" }
+            check(file.readText() == "retained" && write("retry") && file.readText() == "retry") { "p5-homeDiskChecks-L234" }
+            val blocked = File(directory, "blocked").also { check(it.mkdir()) { "p5-homeDiskChecks-L235" } }
             File(blocked, "child").writeText("keep")
             val blockedSnapshot = requireNotNull(store.snapshot(blocked, "a", revision.get(), true))
-            check(!store.write(blockedSnapshot) { "cannot replace a nonempty directory" })
-            check(File(blocked, "child").readText() == "keep")
+            check(!store.write(blockedSnapshot) { "cannot replace a nonempty directory" }) { "p5-homeDiskChecks-L238" }
+            check(File(blocked, "child").readText() == "keep") { "p5-homeDiskChecks-L239" }
         } finally { directory.deleteRecursively() }
     }
 
@@ -257,21 +264,21 @@ object P5Checks {
         try {
             val key = previewProbeCacheKey(url, "media", bad, firstClient)
             val reordered = linkedMapOf("cookie" to "SID=cookie-secret", "authorization" to "Bearer expired-secret")
-            check(key == previewProbeCacheKey(url, "media", reordered, firstClient))
-            check(key != previewProbeCacheKey(url, "media", good, firstClient))
-            check(key != previewProbeCacheKey(url, "media", bad, secondClient))
-            check(key != previewProbeCacheKey("$url&v=2", "media", bad, firstClient))
-            check(key != previewProbeCacheKey(url, "other-media", bad, firstClient))
-            check(previewProbeRequestIdentity(bad, null) != previewProbeRequestIdentity(good, null))
-            check(key.resourceDigest.matches(Regex("[0-9a-f]{64}")))
+            check(key == previewProbeCacheKey(url, "media", reordered, firstClient)) { "p5-previewProbeChecks-L260" }
+            check(key != previewProbeCacheKey(url, "media", good, firstClient)) { "p5-previewProbeChecks-L261" }
+            check(key != previewProbeCacheKey(url, "media", bad, secondClient)) { "p5-previewProbeChecks-L262" }
+            check(key != previewProbeCacheKey("$url&v=2", "media", bad, firstClient)) { "p5-previewProbeChecks-L263" }
+            check(key != previewProbeCacheKey(url, "other-media", bad, firstClient)) { "p5-previewProbeChecks-L264" }
+            check(previewProbeRequestIdentity(bad, null) != previewProbeRequestIdentity(good, null)) { "p5-previewProbeChecks-L265" }
+            check(key.resourceDigest.matches(Regex("[0-9a-f]{64}"))) { "p5-previewProbeChecks-L266" }
             for (secret in listOf("expired-secret", "restored-secret", "cookie-secret", "url-secret")) {
-                check(secret !in key.toString())
+                check(secret !in key.toString()) { "p5-previewProbeChecks-L268" }
             }
-            check(VideoSourceProbe.probe(url, "media", bad, firstClient).valid == false && attempts.get() == 1)
-            check(VideoSourceProbe.probe(url, "media", reordered, firstClient).valid == false && attempts.get() == 1)
-            check(VideoSourceProbe.probe(url, "media", good, firstClient).valid == true && attempts.get() == 2)
-            check(VideoSourceProbe.probe(url, "media", good, firstClient).valid == true && attempts.get() == 3)
-            check(VideoSourceProbe.probe(url, "media", bad, secondClient).valid == false && attempts.get() == 4)
+            check(VideoSourceProbe.probe(url, "media", bad, firstClient).valid == false && attempts.get() == 1) { "p5-previewProbeChecks-L270" }
+            check(VideoSourceProbe.probe(url, "media", reordered, firstClient).valid == false && attempts.get() == 1) { "p5-previewProbeChecks-L271" }
+            check(VideoSourceProbe.probe(url, "media", good, firstClient).valid == true && attempts.get() == 2) { "p5-previewProbeChecks-L272" }
+            check(VideoSourceProbe.probe(url, "media", good, firstClient).valid == true && attempts.get() == 3) { "p5-previewProbeChecks-L273" }
+            check(VideoSourceProbe.probe(url, "media", bad, secondClient).valid == false && attempts.get() == 4) { "p5-previewProbeChecks-L274" }
         } finally {
             firstClient.connectionPool.evictAll()
             secondClient.connectionPool.evictAll()
@@ -308,35 +315,35 @@ object P5Checks {
                     }.toByteArray()
                     socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray() + body)
                 }
-            } catch (e: SocketException) { check(server.isClosed) }
+            } catch (e: SocketException) { check(server.isClosed) { "p5-recommendationAndHttpChecks-L311" } }
         }
         val base = "http://127.0.0.1:${server.localPort}/emby"
         val a = EmbyClient(base, userId = "a")
         val b = EmbyClient(base, userId = "b")
         try {
-            check(a.testConnection("$base/") == "proxy")
-            check(a.login(base, "a", "fake").baseUrl == base)
-            check(a.imageUrl("item", "tag")?.startsWith("$base/Items/") == true)
+            check(a.testConnection("$base/") == "proxy") { "p5-recommendationAndHttpChecks-L317" }
+            check(a.login(base, "a", "fake").baseUrl == base) { "p5-recommendationAndHttpChecks-L318" }
+            check(a.imageUrl("item", "tag")?.startsWith("$base/Items/") == true) { "p5-recommendationAndHttpChecks-L319" }
             val absUrl = EmbyClient::class.java.getDeclaredMethod("absUrl", String::class.java).apply { isAccessible = true }
-            check(absUrl.invoke(a, "/Videos/item/stream") == "$base/Videos/item/stream")
-            check(absUrl.invoke(a, "/emby/Videos/item/stream") == "$base/Videos/item/stream")
+            check(absUrl.invoke(a, "/Videos/item/stream") == "$base/Videos/item/stream") { "p5-recommendationAndHttpChecks-L321" }
+            check(absUrl.invoke(a, "/emby/Videos/item/stream") == "$base/Videos/item/stream") { "p5-recommendationAndHttpChecks-L322" }
             val current = MediaItem("current", "current", type = "Movie", genres = listOf("Drama"))
-            check(loadDetailRecommendations(a, current.id, current).first().id == "other")
+            check(loadDetailRecommendations(a, current.id, current).first().id == "other") { "p5-recommendationAndHttpChecks-L324" }
             val before = requests.size
-            check(loadDetailRecommendations(a, current.id, current).first().id == "other")
-            check(requests.size == before) // Normal re-entry makes no recommendation request.
-            check(loadDetailRecommendations(b, current.id, current).first().id == "candidate")
+            check(loadDetailRecommendations(a, current.id, current).first().id == "other") { "p5-recommendationAndHttpChecks-L326" }
+            check(requests.size == before) { "p5-recommendationAndHttpChecks-L327" } // Normal re-entry makes no recommendation request.
+            check(loadDetailRecommendations(b, current.id, current).first().id == "candidate") { "p5-recommendationAndHttpChecks-L328" }
             val account = requireNotNull(identityScope(base, "a"))
             val oldRevision = DetailRecommendationCache.revision(account)
-            check(!a.setPlayed("candidate", false).getOrThrow())
-            check(DetailRecommendationCache.revision(account) > oldRevision)
-            check(loadDetailRecommendations(a, current.id, current).first().id == "candidate")
+            check(!a.setPlayed("candidate", false).getOrThrow()) { "p5-recommendationAndHttpChecks-L331" }
+            check(DetailRecommendationCache.revision(account) > oldRevision) { "p5-recommendationAndHttpChecks-L332" }
+            check(loadDetailRecommendations(a, current.id, current).first().id == "candidate") { "p5-recommendationAndHttpChecks-L333" }
             val key = RelatedCacheKey(account, "race", "Movie", "", "")
             DetailRecommendationCache.put(key, listOf(current), "today", oldRevision)
-            check(DetailRecommendationCache.get(key, "today") == null)
+            check(DetailRecommendationCache.get(key, "today") == null) { "p5-recommendationAndHttpChecks-L336" }
             val bBefore = requests.size
             loadDetailRecommendations(b, current.id, current)
-            check(requests.size == bBefore) // A's mutation leaves B's cache intact.
+            check(requests.size == bBefore) { "p5-recommendationAndHttpChecks-L339" } // A's mutation leaves B's cache intact.
             val revisionBeforeStart = DetailRecommendationCache.revision(account)
             val start = a.reportStart("candidate", 0L, "source", "DirectPlay", null)
             withTimeout(3_000L) {
@@ -348,7 +355,7 @@ object P5Checks {
                 while (DetailRecommendationCache.revision(account) == revisionBeforeProgress ||
                     requests.none { it.contains("/Sessions/Playing/Progress") }) yield()
             }
-            check(requests.all { it.split(' ')[1].startsWith("/emby/") })
+            check(requests.all { it.split(' ')[1].startsWith("/emby/") }) { "p5-recommendationAndHttpChecks-L351" }
         } finally { a.close(); b.close(); server.close(); worker.join(1_000L) }
     }
 
@@ -372,7 +379,7 @@ object P5Checks {
                     "remove" -> { changes[args[0] as String] = null; edit }
                     "putBoolean", "putString", "putStringSet" -> { changes[args[0] as String] = args[1]; edit }
                     "apply" -> {
-                        check(!failApply)
+                        check(!failApply) { "p5-MemoryPrefs-L375" }
                         transactions += changes.toMap()
                         changes.forEach { (key, value) -> if (value == null) values.remove(key) else values[key] = value }
                         null

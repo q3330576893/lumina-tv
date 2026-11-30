@@ -1,6 +1,9 @@
 package com.lumina.tv.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -32,6 +35,8 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import com.lumina.tv.diag.NetLog
 import com.lumina.tv.diag.PageLog
 import com.lumina.tv.diag.redactDiagnosticSecrets
@@ -127,21 +132,36 @@ private enum class PlaybackRequestFlag(
 
 /** Emby REST 客户端。所有方法都是挂起函数，网络在 IO 线程执行。 */
 class EmbyClient(
-    var baseUrl: String,
-    var token: String = "",
-    var userId: String = "",
+    baseUrl: String,
+    token: String = "",
+    userId: String = "",
     private val deviceId: String = "lumina-tv",
     val userName: String = "",
     val serverName: String = "Emby",
     progressQueue: ProgressQueue? = null,
 ) {
+    private val itemsStateLock = Any()
+    @Volatile var baseUrl: String = baseUrl
+        set(value) = synchronized(itemsStateLock) {
+            if (field != value) { field = value; clearItemsStateLocked() }
+        }
+    @Volatile var token: String = token
+        set(value) = synchronized(itemsStateLock) {
+            if (field != value) { field = value; clearItemsStateLocked() }
+        }
+    @Volatile var userId: String = userId
+        set(value) = synchronized(itemsStateLock) {
+            if (field != value) { field = value; clearItemsStateLocked() }
+        }
+
     /** Legacy diagnostic value; UI totals must use ItemsPage.totalRecordCount. */
     @Volatile var lastTotalRecordCount: Int? = null
         private set
     @Volatile var lastApiFailure: String? = null
         private set
     private val http: OkHttpClient = OkHttpClient.Builder()
-        .originAuthentication { OriginCredentials(baseUrl, authHeader()) }
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 6 })
+        .originAuthentication { OriginCredentials(this.baseUrl, authHeader()) }
         .addInterceptor { chain ->
             val started = System.currentTimeMillis()
             val request = chain.request()
@@ -180,6 +200,33 @@ class EmbyClient(
     }
     @Volatile private var lastPrewarmAttempt: PrewarmAttempt? = null
     private val chapterCache = ChapterCache()
+    private val itemsRequests = ItemsRequestDeduplicator<List<Any?>, List<MediaItem>>()
+    private val batchFallbackPermits = Semaphore(6)
+    @Volatile private var batchItemsUnavailable = false
+    private val latestMutex = Mutex()
+    @Volatile private var latestCircuitOpen = false
+    private var itemsGeneration = 0L
+    private var itemsClosed = false
+    private data class ItemsIdentity(val baseUrl: String, val userId: String, val token: String, val generation: Long)
+
+    private fun itemsIdentity(): ItemsIdentity = synchronized(itemsStateLock) {
+        if (itemsClosed) throw CancellationException("Items client is closed")
+        ItemsIdentity(baseUrl, userId, token, itemsGeneration)
+    }
+
+    private fun <T> withItemsIdentity(identity: ItemsIdentity, action: () -> T): T = synchronized(itemsStateLock) {
+        if (itemsClosed || identity.generation != itemsGeneration) throw CancellationException("Items account changed")
+        action()
+    }
+
+    // Called with itemsStateLock held, including close() on logout, switch and client rebuild.
+    private fun clearItemsStateLocked() {
+        itemsGeneration++
+        itemsRequests.clear()
+        batchItemsUnavailable = false
+        latestCircuitOpen = false
+    }
+
     private val trickplayFrames = object : LinkedHashMap<Pair<String, Int>, ByteArray>(24, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Int>, ByteArray>?): Boolean = size > 24
     }
@@ -201,7 +248,7 @@ class EmbyClient(
         OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
-            .originAuthentication { OriginCredentials(baseUrl, authHeader()) }
+            .originAuthentication { OriginCredentials(this.baseUrl, authHeader()) }
             .build()
     }
 
@@ -212,7 +259,7 @@ class EmbyClient(
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
-            .originAuthentication { OriginCredentials(baseUrl, authHeader()) }
+            .originAuthentication { OriginCredentials(this.baseUrl, authHeader()) }
             .build()
     }
 
@@ -456,20 +503,64 @@ class EmbyClient(
         filters: String? = null,
         fields: String = "Overview,PrimaryImageAspectRatio,UserData,Genres,ProductionYear,EndDate,ProductionLocations,OriginalLanguage",
         requestTimeoutSeconds: Int? = null,
-    ): List<MediaItem> = getItemsPage(
-        parentId = parentId,
-        types = types,
-        sortBy = sortBy,
-        sortOrder = sortOrder,
-        limit = limit,
-        startIndex = startIndex,
-        searchTerm = searchTerm,
-        genre = genre,
-        personIds = personIds,
-        filters = filters,
-        fields = fields,
-        requestTimeoutSeconds = requestTimeoutSeconds,
-    ).items
+    ): List<MediaItem> {
+        val identity = itemsIdentity()
+        val account = identityScope(identity.baseUrl, identity.userId)
+        return itemsRequests.get(listOf(
+            identity, parentId, types, sortBy, sortOrder, startIndex, limit,
+            searchTerm, genre, personIds, filters, fields, requestTimeoutSeconds, LibraryCache.userDataRevision,
+            account?.let(DetailRecommendationCache::revision),
+        )) {
+            withItemsIdentity(identity) { }
+            getItemsPage(
+                parentId = parentId,
+                types = types,
+                sortBy = sortBy,
+                sortOrder = sortOrder,
+                limit = limit,
+                startIndex = startIndex,
+                searchTerm = searchTerm,
+                genre = genre,
+                personIds = personIds,
+                filters = filters,
+                fields = fields,
+                requestTimeoutSeconds = requestTimeoutSeconds,
+            ).items
+        }.also { withItemsIdentity(identity) { } }
+    }
+
+    /** At most 50 IDs per request. Unsupported servers alone use the bounded compatibility path. */
+    suspend fun getItemsByIds(ids: List<String>, fields: String? = null): List<MediaItem> {
+        val identity = itemsIdentity()
+        val wanted = ids.filter(String::isNotBlank).distinct()
+        if (wanted.isEmpty()) return emptyList()
+        return wanted.chunked(50).flatMap { chunk ->
+            if (withItemsIdentity(identity) { batchItemsUnavailable }) return@flatMap getItemsByIdsFallback(chunk)
+            try {
+                withMetadataContext {
+                    val response = getJson(url("/Users/$userId/Items", mapOf(
+                        "Ids" to chunk.joinToString(","), "Limit" to chunk.size.toString(),
+                        "Fields" to (fields ?: "Overview,PrimaryImageAspectRatio,UserData,Genres,ProductionYear,EndDate,ProductionLocations,OriginalLanguage"),
+                        "EnableTotalRecordCount" to "false", "ImageTypeLimit" to "1",
+                        "EnableImageTypes" to "Primary,Backdrop,Thumb,Logo",
+                    )))
+                    parseItems(response.optJSONArray("Items") ?: JSONArray()).filter { it.id in chunk }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                withItemsIdentity(identity) { }
+                if (failure is EmbyException && (failure.httpStatus == 404 || failure.httpStatus in 500..599)) {
+                    withItemsIdentity(identity) { batchItemsUnavailable = true }
+                    getItemsByIdsFallback(chunk)
+                } else emptyList()
+            }
+        }.also { withItemsIdentity(identity) { } }
+    }
+
+    private suspend fun getItemsByIdsFallback(ids: List<String>): List<MediaItem> = coroutineScope {
+        ids.map { id -> async { batchFallbackPermits.withPermit { catchingRequest { getItem(id) }.getOrNull() } } }.awaitAll().filterNotNull()
+    }
 
     suspend fun getItemsPage(
         parentId: String? = null,
@@ -542,24 +633,43 @@ class EmbyClient(
         parseItems(arr)
     }
 
-    suspend fun getLatest(parentId: String?, limit: Int = 20): List<MediaItem> = withTimeoutOrNull(6_000L) { withMetadataContext(6_000L) {
-        val fields = "Overview,PrimaryImageAspectRatio,UserData,ProductionYear,ProductionLocations,OriginalLanguage"
-        suspend fun query(path: String, params: Map<String, String?>): List<MediaItem>? = catchingRequest {
-            val arr = getJson(url(path, params), decode = { body ->
-                parseLatestItemsResponse(body) { lastApiFailure = it }
-                    ?: throw EmbyException("服务器返回了无效的最新项目数据")
-            })
-            parseItems(arr)
-        }.getOrNull()
-        val minimal = mapOf<String, String?>("Limit" to limit.toString(), "ParentId" to parentId)
-        query("/Users/$userId/Items/Latest", minimal)?.let { return@withMetadataContext it }
-        val withFields = mutableMapOf<String, String?>("Limit" to limit.toString(), "Fields" to fields)
-        if (parentId != null) withFields["ParentId"] = parentId
-        query("/Users/$userId/Items/Latest", withFields)?.let { return@withMetadataContext it }
-        val fallback = mutableMapOf<String, String?>("Recursive" to "true", "SortBy" to "DateCreated", "SortOrder" to "Descending", "IncludeItemTypes" to "Movie,Series", "Limit" to limit.toString(), "Fields" to fields)
-        if (parentId != null) fallback["ParentId"] = parentId
-        query("/Items", fallback) ?: emptyList()
-    } } ?: emptyList()
+    suspend fun getLatest(parentId: String?, limit: Int = 20): List<MediaItem> {
+        val identity = itemsIdentity()
+        return latestMutex.withLock {
+            if (withItemsIdentity(identity) { latestCircuitOpen }) return@withLock emptyList()
+            withTimeoutOrNull(6_000L) { withMetadataContext(6_000L) {
+                val fields = "Overview,PrimaryImageAspectRatio,UserData,ProductionYear,ProductionLocations,OriginalLanguage"
+                suspend fun query(path: String, params: Map<String, String?>): List<MediaItem>? = try {
+                    withItemsIdentity(identity) { }
+                    val arr = getJson(url(path, params), decode = { body ->
+                        parseLatestItemsResponse(body) { lastApiFailure = it }
+                            ?: throw EmbyException("服务器返回了无效的最新项目数据")
+                    })
+                    parseItems(arr)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    withItemsIdentity(identity) {
+                        if (path.endsWith("/Items/Latest") && failure is EmbyException && failure.httpStatus in 500..599) {
+                            if (!latestCircuitOpen) PageLog.add("latestUnavailable HTTP=${failure.httpStatus} retryLimit=1 circuit=open")
+                            // Open before the one local retry, so cancellation cannot reset the session budget.
+                            latestCircuitOpen = true
+                        }
+                    }
+                    null
+                }
+                val minimal = mapOf<String, String?>("Limit" to limit.toString(), "ParentId" to parentId)
+                query("/Users/$userId/Items/Latest", minimal)?.let { return@withMetadataContext it }
+                val withFields = mutableMapOf<String, String?>("Limit" to limit.toString(), "Fields" to fields)
+                if (parentId != null) withFields["ParentId"] = parentId
+                query("/Users/$userId/Items/Latest", withFields)?.let { return@withMetadataContext it }
+                if (withItemsIdentity(identity) { latestCircuitOpen }) return@withMetadataContext emptyList()
+                val fallback = mutableMapOf<String, String?>("Recursive" to "true", "SortBy" to "DateCreated", "SortOrder" to "Descending", "IncludeItemTypes" to "Movie,Series", "Limit" to limit.toString(), "Fields" to fields)
+                if (parentId != null) fallback["ParentId"] = parentId
+                query("/Items", fallback) ?: emptyList()
+            } } ?: emptyList()
+        }.also { withItemsIdentity(identity) { } }
+    }
 
     suspend fun getItem(id: String): MediaItem? = withMetadataContext {
         try {
@@ -1064,7 +1174,7 @@ class EmbyClient(
         return url("/Items/$id/Images/Primary", mapOf("maxHeight" to maxHeight.toString(), "tag" to tag, "quality" to "90"))
     }
 
-    fun libraryPrimaryImageUrl(id: String): String = url("/Items/$id/Images/Primary", mapOf("maxHeight" to "360", "quality" to "90"))
+    fun libraryPrimaryImageUrl(id: String, maxHeight: Int = 360): String = url("/Items/$id/Images/Primary", mapOf("maxHeight" to maxHeight.toString(), "quality" to "90"))
 
     fun libraryBackdropImageUrl(id: String): String = url("/Items/$id/Images/Backdrop", mapOf("maxWidth" to "640", "quality" to "90"))
 
@@ -1710,6 +1820,7 @@ class EmbyClient(
                     val actual = userDataFlag(resp, field)
                         ?: userDataFlag(getJson(url("/Users/$userId/Items/$itemId")), field)
                         ?: throw EmbyException("响应缺少 $field，无法确认状态")
+                    itemsRequests.clear()
                     Result.success(actual)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -1800,10 +1911,18 @@ class EmbyClient(
     suspend fun awaitProgressPersistence(): Boolean = progressOutbox.flushAndAwait()
 
     fun close() {
+        synchronized(itemsStateLock) {
+            itemsClosed = true
+            clearItemsStateLocked()
+            itemsRequests.close()
+        }
         chapterCache.close()
         progressSender.close()
         progressOutbox.close()
         progressScope.cancel()
+        http.dispatcher.cancelAll()
+        http.connectionPool.evictAll()
+        http.dispatcher.executorService.shutdown()
     }
 
     suspend fun clearWatchHistory(): Int {

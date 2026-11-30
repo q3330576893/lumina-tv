@@ -36,6 +36,8 @@ internal class AccountContentState(private val sp: SharedPreferences, private va
         }
         // Import, removal of the legacy pair, and the marker form a single atomic preferences edit.
         edit.putBoolean(marker, true).apply()
+        // Publish a new cache revision only after the entire migration edit succeeds.
+        LibraryCache.clear()
     }
 
     var introMapJson: String

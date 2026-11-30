@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
@@ -104,11 +105,7 @@ class MainActivity : ComponentActivity() {
             try {
                 crashNotice = CrashHandler.takeStartupNotice(this@MainActivity)
                 AppRuntime.init(this@MainActivity)
-                PlaybackCache.initialize(applicationContext)
                 AppRuntime.restore()
-                lifecycleScope.launch(Dispatchers.IO) {
-                    PlaybackCache.autoTrim(applicationContext)
-                }
             } catch (failure: Throwable) {
                 android.util.Log.e("LuminaTV", "Startup initialization failed", failure)
             } finally {
@@ -132,6 +129,15 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            // Cache maintenance is not a prerequisite for the first drawable home frame.
+            try {
+                PlaybackCache.initialize(applicationContext)
+                PlaybackCache.autoTrim(applicationContext)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                android.util.Log.w("LuminaTV", "Startup cache maintenance failed", failure)
+            }
         }
 
         AppRuntime.onRemoteKey = { action -> runOnUiThread { dispatchRemote(action) } }
@@ -144,27 +150,22 @@ class MainActivity : ComponentActivity() {
                 val serverName = AppRuntime.prefs?.serverName
                     ?: AppRuntime.session?.serverName
                     ?: "Emby"
-                LaunchedEffect(bootReady) {
-                    if (!bootReady) return@LaunchedEffect
-                    delay(320)
+                LaunchedEffect(Unit) {
+                    val startedAt = android.os.SystemClock.elapsedRealtime()
+                    withFrameNanos { }
+                    delay((300L - (android.os.SystemClock.elapsedRealtime() - startedAt)).coerceAtLeast(0L))
                     bootDone = true
                 }
                 AuroraBackground(active = !showMain) {
-                    Crossfade(
-                        targetState = showMain,
-                        animationSpec = tween(260),
-                        label = "boot-transition",
-                    ) { done ->
-                        if (done) {
-                            AppRoot(
-                                phoneSearch = phoneSearch,
-                                onConsumePhoneSearch = { phoneSearch = null },
-                                crashNotice = startupCrashNotice,
-                                onConsumeCrashNotice = { startupCrashNotice = null },
-                            )
-                        } else {
-                            SplashScreen(serverName = serverName, modifier = Modifier.fillMaxSize())
-                        }
+                    if (showMain) {
+                        AppRoot(
+                            phoneSearch = phoneSearch,
+                            onConsumePhoneSearch = { phoneSearch = null },
+                            crashNotice = startupCrashNotice,
+                            onConsumeCrashNotice = { startupCrashNotice = null },
+                        )
+                    } else {
+                        SplashScreen(serverName = serverName, modifier = Modifier.fillMaxSize())
                     }
                 }
             }
