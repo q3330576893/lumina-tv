@@ -3,6 +3,7 @@ package com.lumina.tv
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.node.DrawModifierNode
@@ -54,9 +55,10 @@ object M15Checks {
         check("posterFocusGlow" !in owner && "shadowElevation" !in owner && ".background(" !in owner)
         val image = layout.substringAfter("        Box(").substringBefore("            AsyncImage(")
         check(".aspectRatio(1f / aspectRatio)" in image)
-        check(".posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent)" in image)
-        check("ambientShadowColor = if (focused) Accent.copy(alpha = 0.30f) else Color.Transparent" in image)
-        check("spotShadowColor = if (focused) Accent.copy(alpha = 0.45f) else Color.Transparent" in image)
+        check(".posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent, glowRingBrush)" in image)
+        check(image.countToken("ambientShadowColor = if (focused) Color.Black.copy(") == 2)
+        check(image.countToken("spotShadowColor = if (focused) Color.Black.copy(") == 2)
+        check(image.lines().filter { "ShadowColor =" in it }.all { "else Color.Transparent" in it })
         check(".background(Color(0xFF141B2B))" in image)
         val caption = functionBlock(components, "if (!titleOverlay) {")
         check("background(" !in caption && "posterFocusGlow" !in caption && "shadowElevation" !in caption)
@@ -145,14 +147,17 @@ object M15Checks {
                 else -> error("Unexpected draw operation: ${method.name}")
             }
         } as ContentDrawScope
-        Modifier.posterFocusGlow({ strength }, 14.dp, Color.Cyan).foldIn(Unit) { _, element ->
+        val ringBrush = Brush.verticalGradient(listOf(
+            Color.White.copy(alpha = 0.85f), Color.Cyan.copy(alpha = 0.45f), Color.White.copy(alpha = 0.20f),
+        ))
+        Modifier.posterFocusGlow({ strength }, 14.dp, Color.Cyan, ringBrush).foldIn(Unit) { _, element ->
             val node = (element as? ModifierNodeElement<*>)?.create()
             if (node is DrawModifierNode) with(node) { with(scope) { draw() } }
         }
         return DrawTrace(shapes, contentDraws)
     }
 
-    private fun withJvmFingerprint(run: () -> Unit) {
+    internal fun withJvmFingerprint(run: () -> Unit) {
         // Compose checks this once when loading GraphicsLayer; the mockable Android jar leaves it null.
         val unsafeClass = Class.forName("sun.misc.Unsafe")
         val unsafe = unsafeClass.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null)

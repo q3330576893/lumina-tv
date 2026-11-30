@@ -16,6 +16,7 @@ object SamplesMain {
     @JvmStatic
     fun main(args: Array<String>) {
         val suites = listOf<Pair<String, () -> Unit>>(
+            "V7 M17 motion and lighting" to { M17Checks.main(emptyArray()) },
             "V6 M15 visual layers and picker bounds" to { M15Checks.main(emptyArray()) },
             "V6 M14 focus and animation" to { M14Checks.main(emptyArray()) },
             "V6 M13B mpv rendering" to { M13BChecks.main(emptyArray()) },
@@ -38,7 +39,7 @@ object SamplesMain {
             "V6 M01 login and notice lifecycle" to { M01Checks.main(emptyArray()) },
             "A1 reliability" to { A1ReliabilityChecks.main(emptyArray()) },
         )
-        check(suites.size == 21) { "Expected M15 visual checks and all 20 retained logic suites." }
+        check(suites.size == 22) { "Expected M17 motion/lighting checks and all 21 retained suites." }
         suites.forEachIndexed { index, (name, run) ->
             println("[${index + 1}/${suites.size}] START $name")
             run()

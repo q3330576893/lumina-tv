@@ -8,6 +8,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import com.lumina.tv.ui.theme.enterSpring
+import com.lumina.tv.ui.theme.exitTween
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -1763,12 +1765,16 @@ fun DetailScreen(
 @Composable
 private fun PersonCard(person: MediaPerson, imageUrl: String?) {
     var focused by remember { mutableStateOf(false) }
+    val scale = animateFloatAsState(
+        targetValue = if (focused) 1.08f else 1f,
+        animationSpec = if (focused) enterSpring() else exitTween(),
+        label = "personFocus",
+    )
     Column(
         Modifier.width(112.dp)
             .graphicsLayer {
-                val scale = if (focused) 1.08f else 1f
-                scaleX = scale
-                scaleY = scale
+                scaleX = scale.value
+                scaleY = scale.value
             }
             .onFocusChanged { focused = it.isFocused }
             .focusable(),
@@ -1992,9 +1998,13 @@ private fun FocusGlassSurface(
     val focused by interaction.collectIsFocusedAsState()
     val inputModeManager = LocalInputModeManager.current
     val showHighlight = focused && inputModeManager.inputMode == InputMode.Keyboard
-    val scale by animateFloatAsState(if (showHighlight) 1.01f else 1f, tween(240), label = "mediaInfoFocus")
+    val scale = animateFloatAsState(
+        targetValue = if (showHighlight) 1.01f else 1f,
+        animationSpec = if (showHighlight) enterSpring() else exitTween(),
+        label = "mediaInfoFocus",
+    )
     Box(
-        modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+        modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(RoundedCornerShape(corner))
             .background(if (showHighlight) Color(0x0AFFFFFF) else normalFill)
             .border(if (showHighlight) 1.5.dp else 1.dp, if (showHighlight) ThemeRuntime.glassEdgeStrong else ThemeRuntime.glassEdge, RoundedCornerShape(corner))

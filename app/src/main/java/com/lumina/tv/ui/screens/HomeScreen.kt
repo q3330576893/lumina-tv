@@ -150,6 +150,8 @@ import com.lumina.tv.data.ItemsPage
 import com.lumina.tv.diag.PageLog
 import com.lumina.tv.ui.components.FocusSurface
 import com.lumina.tv.ui.components.FocusScale
+import com.lumina.tv.ui.components.TopLightBorderSpec
+import com.lumina.tv.ui.components.topLightBorder
 import com.lumina.tv.ui.components.GlassTone
 import com.lumina.tv.ui.components.glassSurface
 import com.lumina.tv.ui.components.focusGutter
@@ -158,6 +160,8 @@ import com.lumina.tv.ui.components.PosterCard
 import com.lumina.tv.ui.components.ResumeRemovalPill
 import com.lumina.tv.ui.components.SectionTitle
 import com.lumina.tv.ui.theme.Accent
+import com.lumina.tv.ui.theme.enterSpring
+import com.lumina.tv.ui.theme.exitTween
 import com.lumina.tv.ui.theme.Ink
 import com.lumina.tv.ui.theme.InkSoft
 import com.lumina.tv.ui.theme.TextMain
@@ -1243,6 +1247,7 @@ fun HomeScreen(
                                     item = media,
                                     imageUrl = client?.imageUrl(media),
                                     width = cardWidth,
+                                    focusScale = FocusScale.DENSE_GRID,
                                     titleAlwaysVisible = true,
                                     requestInitialFocus = requestFocus,
                                     upFocus = if (index < libraryGridColumns) librarySortFocus else null,
@@ -1311,6 +1316,7 @@ fun HomeScreen(
                                 item = it,
                                 imageUrl = client?.imageUrl(it),
                                 width = cardWidth,
+                                focusScale = FocusScale.DENSE_GRID,
                                 titleAlwaysVisible = tab != HomeTab.Favorites,
                                 requestInitialFocus = requestFocus,
                                 focusRequester = if (tab == HomeTab.Favorites && index == 0) favoritesContentFocus else null,
@@ -2430,8 +2436,12 @@ private fun HeroThumbnail(
     var isFocused by remember(media.id) { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val scale = remember { Animatable(1f) }
+    val focusBorderBrush = remember { Brush.verticalGradient(TopLightBorderSpec.colors) }
     LaunchedEffect(isFocused) {
-        scale.animateTo(if (isFocused) HomeHeroSpec.SELECTED_SCALE else 1f, tween(140))
+        scale.animateTo(
+            targetValue = if (isFocused) HomeHeroSpec.SELECTED_SCALE else 1f,
+            animationSpec = if (isFocused) enterSpring() else exitTween(),
+        )
     }
     Box(
         Modifier.size(HomeHeroSpec.THUMB_WIDTH.dp, HomeHeroSpec.THUMB_HEIGHT.dp)
@@ -2451,9 +2461,7 @@ private fun HeroThumbnail(
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
         HeroThumb(media, client)
-        if (isFocused) Box(Modifier.fillMaxSize().border(
-            HomeHeroSpec.BORDER.dp, Accent, RoundedCornerShape(HomeHeroSpec.CORNER.dp),
-        ))
+        if (isFocused) Box(Modifier.fillMaxSize().topLightBorder(focusBorderBrush, HomeHeroSpec.CORNER.dp))
     }
 }
 

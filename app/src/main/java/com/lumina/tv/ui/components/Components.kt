@@ -1,6 +1,5 @@
 package com.lumina.tv.ui.components
 
-import androidx.compose.animation.core.spring
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -98,7 +97,8 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
-import androidx.compose.animation.core.EaseOutCubic
+import com.lumina.tv.ui.theme.enterSpring
+import com.lumina.tv.ui.theme.exitTween
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -240,9 +240,9 @@ fun FrostPanel(
 enum class FocusFamily { Poster, DenseGrid, Button, DetailPanel }
 
 object FocusScale {
-    const val POSTER_LARGE = 1.10f
+    const val POSTER_LARGE = 1.08f
     const val POSTER_MEDIUM = 1.07f
-    const val DENSE_GRID = 1.06f
+    const val DENSE_GRID = 1.05f
     const val ULTRA_DENSE = 1.05f
 }
 
@@ -254,6 +254,7 @@ internal fun focusGutter(cardWidth: Dp, maxScale: Float): Dp =
 
 private data class FocusSpec(
     val scale: Float,
+    // Retained for call-site compatibility; focus animation now uses MotionSpec.
     val duration: Int,
 )
 private fun FocusFamily.spec(): FocusSpec = when (this) {
@@ -267,7 +268,7 @@ private fun FocusFamily.spec(): FocusSpec = when (this) {
  * 海报选中态：光晕只属于封面，圆角内的三层柔光与 1dp 内环不覆盖片名区。
  * 先绘制封面，再叠加向内渐淡的光晕；浮起阴影由封面自己的 graphicsLayer 提供。
  */
-internal fun Modifier.posterFocusGlow(strength: () -> Float, corner: Dp, accent: Color): Modifier {
+internal fun Modifier.posterFocusGlow(strength: () -> Float, corner: Dp, accent: Color, ringBrush: Brush): Modifier {
     return this.clip(RoundedCornerShape(corner)).drawWithContent {
         drawContent()
         val s = strength()
@@ -291,13 +292,8 @@ internal fun Modifier.posterFocusGlow(strength: () -> Float, corner: Dp, accent:
         val ringWidth = 1.dp.toPx()
         val inset = ringWidth / 2f
         drawRoundRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.85f * s),
-                    accent.copy(alpha = 0.45f * s),
-                    Color.White.copy(alpha = 0.20f * s),
-                ),
-            ),
+            brush = ringBrush,
+            alpha = s,
             topLeft = Offset(inset, inset),
             size = Size(size.width - ringWidth, size.height - ringWidth),
             cornerRadius = CornerRadius(cornerPx),
@@ -358,7 +354,10 @@ fun FocusSurface(
     val focusSpec = focusFamily.spec()
     val scale = remember { Animatable(1f) }
     LaunchedEffect(focused, scaleTo, focusSpec) {
-        scale.animateTo(if (focused) (scaleTo ?: focusSpec.scale) else 1f, tween(focusSpec.duration))
+        scale.animateTo(
+            targetValue = if (focused) (scaleTo ?: focusSpec.scale) else 1f,
+            animationSpec = if (focused) enterSpring() else exitTween(),
+        )
     }
     val requestFocusRequester = remember { FocusRequester() }
     LaunchedEffect(requestFocus, enabled) {
@@ -452,15 +451,23 @@ fun PosterCard(
     val cardShape = if (titleOverlay) RoundedCornerShape(10.dp) else ShapeScale.card
     // ShapeScale.card 为 RoundedCornerShape(14.dp)，这里用等价 Dp 供光晕圆角使用。
     val cardCorner = if (titleOverlay) 10.dp else 14.dp
+    val focusBorderBrush = remember { Brush.verticalGradient(TopLightBorderSpec.colors) }
+    val glowRingBrush = remember(Accent) {
+        Brush.verticalGradient(listOf(
+            Color.White.copy(alpha = 0.85f),
+            Accent.copy(alpha = 0.45f),
+            Color.White.copy(alpha = 0.20f),
+        ))
+    }
     // Only this card's interaction owns its animation; neighboring cards stay at rest.
-    // Keep the v1.24.20 spring, lift, image zoom, opacity, shadow and glow endpoints.
+    // M17 shares focus motion while retaining lift, image zoom, opacity and clipped glow.
     val scale = remember { Animatable(1f) }
     fun focusProgress(): Float =
         ((scale.value - 1f) / (focusScale - 1f).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
     LaunchedEffect(focused, focusScale) {
         scale.animateTo(
             targetValue = if (focused) focusScale else 1f,
-            animationSpec = if (focused) spring(0.78f, 720f) else tween(140, easing = EaseOutCubic),
+            animationSpec = if (focused) enterSpring() else exitTween(),
         )
     }
     LaunchedEffect(requestInitialFocus) {
@@ -504,14 +511,24 @@ fun PosterCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f / aspectRatio)
+                // Two shadow layers, as used by Modifier.shadow, with deferred animation reads.
+                // Outer environment shadow and inner contact shadow never change measurement.
                 .graphicsLayer {
                     shape = cardShape
                     clip = false
-                    shadowElevation = (18f * focusProgress()).dp.toPx()
-                    ambientShadowColor = if (focused) Accent.copy(alpha = 0.30f) else Color.Transparent
-                    spotShadowColor = if (focused) Accent.copy(alpha = 0.45f) else Color.Transparent
+                    shadowElevation = PosterShadowSpec.ambientElevation(focusProgress()).toPx()
+                    ambientShadowColor = if (focused) Color.Black.copy(alpha = 0.12f) else Color.Transparent
+                    spotShadowColor = if (focused) Color.Black.copy(alpha = 0.18f) else Color.Transparent
                 }
-                .posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent)
+                .graphicsLayer {
+                    shape = cardShape
+                    clip = false
+                    shadowElevation = PosterShadowSpec.contactElevation(focusProgress()).toPx()
+                    ambientShadowColor = if (focused) Color.Black.copy(alpha = 0.50f) else Color.Transparent
+                    spotShadowColor = if (focused) Color.Black.copy(alpha = 0.65f) else Color.Transparent
+                }
+                .then(if (focused) Modifier.topLightBorder(focusBorderBrush, cardCorner) else Modifier)
+                .posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent, glowRingBrush)
                 .background(Color(0xFF141B2B))
         ) {
             AsyncImage(
@@ -594,11 +611,13 @@ fun PosterCard(
             }
             Box(
                 Modifier.matchParentSize().drawBehind {
+                    // Focused border is painted outside posterFocusGlow, above its clipped strokes.
+                    if (focused) return@drawBehind
                     val edgeWidth = 1.dp.toPx()
                     inset(edgeWidth / 2f) {
                         drawOutline(
                             cardShape.createOutline(size, layoutDirection, this),
-                            color = if (focused) Color.White.copy(alpha = 0.28f) else GlassLine,
+                            color = GlassLine,
                             style = Stroke(width = edgeWidth),
                         )
                     }
