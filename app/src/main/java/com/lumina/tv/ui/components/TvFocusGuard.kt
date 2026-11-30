@@ -12,12 +12,10 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.window.DialogProperties
-import com.lumina.tv.diag.PageLog
+import com.lumina.tv.diag.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -45,22 +43,61 @@ internal fun <T> focusRecoveryChain(
     return (listOfNotNull(target) + neighbors.map { it.id } + listOfNotNull(entry, navigation)).distinct()
 }
 
-/** Shared, device-independent failure contract. Never clear the current focus. */
+/** One diagnostic per consecutive direction/failure; new attachment errors are never suppressed. */
+private object FocusRecoveryDiagnostics {
+    private var lastDirection: FocusDirection? = null
+    private var lastExceptions: List<String> = emptyList()
+    private var lastLog: ((String) -> Unit)? = null
+
+    @Synchronized fun record(direction: FocusDirection, exceptions: List<String>, message: String, log: (String) -> Unit) {
+        if (direction == lastDirection && exceptions == lastExceptions && log == lastLog) return
+        lastDirection = direction
+        lastExceptions = exceptions
+        lastLog = log
+        log(message)
+    }
+
+    @Synchronized fun recovered() {
+        lastDirection = null
+        lastExceptions = emptyList()
+        lastLog = null
+    }
+}
+
+/** Shared, device-independent failure contract. Diagnostics are opt-in; never clear current focus. */
 internal fun <T> attemptFocusRecovery(
     direction: FocusDirection, candidates: List<T>, request: (T) -> Boolean,
-    log: (String) -> Unit,
+    log: ((String) -> Unit)? = null,
 ): Boolean {
+    val failures = log?.let { mutableListOf<String>() }
+    val exceptions = log?.let { mutableListOf<String>() }
     for ((index, candidate) in candidates.distinct().withIndex()) {
         try {
-            if (request(candidate)) return true
-            log("tvFocus direction=$direction candidate=$index rejected")
+            if (request(candidate)) {
+                if (log != null) {
+                    if (!exceptions.isNullOrEmpty()) {
+                        FocusRecoveryDiagnostics.record(direction, exceptions,
+                            "tvFocus direction=$direction ${failures.orEmpty().joinToString("; ")}; recovered candidate=$index", log)
+                    }
+                    FocusRecoveryDiagnostics.recovered()
+                }
+                return true
+            }
+            failures?.add("candidate=$index rejected")
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: IllegalStateException) {
-            log("tvFocus direction=$direction candidate=$index unattached: ${failure.message}")
+            if (log != null) {
+                val detail = "IllegalStateException: ${failure.message}"
+                exceptions?.add(detail)
+                failures?.add("candidate=$index unattached: $detail")
+            }
         }
     }
-    log("tvFocus direction=$direction exhausted; retaining current focus")
+    if (log != null) {
+        FocusRecoveryDiagnostics.record(direction, exceptions.orEmpty(),
+            "tvFocus direction=$direction ${failures.orEmpty().joinToString("; ")}; exhausted; retaining current focus", log)
+    }
     return false
 }
 
@@ -95,7 +132,13 @@ fun recoverFocus(direction: FocusDirection, candidates: List<FocusRequester>): B
     attemptFocusRecovery(direction, candidates, request = { requester ->
         requester.requestFocus()
         observedFocus[requester] == true
-    }, log = PageLog::add)
+    }, log = attachmentFailureLog)
+
+// Routine rejections stay silent, including in debug builds. Keep real attachment failures
+// in AppLog's debug channel without taking any of PageLog's 20 slots.
+private val attachmentFailureLog: (String) -> Unit = { message ->
+    if ("IllegalStateException:" in message) AppLog.debug(message)
+}
 
 fun FocusRequester.requestTvFocus(vararg fallback: FocusRequester): Boolean {
     val region = requesterRegions[this]
@@ -134,15 +177,7 @@ fun Modifier.tvFocusRequester(requester: FocusRequester): Modifier = composed {
         }
 }
 
-internal fun Key.focusDirection(): FocusDirection? = when (this) {
-    Key.DirectionLeft -> FocusDirection.Left
-    Key.DirectionRight -> FocusDirection.Right
-    Key.DirectionUp -> FocusDirection.Up
-    Key.DirectionDown -> FocusDirection.Down
-    else -> null
-}
-
-/** Bubble phase: existing explicit routes and value/seek key handlers run first. */
+/** Registers recovery targets; Compose and page focusProperties own directional navigation. */
 @Composable
 fun TvFocusBoundary(
     modifier: Modifier = Modifier,
@@ -159,24 +194,7 @@ fun TvFocusBoundary(
     region.navigation = navigation ?: parent?.navigation?.takeIf { inheritNavigation }
     region.scope = rememberCoroutineScope()
     CompositionLocalProvider(LocalTvFocusRegion provides region) {
-        Box(modifier.tvFocusRequester(rootRequester).tvFocusKeys(region), contentAlignment = contentAlignment, content = content)
-    }
-}
-
-private fun Modifier.tvFocusKeys(region: TvFocusRegion): Modifier = composed {
-    val manager = LocalFocusManager.current
-    this.onKeyEvent { event ->
-            val direction = event.key.focusDirection()
-            if (event.type != KeyEventType.KeyDown || direction == null) false else {
-                val moved = attemptFocusRecovery(direction, listOf(direction), manager::moveFocus, PageLog::add)
-                if (!moved) {
-                    // A boundary with no destination keeps a still-attached current element.
-                    if (!recoverFocus(direction, region.candidates(direction))) {
-                        recoverFocus(direction, listOfNotNull(region.current))
-                    }
-                }
-                true
-            }
+        Box(modifier.tvFocusRequester(rootRequester), contentAlignment = contentAlignment, content = content)
     }
 }
 
@@ -229,7 +247,7 @@ fun TvFocusAlertDialog(
     CompositionLocalProvider(LocalTvFocusRegion provides region) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = onDismissRequest, confirmButton = confirmButton,
-            modifier = modifier.tvFocusRequester(entry).tvFocusKeys(region),
+            modifier = modifier.tvFocusRequester(entry),
             dismissButton = dismissButton, title = title, text = text,
             containerColor = containerColor, titleContentColor = titleContentColor,
             textContentColor = textContentColor, properties = properties,
@@ -253,7 +271,7 @@ fun TvFocusDropdownMenu(
     region.scope = rememberCoroutineScope()
     CompositionLocalProvider(LocalTvFocusRegion provides region) {
         androidx.compose.material3.DropdownMenu(expanded, onDismissRequest,
-            modifier = modifier.tvFocusRequester(entry).tvFocusKeys(region), offset = offset,
+            modifier = modifier.tvFocusRequester(entry), offset = offset,
             properties = properties, content = content)
     }
 }

@@ -1112,7 +1112,7 @@ fun HomeScreen(
                         Spacer(Modifier.weight(1f))
                         Box {
                             FocusSurface(
-                                modifier = Modifier.heightIn(min = 40.dp).width(112.dp).focusRequester(librarySortFocus).observeHomeFocus(librarySortFocus, homeFocus).focusProperties { left = libraryBackFocus },
+                                modifier = Modifier.heightIn(min = 40.dp, max = 40.dp).width(112.dp).focusRequester(librarySortFocus).observeHomeFocus(librarySortFocus, homeFocus).focusProperties { left = libraryBackFocus },
                                 corner = 20.dp, scaleTo = 1.03f,
                                 onClick = { sortMenuOpen = true },
                             ) { focused ->
@@ -1128,11 +1128,15 @@ fun HomeScreen(
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("排序", color = if (focused) Accent else TextSub, fontSize = TypeScale.sp14, lineHeight = 18.sp)
-                                        Text(SORT_LABELS[librarySort] ?: "默认", color = if (focused) Accent else TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        if (gridRefreshing) Text("刷新中", color = Accent, fontSize = TypeScale.sp9, lineHeight = 16.sp)
-                                    }
+                                    Text(
+                                        "排序 · ${SORT_LABELS[librarySort] ?: "默认"}" + if (gridRefreshing) " · 刷新中" else "",
+                                        fontSize = TypeScale.sp13,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (focused) Accent else TextMain,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                    )
                                 }
                             }
                             CompositionLocalProvider(LocalBringIntoViewSpec provides menuFocusScroll) {

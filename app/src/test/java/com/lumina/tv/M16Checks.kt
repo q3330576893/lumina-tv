@@ -159,7 +159,8 @@ object M16Checks {
         check(calls == listOf("missing", "near") && logs.any { "unattached" in it })
         logs.clear()
         check(!attemptFocusRecovery(FocusDirection.Down, listOf("a", "b"), { false }, logs::add))
-        check(logs.last().contains("exhausted") && logs.count { "rejected" in it } == 2)
+        check(logs.size == 1 && "exhausted" in logs.single())
+        check("candidate=0 rejected" in logs.single() && "candidate=1 rejected" in logs.single())
         try {
             attemptFocusRecovery(FocusDirection.Up, listOf("a"), { throw CancellationException("cancelled") }, logs::add)
             error("cancellation swallowed")
@@ -184,6 +185,6 @@ object M16Checks {
         check("TvFocusBoundary(inheritNavigation = false)" in guard && "clearFocus(" !in guard)
         check("if (lostCurrent && region != null)" in guard && "if (observedFocus[region.current] != true)" in guard)
         check("focusManager.clearFocus" !in source("components/Components.kt"))
-        println("M16-4 WIRING PASS all UI requests observed; page bubble guards; Dialog/AlertDialog/DropdownMenu guards; opener/entry/navigation restoration")
+        println("M16-4 WIRING PASS all UI requests observed; page/Dialog/AlertDialog/DropdownMenu regions; opener/entry/navigation restoration")
     }
 }

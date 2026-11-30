@@ -1,0 +1,23 @@
+package com.lumina.tv
+
+import java.io.File
+
+object M19SortChecks {
+    fun run() {
+        val root = if (File("src/main").isDirectory) File(".") else File("app")
+        val home = root.resolve("src/main/java/com/lumina/tv/ui/screens/HomeScreen.kt").readText()
+        val click = home.indexOf("onClick = { sortMenuOpen = true }")
+        check(click >= 0)
+        val start = home.lastIndexOf("FocusSurface(", click)
+        val end = home.indexOf("CompositionLocalProvider(LocalBringIntoViewSpec provides menuFocusScroll)", click)
+        val sort = home.substring(start, end)
+        check(Regex("\\bText\\(").findAll(sort).count() == 1)
+        check("\"排序 · \${SORT_LABELS[librarySort] ?: \"默认\"}\"" in sort)
+        check("if (gridRefreshing) \" · 刷新中\" else \"\"" in sort)
+        check("heightIn(min = 40.dp, max = 40.dp)" in sort)
+        check("fontSize = TypeScale.sp13" in sort && "maxLines = 1" in sort && "overflow = TextOverflow.Ellipsis" in sort)
+        check("corner = 20.dp, scaleTo = 1.03f" in sort && "width(112.dp)" in sort)
+        println("M19-4 PASS source: one Text, refresh suffix, 13sp, 40dp min/max, 20dp corner; existing width and focus scale retained")
+        println("M19-4 device screenshot/measured button bounds: NOT_VERIFIED")
+    }
+}

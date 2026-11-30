@@ -18,6 +18,8 @@ import com.lumina.tv.player.mpvRenderDiagnostic
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -190,6 +192,7 @@ object DiagExporter {
             return destination
         }
         val resolver = context.contentResolver
+        val expectedFile = File(directory, source.name)
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, source.name)
             put(MediaStore.Downloads.MIME_TYPE, "application/zip")
@@ -197,20 +200,53 @@ object DiagExporter {
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: error("无法创建 Download/LuminaTV 诊断文件")
+            ?: error("无法创建诊断文件 ${expectedFile.absolutePath}")
         try {
             resolver.openOutputStream(uri, "w")?.use { destination ->
                 source.inputStream().use { it.copyTo(destination) }
             } ?: error("无法写入诊断文件")
-            // Query the provider's actual path (including a provider-assigned collision suffix).
-            val path = resolver.query(uri, arrayOf(MediaStore.Downloads.DATA), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf(String::isNotBlank) else null
-            } ?: error("无法确认诊断文件的实际路径")
-            check(resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) == 1)
-            return File(path)
+            return completePendingDownload(
+                expectedFile = expectedFile,
+                clearPending = {
+                    resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                },
+                queryPath = {
+                    // Query only after publication, including the provider's collision suffix.
+                    resolver.query(uri, arrayOf(MediaStore.Downloads.DATA), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0)?.takeIf(String::isNotBlank) else null
+                    }
+                },
+                openInput = { resolver.openInputStream(uri) },
+            )
         } catch (failure: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
-            throw failure
+            if (failure is IOException && failure.message?.startsWith("无法读取诊断文件 ") == true) throw failure
+            throw IOException("无法导出诊断文件 ${expectedFile.absolutePath} (${failure.javaClass.simpleName})", failure)
+        }
+    }
+
+    /** Providers may publish successfully while returning zero or throwing from update(). */
+    internal fun completePendingDownload(
+        expectedFile: File,
+        clearPending: () -> Int,
+        queryPath: () -> String?,
+        openInput: () -> InputStream?,
+        log: (String) -> Unit = PageLog::add,
+    ): File {
+        runCatching { clearPending() }.onFailure { failure ->
+            log("diagExport pending update ${expectedFile.name}: ${failure.javaClass.simpleName}; verifying readable file")
+        }
+        var path = expectedFile.absolutePath
+        try {
+            val publishedPath = queryPath()?.takeIf(String::isNotBlank)
+                ?: error("无法确认诊断文件的实际路径")
+            // A still-pending row is not a confirmed final path and must never reach the UI.
+            check(!File(publishedPath).name.startsWith(".pending-")) { "诊断文件尚未发布" }
+            path = publishedPath
+            check(openInput()?.use { it.read() >= 0 } == true) { "诊断文件为空或不可读" }
+            return File(path)
+        } catch (failure: Exception) {
+            throw IOException("无法读取诊断文件 $path (${failure.javaClass.simpleName})", failure)
         }
     }
 

@@ -21,6 +21,7 @@ object AppLog {
     }
 
     fun add(event: String) { writer?.add(event) }
+    fun debug(event: String) { writer?.add("debug $event") }
     fun snapshot(): String = writer?.snapshot() ?: "process log not initialized"
 }
 
