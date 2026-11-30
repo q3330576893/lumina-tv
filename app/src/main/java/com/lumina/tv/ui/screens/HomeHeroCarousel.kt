@@ -23,7 +23,7 @@ internal object HomeHeroSpec {
     /** Width is the measured content viewport, after the page's safe insets. */
     fun forWidth(availableWidth: Dp): HomeRowLayout {
         val visible = when {
-            availableWidth < 720.dp -> 4.5f
+            availableWidth < 840.dp -> 4.5f
             availableWidth >= 1120.dp -> 6.5f
             else -> VISIBLE_COUNT
         }
@@ -32,8 +32,9 @@ internal object HomeHeroSpec {
         val scale = when (visible) {
             4.5f -> (fit / THUMB_WIDTH).coerceAtMost(1f)
             6.5f -> (fit / THUMB_WIDTH).coerceAtMost(1.25f)
-            // Keep standard TV card geometry even when overscan reduces the visible fraction.
-            else -> 1f
+            // B 方案：安全区压缩可用宽度时按比例收缩，保住 5.5 张的节奏；
+            // 下限 0.90 防止极端窄屏把卡片压得过小。
+            else -> (fit / THUMB_WIDTH).coerceIn(0.90f, 1f)
         }
         return HomeRowLayout(THUMB_WIDTH.dp * scale, visible, scale)
     }
@@ -42,7 +43,11 @@ internal object HomeHeroSpec {
 internal data class HomeRowLayout(val cardWidth: Dp, val visibleCount: Float, val scale: Float) {
     val cardHeight: Dp get() = cardWidth * 9f / 16f
     val rowWidth: Dp get() = homeHeroRowWidth(cardWidth.value, visibleCount = visibleCount).dp
-    fun rowCardWidth(base: Dp): Dp = base * scale
+    // The 5.5-card scale belongs to Hero thumbnails; other horizontal rows keep their base width.
+    fun rowCardWidth(base: Dp): Dp = when (visibleCount) {
+        4.5f, 6.5f -> base * scale
+        else -> base
+    }
 }
 
 /** Five full cards, five gaps, then half of card six. Padding for focus overflow is separate. */

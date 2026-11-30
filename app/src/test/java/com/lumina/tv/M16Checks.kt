@@ -72,28 +72,74 @@ object M16Checks {
     }
 
     private fun widths() {
-        for ((width, visible) in listOf(640 to 4.5f, 960 to 5.5f, 1280 to 6.5f)) {
+        for ((width, visible) in listOf(640 to 4.5f, 864 to 5.5f, 960 to 5.5f, 1280 to 6.5f)) {
             val spec = HomeHeroSpec.forWidth(width.dp)
             close(spec.visibleCount, visible)
             close(spec.cardWidth.value / spec.cardHeight.value, 16f / 9f)
+            close(spec.cardHeight.value, spec.cardWidth.value * 0.5625f)
             check(spec.scale <= 1.25f && spec.rowWidth.value + 8f <= width)
             if (width == 960) close(spec.cardWidth.value, 152f)
             val resume = spec.rowCardWidth(170.dp).value
             check((width + 16f) / (resume + 16f) >= 4f)
-            println("M16-3 PASS available=${width}dp card=${spec.cardWidth.value}x${spec.cardHeight.value} visible=${spec.visibleCount} resume=${resume}dp scale=${spec.scale}")
+            if (width == 640) close(spec.cardWidth.value, 126.22222f)
+            if (width == 1280) close(spec.cardWidth.value, 180.92308f)
+            for (base in listOf(130.dp, 150.dp, 170.dp, 280.dp)) {
+                check(spec.rowCardWidth(base) == if (visible == 5.5f) base else base * spec.scale)
+            }
+            // Hero uses 4dp padding around each edge of its LazyRow for the 1.04 focus scale.
+            check(spec.cardWidth.value * (HomeHeroSpec.SELECTED_SCALE - 1f) / 2f <= 4f)
+            check(spec.cardHeight.value * (HomeHeroSpec.SELECTED_SCALE - 1f) / 2f <= 4f)
+            println("M16-3 PASS available=${width}dp card=${spec.cardWidth.value}x${spec.cardHeight.value} visible=${spec.visibleCount} row=${spec.rowWidth.value} resume=${resume}dp scale=${spec.scale}")
         }
-        // Safe margins alone must not shrink standard cards. Full-screen width is not content width.
+        // Safe margins now size Hero thumbnails while standard horizontal rows retain base widths.
         val overscan = HomeHeroSpec.forWidth(864.dp)
-        close(overscan.cardWidth.value, 152f)
-        check(overscan.rowWidth > 864.dp)
-        println("M16-3 LIMIT full viewport=960dp -> safe content=864dp; original 5.5-card strip needs 916dp; fixed 152dp retained, visible fraction clipped")
+        check(overscan.visibleCount == 5.5f && overscan.cardWidth.value in 140f..142f)
+        close(overscan.cardWidth.value, 141.09091f)
+        close(overscan.rowWidth.value, 856f)
+        check(overscan.rowWidth <= 864.dp)
+        check(overscan.rowCardWidth(170.dp) == 170.dp)
+        check(HomeHeroSpec.forWidth(960.dp).cardWidth == 152.dp)
+        val compact = HomeHeroSpec.forWidth(640.dp)
+        check(compact.rowCardWidth(170.dp) == 170.dp * compact.scale)
+        check(HomeHeroSpec.CORNER == 12f && HomeHeroSpec.BORDER == 3f && HomeHeroSpec.SELECTED_SCALE == 1.04f && HomeHeroSpec.COUNT == 24)
+        println("M18 CONTRACT PASS corner=${HomeHeroSpec.CORNER} border=${HomeHeroSpec.BORDER} selectedScale=${HomeHeroSpec.SELECTED_SCALE} count=${HomeHeroSpec.COUNT}; 16:9 and 4dp focus padding preserved; other horizontal row bases=130/150/170/280dp unchanged at 5.5")
+
+        val minimum = HomeHeroSpec.forWidth(720.dp)
+        check(minimum.visibleCount == 4.5f)
+        close(minimum.scale, 0.94736844f)
+        close(minimum.cardWidth.value, 144f)
+        close(minimum.rowWidth.value, 712f)
+        check(minimum.rowWidth <= 720.dp)
+        println("M18 LIMIT RESOLVED available=720dp visible=${minimum.visibleCount} scale=${minimum.scale} card=${minimum.cardWidth.value} row=${minimum.rowWidth.value} overflow=${(minimum.rowWidth.value - 720f).coerceAtLeast(0f)}dp; 4.5-card tier eliminates overflow")
+
+        val threshold = HomeHeroSpec.forWidth(840.dp)
+        check(threshold.visibleCount == 5.5f && threshold.scale == 0.90f)
+        close(threshold.cardWidth.value, 136.8f)
+        close(threshold.rowWidth.value, 832.4f)
+        check(threshold.rowWidth <= 840.dp)
+        val belowThreshold = HomeHeroSpec.forWidth(839.dp)
+        check(belowThreshold.visibleCount == 4.5f)
+        close(belowThreshold.cardWidth.value, 152f)
+        close(belowThreshold.rowWidth.value, 748f)
+        check(HomeHeroSpec.VISIBLE_COUNT == 5.5f)
+        for (width in listOf(640, 720, 800, 839, 840, 864, 960, 1280)) {
+            val spec = HomeHeroSpec.forWidth(width.dp)
+            check(spec.rowWidth <= width.dp) {
+                "Hero row overflows: available=${width}dp visible=${spec.visibleCount} card=${spec.cardWidth.value} row=${spec.rowWidth.value}"
+            }
+            println("M18B WIDTH available=$width visible=${spec.visibleCount} card=${spec.cardWidth.value} row=${spec.rowWidth.value} fits=${spec.rowWidth <= width.dp}")
+        }
         val policy = source("screens/HomeHeroCarousel.kt")
         val home = source("screens/HomeScreen.kt")
-        check("availableWidth < 720.dp" in policy && "availableWidth >= 1120.dp" in policy)
-        check("720.dp" !in home && "1120.dp" !in home)
+        check("availableWidth < 840.dp" in policy && "availableWidth >= 1120.dp" in policy)
+        check("720.dp" !in home && "840.dp" !in home && "1120.dp" !in home)
         check(home.split("HomeHeroSpec.forWidth(").size == 4)
         check("Modifier.size(rowLayout.cardWidth, rowLayout.cardHeight)" in home)
         check("val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)" in home)
+        val hero = home.substringAfter("private fun Hero(").substringBefore("private fun HeroThumbnail(")
+        check("HomeHeroSpec.forWidth(heroWidth - TvSafeArea.Horizontal * 2)" in hero)
+        check("val focusPadding = 4.dp" in hero && "contentPadding = PaddingValues(focusPadding)" in hero)
+        check("focusGutter(" !in hero)
     }
 
     private fun recovery() {
