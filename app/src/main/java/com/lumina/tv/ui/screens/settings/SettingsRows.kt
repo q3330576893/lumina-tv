@@ -41,7 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -242,7 +242,7 @@ fun BaseThemeRow(
                     Text(
                         text = option.label,
                         color = TextSub.copy(alpha = 0.6f),
-                        fontSize = TypeScale.sp11,
+                        fontSize = TypeScale.sp14,
                         maxLines = 1,
                     )
                 }
@@ -397,7 +397,7 @@ fun ActionRow(
             Text(
                 text = actionLabel,
                 color = if (danger) Danger else TextMain,
-                fontSize = TypeScale.sp13,
+                fontSize = TypeScale.sp14,
                 fontWeight = FontWeight.Medium,
             )
         }
@@ -550,7 +550,7 @@ private fun SegmentedChoiceControl(options: List<SettingChoiceOption>, selectedK
     val pressScale = LocalSettingsPressScale.current
     Row(
         Modifier
-            .height(28.dp)
+            .height(32.dp)
             .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -567,7 +567,7 @@ private fun SegmentedChoiceControl(options: List<SettingChoiceOption>, selectedK
                 Text(
                     text = option.label,
                     color = if (selected) SelectedChoiceText else TextSub,
-                    fontSize = TypeScale.sp11,
+                    fontSize = TypeScale.sp14,
                     fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                     maxLines = 1,
                 )
@@ -602,9 +602,9 @@ private fun ColorChoiceControl(options: List<SettingChoiceOption>, selectedKey: 
         Text(
             text = selectedLabel,
             color = TextMain,
-            fontSize = TypeScale.sp11,
+            fontSize = TypeScale.sp14,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.width(48.dp),
+            modifier = Modifier.widthIn(min = 48.dp),
             maxLines = 1,
         )
     }

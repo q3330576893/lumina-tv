@@ -1,5 +1,11 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.components.TvFocusBoundary
+
+import com.lumina.tv.ui.theme.TvSafeArea
+
+import com.lumina.tv.ui.theme.TvTypeFloor
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
@@ -102,10 +108,10 @@ internal fun FavoritesScreen(
         }.collect { (ready, _) -> if (ready) pager.append(automatic = true) }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    TvFocusBoundary(entry = firstItemFocus, modifier = Modifier.fillMaxSize()) {
         FavoritesBackdrop(url = backdropUrl, modifier = Modifier.matchParentSize())
-        Column(Modifier.fillMaxSize().padding(top = 70.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 40.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.fillMaxSize().padding(top = TvSafeArea.vertical(70.dp))) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = TvSafeArea.horizontal(40.dp)), horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
                     Text(if (state.refreshRequired) "已显示 ${state.items.size} 部 · ${if (state.refreshing) "正在核对收藏" else "待刷新"}"
                         else "已加载 ${state.items.size} / 共 ${state.total?.toString() ?: "未知"} 部",
@@ -115,7 +121,7 @@ internal fun FavoritesScreen(
                         state.appending -> "正在加载更多…"
                         state.items.isEmpty() -> "这里还没有收藏"
                         else -> ""
-                    }, color = TextSub, fontSize = 11.sp)
+                    }, color = TextSub, fontSize = TvTypeFloor.Secondary)
                 }
                 TextButton(enabled = !state.refreshing && !state.appending, onClick = {
                     if (state.error != null && !state.refreshRequired) scope.launch { pager.append() }

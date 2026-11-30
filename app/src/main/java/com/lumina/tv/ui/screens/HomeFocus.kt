@@ -1,5 +1,8 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.components.recoverFocus
+import androidx.compose.ui.focus.FocusDirection
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.lazy.LazyListState
@@ -75,9 +78,8 @@ internal class HomeFocusRegistry {
     fun observe(requester: FocusRequester, hasFocus: Boolean) {
         if (hasFocus) focused.add(requester) else focused.remove(requester)
     }
-    fun request(requester: FocusRequester): Boolean {
-        requester.requestFocus()
-        return requester in focused
+    fun request(requester: FocusRequester, direction: FocusDirection = FocusDirection.Next): Boolean {
+        return recoverFocus(direction, listOf(requester)) && requester in focused
     }
 }
 

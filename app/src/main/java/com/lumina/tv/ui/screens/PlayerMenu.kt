@@ -1,5 +1,10 @@
 ﻿package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.components.TvFocusBoundary
+import com.lumina.tv.ui.components.requestTvFocus
+
+import com.lumina.tv.ui.theme.TvTypeFloor
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,7 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -163,21 +168,21 @@ internal fun OptionMenu(
     var contentFocusRequest by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
         delay(100)
-        runCatching { tabFocuses.first().requestFocus() }
+        tabFocuses.first().requestTvFocus()
     }
     LaunchedEffect(selectedTab, contentFocusRequest, hasContentFocusTarget) {
         if (contentFocusRequest == 0 || !hasContentFocusTarget) return@LaunchedEffect
         contentHasFocus = false
         repeat(15) {
             delay(50)
-            runCatching { contentFocus.requestFocus() }
+            contentFocus.requestTvFocus()
             if (contentHasFocus) return@LaunchedEffect
         }
-        runCatching { tabFocuses[tabs.indexOf(selectedTab).coerceAtLeast(0)].requestFocus() }
+        tabFocuses[tabs.indexOf(selectedTab).coerceAtLeast(0)].requestTvFocus()
     }
 
-    Box(
-        Modifier.fillMaxSize().background(Color(0x66000000)),
+    TvFocusBoundary(entry = tabFocuses.first(), inheritNavigation = false,
+        modifier = Modifier.fillMaxSize().background(Color(0x66000000)).playerOverlayPadding(),
         contentAlignment = Alignment.Center,
     ) {
         GlassPanel(Modifier.width(680.dp), corner = 22.dp, fillColor = Color(0x7510141D)) {
@@ -307,7 +312,7 @@ internal fun OptionMenu(
                 }
                 if (textGroups.isEmpty() && (activeEngine == "media3" || subtitleStreams.isEmpty())) {
                     Spacer(Modifier.height(6.dp))
-                    Text("没有检测到内嵌字幕轨道（外挂字幕会自动加载）", color = TextSub.copy(alpha = 0.7f), fontSize = 10.sp)
+                    Text("没有检测到内嵌字幕轨道（外挂字幕会自动加载）", color = TextSub.copy(alpha = 0.7f), fontSize = TvTypeFloor.Secondary)
                 }
 
                 Spacer(Modifier.height(10.dp))
@@ -332,7 +337,7 @@ internal fun OptionMenu(
                     AudioSupport.DECODE_ONLY -> "本机解码路径"
                     AudioSupport.UNSUPPORTED -> "可能无法解码"
                 }
-                Text("音频输出：$audioStatus", color = TextSub, fontSize = 11.sp)
+                Text("音频输出：$audioStatus", color = TextSub, fontSize = TvTypeFloor.Secondary)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     audioStreams.forEachIndexed { index, stream ->
                         val label = listOfNotNull(stream.displayTitle ?: stream.title, stream.language, stream.codec?.uppercase()).distinct().joinToString(" · ").ifBlank { "音轨 ${stream.index}" }
@@ -374,7 +379,7 @@ internal fun OptionMenu(
                     }
                     if (!hasAudioControls) {
                         Box(Modifier.height(38.dp), contentAlignment = Alignment.Center) {
-                            Text("单音轨", color = TextSub.copy(alpha = 0.7f), fontSize = 11.sp)
+                            Text("单音轨", color = TextSub.copy(alpha = 0.7f), fontSize = TvTypeFloor.Secondary)
                         }
                     }
                 }
@@ -426,7 +431,7 @@ internal fun OptionMenu(
                     Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("播放内核", color = TextSub, fontSize = 12.sp)
                         Spacer(Modifier.weight(1f))
-                        Text("M3（当前设备仅支持此内核）", color = TextSub, fontSize = 11.sp)
+                        Text("M3（当前设备仅支持此内核）", color = TextSub, fontSize = TvTypeFloor.Secondary)
                     }
                 } else FocusSurface(
                     modifier = Modifier.fillMaxWidth().height(38.dp)
@@ -506,7 +511,7 @@ internal fun OptionMenu(
                         activeColor = Accent,
                         onClick = onRememberIntro,
                     )
-                    Text("之后播放本集自动出现跳过按钮", color = TextSub.copy(alpha = 0.7f), fontSize = 10.sp)
+                    Text("之后播放本集自动出现跳过按钮", color = TextSub.copy(alpha = 0.7f), fontSize = TvTypeFloor.Secondary)
                 }
 
                 Spacer(Modifier.height(16.dp))
@@ -538,7 +543,7 @@ internal fun OptionMenu(
 
 @Composable
 private fun MenuLabel(text: String) {
-    Text(text, color = TextSub, fontSize = 11.sp)
+    Text(text, color = TextSub, fontSize = TvTypeFloor.Secondary)
     Spacer(Modifier.height(8.dp))
 }
 

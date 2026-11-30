@@ -193,13 +193,13 @@ object TypeScale {
         fontWeight = FontWeight.SemiBold)
     val title = TextStyle(fontSize = 14.sp, lineHeight = 19.sp,
         fontWeight = FontWeight.Medium)
-    val body = TextStyle(fontSize = 13.sp, lineHeight = 19.sp,
+    val body = TextStyle(fontSize = TvTypeFloor.Body, lineHeight = 19.sp,
         fontWeight = FontWeight.Normal)
-    val caption = TextStyle(fontSize = 11.sp, lineHeight = 15.sp,
+    val caption = TextStyle(fontSize = TvTypeFloor.Secondary, lineHeight = 15.sp,
         fontWeight = FontWeight.Normal)
-    val sp9 = 9.sp
-    val sp10 = 10.sp
-    val sp11 = 11.sp
+    val sp9 = TvTypeFloor.Secondary
+    val sp10 = TvTypeFloor.Secondary
+    val sp11 = TvTypeFloor.Secondary
     val sp12 = 12.sp
     val sp13 = 13.sp
     val sp14 = 14.sp

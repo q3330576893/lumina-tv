@@ -1,5 +1,8 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.components.TvFocusBoundary
+import com.lumina.tv.ui.components.requestTvFocus
+
 import com.lumina.tv.data.catchingRequest
 import com.lumina.tv.data.PlaybackStartIntent
 import com.lumina.tv.data.playbackReloadIntent
@@ -120,7 +123,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -3994,7 +3997,7 @@ fun PlayerScreen(
             delay(remaining)
             if (android.os.SystemClock.elapsedRealtime() - lastInteractionAt >= 5_000L) {
                 controlsVisible = false
-                runCatching { hideFocus.requestFocus() }
+                hideFocus.requestTvFocus()
             }
         }
     }
@@ -4030,9 +4033,9 @@ fun PlayerScreen(
             android.os.SystemClock.elapsedRealtime() >= restoreMenuFocusUntil
         ) {
             if (controlsVisible && !hiddenInputState.active) {
-                if (!controlHasFocus) runCatching { playFocus.requestFocus() }
+                if (!controlHasFocus) playFocus.requestTvFocus()
             } else {
-                runCatching { hideFocus.requestFocus() }
+                hideFocus.requestTvFocus()
             }
         }
     }
@@ -4077,7 +4080,7 @@ fun PlayerScreen(
         }
         if (firstFocus == null) return@LaunchedEffect
         withFrameNanos { }
-        if (!quickContentHasFocus) runCatching { firstFocus.requestFocus() }
+        if (!quickContentHasFocus) firstFocus.requestTvFocus()
     }
     LaunchedEffect(quickPanel, selectedSeasonId, quickEpisodes, episodesLoading, seasonChangePendingFocus) {
         if (quickPanel != QuickPanel.EPISODES) {
@@ -4095,7 +4098,7 @@ fun PlayerScreen(
         }
         val requester = episodeItemFocuses.getOrPut(firstEpisode.id) { FocusRequester() }
         withFrameNanos { }
-        runCatching { requester.requestFocus() }
+        requester.requestTvFocus()
         seasonChangePendingFocus = false
     }
 
@@ -4131,14 +4134,14 @@ fun PlayerScreen(
         optionMenu = false
         scope.launch {
             delay(80)
-            runCatching { menuFocus.requestFocus() }
+            menuFocus.requestTvFocus()
         }
     }
 
     fun closeQuickPanel(triggerFocus: FocusRequester) {
         restoreMenuFocusUntil = android.os.SystemClock.elapsedRealtime() + 300L
         quickPanel = QuickPanel.NONE
-        runCatching { triggerFocus.requestFocus() }
+        triggerFocus.requestTvFocus()
     }
 
     BackHandler {
@@ -4146,7 +4149,7 @@ fun PlayerScreen(
         when {
             chapterPanel -> {
                 chapterPanel = false
-                scope.launch { delay(80); runCatching { menuFocus.requestFocus() } }
+                scope.launch { delay(80); menuFocus.requestTvFocus() }
             }
             optionMenu -> closeOptionMenu()
             quickPanel != QuickPanel.NONE -> {
@@ -4167,6 +4170,7 @@ fun PlayerScreen(
         }
     }
 
+    TvFocusBoundary(entry = playFocus, navigation = menuFocus, modifier = Modifier.fillMaxSize()) {
     Box(
         Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
             val now = android.os.SystemClock.elapsedRealtime()
@@ -4270,7 +4274,7 @@ fun PlayerScreen(
                         if (subtitleOutline) android.graphics.Color.BLACK else android.graphics.Color.TRANSPARENT,
                         null,
                     ))
-                    setBottomPaddingFraction(subtitlePosition.coerceIn(0f, 0.25f))
+                    applyTvSubtitleInsets(subtitlePosition)
                 }
             },
             onRelease = { pv ->
@@ -4572,7 +4576,7 @@ fun PlayerScreen(
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 36.dp, bottom = 96.dp)
+                    .playerOverlayPadding(end = 36.dp, bottom = 96.dp)
                     .background(Color(0xE6070A12), RoundedCornerShape(16.dp))
                     .padding(horizontal = 18.dp, vertical = 14.dp),
             ) {
@@ -4686,7 +4690,7 @@ fun PlayerScreen(
             FocusSurface(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 36.dp, bottom = 120.dp)
+                    .playerOverlayPadding(end = 36.dp, bottom = 120.dp)
                     .height(40.dp).width(130.dp),
                 corner = 20.dp,
                 onClick = { seekPlayerTo(maxOf(position, introSeconds * 1000L)) },
@@ -4710,7 +4714,7 @@ fun PlayerScreen(
                     Modifier.align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .background(Brush.verticalGradient(listOf(Color(0x00070A12), Color(0xE6070A12))))
-                        .padding(horizontal = 36.dp, vertical = 18.dp),
+                        .playerControlsPadding(horizontal = 36.dp, vertical = 18.dp),
                 ) {
                     val frame = previewFrame
                     val target = previewTargetMs
@@ -4818,7 +4822,7 @@ fun PlayerScreen(
                     ) { dismissSpeedPanel(); togglePlayback() }
                 }
 
-                Box(Modifier.align(Alignment.TopStart).padding(start = 32.dp, top = 24.dp).widthIn(max = 320.dp)) {
+                Box(Modifier.align(Alignment.TopStart).playerOverlayPadding(start = 32.dp, top = 24.dp).widthIn(max = 320.dp)) {
                     if (!titleLogo.isNullOrBlank() && !titleLogoFailed) {
                         AsyncImage(
                             model = titleLogo,
@@ -4840,7 +4844,7 @@ fun PlayerScreen(
                 }
 
                 Column(
-                    Modifier.align(Alignment.TopEnd).padding(top = 24.dp, end = 32.dp),
+                    Modifier.align(Alignment.TopEnd).playerOverlayPadding(top = 24.dp, end = 32.dp),
                     horizontalAlignment = Alignment.End,
                 ) {
                     Text(
@@ -4864,7 +4868,7 @@ fun PlayerScreen(
                 }
 
                 Row(
-                    Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 112.dp),
+                    Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = 36.dp, bottom = 112.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -4900,7 +4904,7 @@ fun PlayerScreen(
             val speedItemFocuses = remember { SPEEDS.indices.map { if (it == 0) speedFirstFocus else FocusRequester() } }
             val panelWidth = if (quickPanel == QuickPanel.SPEED) 260.dp else 420.dp
             Column(
-                Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 164.dp)
+                Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = 36.dp, bottom = 164.dp)
                     .width(panelWidth).heightIn(max = 300.dp)
                     .background(Color(0xF20B1018), RoundedCornerShape(16.dp))
                     .border(1.dp, Color(0x553B4655), RoundedCornerShape(16.dp))
@@ -5365,7 +5369,7 @@ fun PlayerScreen(
             visible = volumeOsdVisible,
             enter = fadeIn(),
             exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 32.dp, bottom = 156.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = 32.dp, bottom = 156.dp),
         ) {
             Column(
                 Modifier.background(Color(0xE6070A12), RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
@@ -5401,7 +5405,7 @@ fun PlayerScreen(
             }
         }
         audioDecodeNotice?.let { notice ->
-            Text(notice, Modifier.align(Alignment.BottomEnd).padding(24.dp).background(Color(0xAA10141D), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), color = TextMain, fontSize = TypeScale.sp11)
+            Text(notice, Modifier.align(Alignment.BottomEnd).playerOverlayPadding(bottom = 24.dp).background(Color(0xAA10141D), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), color = TextMain, fontSize = TypeScale.sp11)
             LaunchedEffect(notice) { delay(3_000); audioDecodeNotice = null }
         }
     }
@@ -5440,6 +5444,7 @@ fun PlayerScreen(
     DiagExportDialog(visible = showDiagExport, onDismiss = { showDiagExport = false }) { outcome ->
         val payload = withContext(Dispatchers.Main.immediate) { buildDiagPayload(outcome) }
         exportDiagnosticBundle(context, payload, "playback")
+    }
     }
 }
 

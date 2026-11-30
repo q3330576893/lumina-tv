@@ -2,7 +2,7 @@ package com.lumina.tv.ui.screens
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.material3.AlertDialog
+import com.lumina.tv.ui.components.TvFocusAlertDialog as AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

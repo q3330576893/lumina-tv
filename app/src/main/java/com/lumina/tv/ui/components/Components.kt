@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.components
 
+import com.lumina.tv.ui.theme.TvTypeFloor
+
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -47,7 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
@@ -350,6 +352,7 @@ fun FocusSurface(
     val focused = enabled && interactionFocused
     var wasFocused by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val recoverRegionFocus = rememberTvFocusRecovery()
     val currentEnabled by rememberUpdatedState(enabled)
     val focusSpec = focusFamily.spec()
     val scale = remember { Animatable(1f) }
@@ -362,18 +365,18 @@ fun FocusSurface(
     val requestFocusRequester = remember { FocusRequester() }
     LaunchedEffect(requestFocus, enabled) {
         requestSurfaceInitialFocus(requestFocus, { currentEnabled }, awaitReady = { androidx.compose.runtime.withFrameNanos { } }) {
-            runCatching { requestFocusRequester.requestFocus() }
+            requestFocusRequester.requestTvFocus()
         }
     }
     LaunchedEffect(enabled) {
         if (relocateDisabledSurfaceFocus(enabled, wasFocused,
                 next = { focusManager.moveFocus(FocusDirection.Next) },
                 previous = { focusManager.moveFocus(FocusDirection.Previous) },
-                clear = { focusManager.clearFocus(force = true) })) wasFocused = false
+                clear = { recoverRegionFocus(FocusDirection.Next) })) wasFocused = false
     }
     Box(
         modifier
-            .then(if (requestFocus) Modifier.focusRequester(requestFocusRequester) else Modifier)
+            .focusRequester(requestFocusRequester)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .focusProperties { canFocus = enabled }
             .onFocusChanged {
@@ -473,10 +476,10 @@ fun PosterCard(
     LaunchedEffect(requestInitialFocus) {
         if (requestInitialFocus) {
             androidx.compose.runtime.withFrameNanos { }
-            val restored = runCatching { initialFocusRequester.requestFocus(); focused }.getOrDefault(false)
+            val restored = initialFocusRequester.requestTvFocus()
             if (!restored) {
                 androidx.compose.runtime.withFrameNanos { }
-                if (!runCatching { initialFocusRequester.requestFocus(); focused }.getOrDefault(false))
+                if (!initialFocusRequester.requestTvFocus())
                     com.lumina.tv.diag.PageLog.add("posterFocus restore failed")
             }
         }
@@ -549,7 +552,7 @@ fun PosterCard(
                             .background(Color(0xCC000000), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("✓", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("✓", color = Accent, fontSize = TvTypeFloor.Secondary, fontWeight = FontWeight.Bold)
                     }
                 } else if (item.playedPercentage >= 90.0) {
                     Box(
@@ -558,7 +561,7 @@ fun PosterCard(
                             .background(Color(0xCC000000), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("✓", color = Color(0x99FFFFFF), fontSize = 11.sp)
+                        Text("✓", color = Color(0x99FFFFFF), fontSize = TvTypeFloor.Secondary)
                     }
                 }
             }
@@ -568,7 +571,7 @@ fun PosterCard(
                     Text(
                         "%.1f".format(rating),
                         color = Color.White,
-                        fontSize = 9.sp,
+                        fontSize = TvTypeFloor.Secondary,
                         fontWeight = FontWeight.SemiBold,
                         style = TextStyle(shadow = Shadow(color = Color.Black, offset = Offset(0f, 1f), blurRadius = 3f)),
                         modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
@@ -680,7 +683,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: String? 
             style = TypeScale.section,
         )
         if (trailing != null) {
-            Text(text = trailing, color = TextSub, fontSize = 11.sp)
+            Text(text = trailing, color = TextSub, fontSize = TvTypeFloor.Secondary)
         }
     }
 }

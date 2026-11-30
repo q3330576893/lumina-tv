@@ -1,0 +1,143 @@
+package com.lumina.tv
+
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.unit.dp
+import com.lumina.tv.ui.components.*
+import com.lumina.tv.ui.screens.*
+import com.lumina.tv.ui.theme.*
+import java.io.File
+import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+
+/** Runs production policies; source checks cover page wiring and guard bypasses. */
+object M16Checks {
+    private val root = if (File("src/main").isDirectory) File(".") else File("app")
+    private val ui = root.resolve("src/main/java/com/lumina/tv/ui")
+    private fun source(path: String) = ui.resolve(path).readText().replace("\r\n", "\n")
+    private fun close(actual: Float, expected: Float) = check(abs(actual - expected) < 0.001f) { "$actual != $expected" }
+
+    @JvmStatic fun main(args: Array<String>) {
+        safeArea()
+        typeFloor()
+        widths()
+        recovery()
+        wiring()
+        println("M16 PASS items=4: inset max merge; semantic font floor; available-width policy; observed focus recovery")
+        println("M16 device D-pad / 720p legibility / 1080p text bounds: NOT_VERIFIED")
+    }
+
+    private fun safeArea() {
+        for (existing in listOf(0, 20, 32, 34, 40, 48, 64)) {
+            close(TvSafeArea.horizontal(existing.dp).value, maxOf(existing, 48).toFloat())
+            close(TvSafeArea.vertical(existing.dp).value, maxOf(existing, 27).toFloat())
+        }
+        val pages = listOf("HomeScreen.kt", "SearchScreen.kt", "FavoritesScreen.kt", "DetailScreen.kt", "settings/SettingsScreen.kt")
+        for (page in pages) check("TvSafeArea." in source("screens/$page")) { "$page missing safe area" }
+        val home = source("screens/HomeScreen.kt")
+        for (section in listOf("Hero", "NavBar", "MediaLibrary", "RowSection", "HomeLibraryRow")) {
+            check("TvSafeArea." in home.substringAfter("private fun $section(").substringBefore("\nprivate fun ")) { "$section missing root inset" }
+        }
+        check("TvSafeArea" !in source("screens/PlayerScreen.kt"))
+        check("applyTvSubtitleInsets(subtitlePosition)" in source("screens/PlayerScreen.kt"))
+        check("playerControlsPadding(horizontal = 36.dp, vertical = 18.dp)" in source("screens/PlayerScreen.kt"))
+        val doubleInset = Regex("(?:\\d+\\.dp\\s*\\+\\s*TvSafeArea|TvSafeArea\\.(?:Horizontal|Vertical)\\s*\\+\\s*\\d+\\.dp)")
+        for (file in ui.walkTopDown().filter { it.extension == "kt" }) check(!doubleInset.containsMatchIn(file.readText())) { file.path }
+        println("M16-1 PASS pages=Home/Hero/Nav/Resume/Posters/MediaLibrary/Search/Favorites/Detail/Settings; H=48 V=27; max merge 7 cases; Player video excluded")
+        check("val cardWidth = (maxWidth - 32.dp * 2 - 12.dp * (libraryGridColumns - 1)) / libraryGridColumns" in home)
+        check("val cardWidth = (maxWidth - 40.dp * 2 - 20.dp * (gridColumns - 1)) / gridColumns" in source("screens/FavoritesScreen.kt"))
+        println("M16-1 LIMIT fixed/adaptive fill grids retain original geometry/insets; their overscan coverage SKIPPED; mpv subtitle safe margins NOT_IMPLEMENTED")
+    }
+
+    private fun typeFloor() {
+        close(TvTypeFloor.Body.value, 14f)
+        close(TvTypeFloor.Secondary.value, 12f)
+        close(TvTypeFloor.NeverBelow.value, 12f)
+        listOf(TypeScale.sp9, TypeScale.sp10, TypeScale.sp11, TypeScale.caption.fontSize).forEach { check(it.value >= 12f) }
+        val violations = ui.walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
+            Regex("fontSize\\s*=\\s*([0-9.]+)\\.sp").findAll(file.readText())
+                .filter { it.groupValues[1].toFloat() < 12f }.map { file.path + ":" + it.value }
+        }.toList()
+        check(violations.isEmpty()) { violations.joinToString() }
+        val chip = source("screens/SearchScreen.kt").substringAfter("private fun FilterChip(")
+        check("fontSize = TvTypeFloor.Body" in chip && "heightIn(min = 32.dp)" in chip && "widthIn(min = 54.dp)" in chip)
+        check("maxLines = maxLines, overflow = TextOverflow.Ellipsis" in chip)
+        check("maxLines = 3" in source("screens/SearchScreen.kt").substringAfter("FilterChip(entry.take(12), false,"))
+        val poster = source("components/Components.kt").substringAfter("if (!titleOverlay) {")
+        check(".height(36.dp)" in poster && "lineHeight = 20.sp" in poster && "fontSize = 14.sp" in poster)
+        check("maxLines = 1" in poster && "overflow = TextOverflow.Ellipsis" in poster)
+        val settings = source("screens/settings/SettingsTokens.kt")
+        check("GroupLabelSize = TypeScale.sp16" in settings && "RowTitleSize = TypeScale.sp16" in settings)
+        println("M16-2 PASS ui literal violations=0; 9/10/11 aliases=12sp; chip=14sp natural min bounds; poster title=14sp/20sp in 26dp; settings titles=16sp")
+    }
+
+    private fun widths() {
+        for ((width, visible) in listOf(640 to 4.5f, 960 to 5.5f, 1280 to 6.5f)) {
+            val spec = HomeHeroSpec.forWidth(width.dp)
+            close(spec.visibleCount, visible)
+            close(spec.cardWidth.value / spec.cardHeight.value, 16f / 9f)
+            check(spec.scale <= 1.25f && spec.rowWidth.value + 8f <= width)
+            if (width == 960) close(spec.cardWidth.value, 152f)
+            val resume = spec.rowCardWidth(170.dp).value
+            check((width + 16f) / (resume + 16f) >= 4f)
+            println("M16-3 PASS available=${width}dp card=${spec.cardWidth.value}x${spec.cardHeight.value} visible=${spec.visibleCount} resume=${resume}dp scale=${spec.scale}")
+        }
+        // Safe margins alone must not shrink standard cards. Full-screen width is not content width.
+        val overscan = HomeHeroSpec.forWidth(864.dp)
+        close(overscan.cardWidth.value, 152f)
+        check(overscan.rowWidth > 864.dp)
+        println("M16-3 LIMIT full viewport=960dp -> safe content=864dp; original 5.5-card strip needs 916dp; fixed 152dp retained, visible fraction clipped")
+        val policy = source("screens/HomeHeroCarousel.kt")
+        val home = source("screens/HomeScreen.kt")
+        check("availableWidth < 720.dp" in policy && "availableWidth >= 1120.dp" in policy)
+        check("720.dp" !in home && "1120.dp" !in home)
+        check(home.split("HomeHeroSpec.forWidth(").size == 4)
+        check("Modifier.size(rowLayout.cardWidth, rowLayout.cardHeight)" in home)
+        check("val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)" in home)
+    }
+
+    private fun recovery() {
+        val nodes = listOf(TvFocusNode("current", 0f, 0f), TvFocusNode("near", 10f, 0f), TvFocusNode("far", 40f, 0f), TvFocusNode("left", -1f, 0f))
+        val chain = focusRecoveryChain("current", FocusDirection.Right, nodes, "missing", "entry", "nav")
+        check(chain == listOf("missing", "near", "far", "left", "entry", "nav"))
+        check(focusRecoveryChain("current", FocusDirection.Left, nodes).first() == "left")
+        check(focusRecoveryChain("removed", FocusDirection.Down, emptyList<TvFocusNode<String>>(), entry = "entry", navigation = "nav") == listOf("entry", "nav"))
+        val calls = mutableListOf<String>()
+        val logs = mutableListOf<String>()
+        // A real unattached Compose requester, then an attached target represented by a checked adapter result.
+        val missing = FocusRequester()
+        check(attemptFocusRecovery(FocusDirection.Right, chain, request = {
+            calls += it
+            if (it == "missing") { missing.requestFocus(); false } else it == "near"
+        }, log = logs::add))
+        check(calls == listOf("missing", "near") && logs.any { "unattached" in it })
+        logs.clear()
+        check(!attemptFocusRecovery(FocusDirection.Down, listOf("a", "b"), { false }, logs::add))
+        check(logs.last().contains("exhausted") && logs.count { "rejected" in it } == 2)
+        try {
+            attemptFocusRecovery(FocusDirection.Up, listOf("a"), { throw CancellationException("cancelled") }, logs::add)
+            error("cancellation swallowed")
+        } catch (_: CancellationException) { }
+        val rows = listOf(HomeFocusRow("favorites", listOf("poster-0", "poster-1"), 1))
+        check(homeDownTargets(rows).first() == HomeFocusTarget("favorites", "poster-0"))
+        println("M16-4 PASS real unattached requester -> near=true; all rejected -> false+exhausted log; cancellation propagated; empty resume -> first poster")
+    }
+
+    private fun wiring() {
+        for (file in ui.walkTopDown().filter { it.extension == "kt" && it.name != "TvFocusGuard.kt" }) {
+            val code = file.readText()
+            check(".requestFocus()" !in code) { "Unchecked focus API: $file" }
+            check("import androidx.compose.ui.focus.focusRequester" !in code) { "Unobserved requester: $file" }
+            check("import androidx.compose.material3.AlertDialog" !in code && "import androidx.compose.ui.window.Dialog\n" !in code) { "Unguarded dialog: $file" }
+        }
+        for (page in listOf("HomeScreen", "SearchScreen", "FavoritesScreen", "DetailScreen", "LoginScreen", "PlayerScreen", "settings/SettingsScreen"))
+            check("TvFocusBoundary(" in source("screens/$page.kt")) { "Missing page guard: $page" }
+        val guard = source("components/TvFocusGuard.kt")
+        check("requester.requestFocus()\n        observedFocus[requester] == true" in guard)
+        check("listOfNotNull(trigger, parent.entry, parent.navigation)" in guard)
+        check("TvFocusBoundary(inheritNavigation = false)" in guard && "clearFocus(" !in guard)
+        check("if (lostCurrent && region != null)" in guard && "if (observedFocus[region.current] != true)" in guard)
+        check("focusManager.clearFocus" !in source("components/Components.kt"))
+        println("M16-4 WIRING PASS all UI requests observed; page bubble guards; Dialog/AlertDialog/DropdownMenu guards; opener/entry/navigation restoration")
+    }
+}

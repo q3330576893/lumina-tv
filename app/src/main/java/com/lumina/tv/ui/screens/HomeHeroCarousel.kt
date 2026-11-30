@@ -3,6 +3,8 @@ package com.lumina.tv.ui.screens
 import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.WideImageCandidate
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /** Home-only policy; no playback state or shared data/cache policy is changed here. */
 internal object HomeHeroSpec {
@@ -17,6 +19,30 @@ internal object HomeHeroSpec {
     const val CROSSFADE_MS = 600
     const val AUTO_MS = 8_000L
     const val MANUAL_PAUSE_MS = 30_000L
+
+    /** Width is the measured content viewport, after the page's safe insets. */
+    fun forWidth(availableWidth: Dp): HomeRowLayout {
+        val visible = when {
+            availableWidth < 720.dp -> 4.5f
+            availableWidth >= 1120.dp -> 6.5f
+            else -> VISIBLE_COUNT
+        }
+        val gaps = (kotlin.math.ceil(visible).toInt() - 1) * GAP
+        val fit = ((availableWidth.value - gaps - 8f) / visible).coerceAtLeast(1f)
+        val scale = when (visible) {
+            4.5f -> (fit / THUMB_WIDTH).coerceAtMost(1f)
+            6.5f -> (fit / THUMB_WIDTH).coerceAtMost(1.25f)
+            // Keep standard TV card geometry even when overscan reduces the visible fraction.
+            else -> 1f
+        }
+        return HomeRowLayout(THUMB_WIDTH.dp * scale, visible, scale)
+    }
+}
+
+internal data class HomeRowLayout(val cardWidth: Dp, val visibleCount: Float, val scale: Float) {
+    val cardHeight: Dp get() = cardWidth * 9f / 16f
+    val rowWidth: Dp get() = homeHeroRowWidth(cardWidth.value, visibleCount = visibleCount).dp
+    fun rowCardWidth(base: Dp): Dp = base * scale
 }
 
 /** Five full cards, five gaps, then half of card six. Padding for focus overflow is separate. */

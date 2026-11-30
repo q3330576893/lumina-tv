@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.components
 
+import com.lumina.tv.ui.components.tvFocusTarget
 import android.widget.Toast
 import android.content.ClipData
 import android.content.Intent
@@ -9,9 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.AlertDialog
+import com.lumina.tv.ui.components.TvFocusAlertDialog as AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
+import com.lumina.tv.ui.components.TvFocusDropdownMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -91,7 +92,7 @@ fun DiagExportDialog(
                             DropdownMenuItem(text = { Text(value) }, onClick = { outcome = value; expanded = false })
                         }
                     }
-                    TextButton(onClick = { expanded = true }) { Text("选择现象") }
+                    TextButton(modifier = Modifier.tvFocusTarget(), onClick = { expanded = true }) { Text("选择现象") }
                     Text(if (busy) "正在打包…" else "文件只保存在本机，不会上传。")
                 } else {
                     Text("已保存到 ${resultPath.orEmpty()}")
@@ -100,13 +101,13 @@ fun DiagExportDialog(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("可以保存到所选位置，或通过已安装应用分享。")
-                    TextButton(onClick = {
+                    TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                         exportedFile?.let { file ->
                             runCatching { saveZipLauncher.launch(file.name) }
                                 .onFailure { Toast.makeText(context, "无法打开保存位置：${it.message}", Toast.LENGTH_LONG).show() }
                         }
                     }) { Text("保存到其他位置…") }
-                    TextButton(onClick = {
+                    TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                         exportedFile?.let { file ->
                             runCatching {
                                 val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -120,7 +121,7 @@ fun DiagExportDialog(
                             }.onFailure { Toast.makeText(context, "分享失败：${it.message}", Toast.LENGTH_LONG).show() }
                         }
                     }) { Text("分享") }
-                    TextButton(onClick = {
+                    TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                         resultPath?.let { path ->
                             runCatching { clipboard.setText(AnnotatedString(path)) }
                             Toast.makeText(context, "已保存：$path", Toast.LENGTH_LONG).show()
@@ -163,8 +164,8 @@ fun DiagExportDialog(
                     storagePermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 } else startExport()
             }) { Text(if (busy) "正在导出" else "导出") }
-            else TextButton(onClick = onDismiss) { Text("关闭") }
+            else TextButton(modifier = Modifier.tvFocusTarget(), onClick = onDismiss) { Text("关闭") }
         },
-        dismissButton = if (resultPath == null) ({ TextButton(onClick = onDismiss) { Text("取消") } }) else null,
+        dismissButton = if (resultPath == null) ({ TextButton(modifier = Modifier.tvFocusTarget(), onClick = onDismiss) { Text("取消") } }) else null,
     )
 }

@@ -2,6 +2,12 @@
 
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.components.TvFocusBoundary
+
+import com.lumina.tv.ui.components.requestTvFocus
+
+import com.lumina.tv.ui.theme.TvSafeArea
+
 import com.lumina.tv.data.catchingRequest
 
 import android.util.Log
@@ -26,7 +32,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.onFocusChanged
 import kotlinx.coroutines.delay
@@ -80,8 +86,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.AlertDialog
+import com.lumina.tv.ui.components.TvFocusDropdownMenu as DropdownMenu
+import com.lumina.tv.ui.components.TvFocusAlertDialog as AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -918,7 +924,7 @@ fun HomeScreen(
     // 导航在顶部，右键不再劫持（原来的右键跳竖栏逻辑会让影片行无法继续右移）
     val menuFocusScroll = LocalBringIntoViewSpec.current
     CompositionLocalProvider(LocalBringIntoViewSpec provides HomeNoAutomaticFocusScroll) {
-    Box(Modifier.fillMaxSize().background(Ink).onPreviewKeyEvent { event ->
+    TvFocusBoundary(entry = navFocus, navigation = navFocus, modifier = Modifier.fillMaxSize().background(Ink).onPreviewKeyEvent { event ->
         if (event.type == KeyEventType.KeyDown && isGridNavKey(event.key) &&
             tab == HomeTab.Media && selectedLibraryId != null
         ) {
@@ -931,7 +937,7 @@ fun HomeScreen(
         if (event.type == KeyEventType.KeyDown && event.key == Key.Menu) {
             val inResume = resumeRowFocused || (focusMemory.mediaId != null && resume.any { it.id == focusMemory.mediaId })
             if (inResume) false else {
-                runCatching { navFocus.requestFocus() }
+                navFocus.requestTvFocus()
                 true
             }
         } else false
@@ -961,6 +967,7 @@ fun HomeScreen(
                     val heroHeight = minOf(maxHeight * 0.86f, maxHeight - 80.dp).coerceAtLeast(400.dp)
                     LazyColumn(
                         state = recListState,
+                        contentPadding = PaddingValues(bottom = TvSafeArea.Vertical),
                         modifier = Modifier.fillMaxSize().background(Ink),
                     ) {
                     item(key = "home-hero") {
@@ -997,7 +1004,7 @@ fun HomeScreen(
                     if (!loading && resume.isEmpty() && favorites.isEmpty()) {
                         item {
                             FocusSurface(
-                                modifier = Modifier.padding(horizontal = 34.dp, vertical = 12.dp)
+                                modifier = Modifier.padding(horizontal = TvSafeArea.horizontal(34.dp), vertical = 12.dp)
                                     .fillMaxWidth().height(56.dp)
                                     .observeHomeFocus(homeFocus.requester(HomeFocusTarget("empty", "browse")), homeFocus)
                                     .focusProperties { up = selectedThumbnailFocus() }
@@ -1026,7 +1033,7 @@ fun HomeScreen(
                         }
                     }
                     if (resume.isNotEmpty()) item(key = "home-resume") {
-                        RowSection("继续观看", homeLists.continueWatching, width = 170.dp, topPadding = 12.dp,
+                        RowSection("继续观看", homeLists.continueWatching, baseWidth = 170.dp, topPadding = 12.dp,
                             sectionKey = "resume", registry = homeFocus, rows = homeRows,
                             selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
                             onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("resume", it); focusMemory.mediaId = it; focusMemory.mediaSection = "resume" },
@@ -1042,7 +1049,7 @@ fun HomeScreen(
                         )
                     }
                     if (favorites.isNotEmpty()) item(key = "home-favorites") {
-                        RowSection("我的收藏", favorites, width = 130.dp, sectionKey = "favorites",
+                        RowSection("我的收藏", favorites, baseWidth = 130.dp, sectionKey = "favorites",
                             registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
                             onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("favorites", it); focusMemory.mediaId = it; focusMemory.mediaSection = "favorites" },
                         ) { onOpenDetail(it.id) }
@@ -1081,7 +1088,7 @@ fun HomeScreen(
                 )
                 tab == HomeTab.Media && selectedLibrary != null -> Column(Modifier.fillMaxSize()) {
                     Row(
-                        Modifier.fillMaxWidth().height(96.dp).padding(start = 40.dp, end = 40.dp, top = 24.dp),
+                        Modifier.fillMaxWidth().height(96.dp).padding(start = TvSafeArea.horizontal(40.dp), end = TvSafeArea.horizontal(40.dp), top = TvSafeArea.vertical(24.dp)),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FocusSurface(modifier = Modifier.size(40.dp).focusRequester(libraryBackFocus).observeHomeFocus(libraryBackFocus, homeFocus).focusProperties { right = librarySortFocus }, corner = 20.dp, onClick = { selectedLibraryId = null; gridItems = emptyList() }) { focused ->
@@ -1105,7 +1112,7 @@ fun HomeScreen(
                         Spacer(Modifier.weight(1f))
                         Box {
                             FocusSurface(
-                                modifier = Modifier.height(40.dp).width(112.dp).focusRequester(librarySortFocus).observeHomeFocus(librarySortFocus, homeFocus).focusProperties { left = libraryBackFocus },
+                                modifier = Modifier.heightIn(min = 40.dp).width(112.dp).focusRequester(librarySortFocus).observeHomeFocus(librarySortFocus, homeFocus).focusProperties { left = libraryBackFocus },
                                 corner = 20.dp, scaleTo = 1.03f,
                                 onClick = { sortMenuOpen = true },
                             ) { focused ->
@@ -1122,9 +1129,9 @@ fun HomeScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("排序", color = if (focused) Accent else TextSub, fontSize = TypeScale.sp9, lineHeight = 11.sp)
+                                        Text("排序", color = if (focused) Accent else TextSub, fontSize = TypeScale.sp14, lineHeight = 18.sp)
                                         Text(SORT_LABELS[librarySort] ?: "默认", color = if (focused) Accent else TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        if (gridRefreshing) Text("刷新中", color = Accent, fontSize = TypeScale.sp9, lineHeight = 10.sp)
+                                        if (gridRefreshing) Text("刷新中", color = Accent, fontSize = TypeScale.sp9, lineHeight = 16.sp)
                                     }
                                 }
                             }
@@ -1344,7 +1351,7 @@ fun HomeScreen(
                 "离线，显示上次内容",
                 color = Color(0xFF9AA4B2),
                 fontSize = TypeScale.sp11,
-                modifier = Modifier.align(Alignment.TopEnd).zIndex(3f).padding(top = 18.dp, end = 34.dp),
+                modifier = Modifier.align(Alignment.TopEnd).zIndex(3f).padding(top = TvSafeArea.vertical(18.dp), end = TvSafeArea.horizontal(34.dp)),
             )
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides menuFocusScroll) {
@@ -1392,7 +1399,7 @@ fun HomeScreen(
         LaunchedEffect(pendingResumeRemoval?.id) {
             if (pendingResumeRemoval != null) {
                 withFrameNanos { }
-                runCatching { removeFocus.requestFocus() }
+                removeFocus.requestTvFocus()
             }
         }
         pendingResumeRemoval?.let { item ->
@@ -1451,7 +1458,7 @@ private fun NavBar(
 ) {
     Box(modifier) {
         ServerCapsule(
-            modifier = Modifier.align(Alignment.TopStart).padding(start = Space.l + Space.xs, top = 16.dp),
+            modifier = Modifier.align(Alignment.TopStart).padding(start = TvSafeArea.horizontal(Space.l + Space.xs), top = TvSafeArea.vertical(16.dp)),
             onSwitchServer = onSwitchServer,
             onLogout = onLogout,
             onServerSwitched = onServerSwitched,
@@ -1463,7 +1470,7 @@ private fun NavBar(
             onNavigateDown = onNavigateDown,
         )
         TopNavBar(
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = Space.l),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = TvSafeArea.vertical(16.dp), end = TvSafeArea.horizontal(Space.l)),
             tab = tab,
             onSelect = onSelect,
             onSettings = onSettings,
@@ -1518,7 +1525,7 @@ private fun ServerCapsule(
                     else when (event.key) {
                         Key.DirectionDown -> onNavigateDown()
                         Key.DirectionRight -> {
-                            runCatching { navFocus.requestFocus() }
+                            navFocus.requestTvFocus()
                             true
                         }
                         else -> false
@@ -1829,7 +1836,7 @@ private fun TopAction(label: String, icon: androidx.compose.ui.graphics.vector.I
         ) {
             Icon(icon, contentDescription = label, tint = if (focused) Accent else TextMain, modifier = Modifier.size(15.dp))
             Spacer(Modifier.width(5.dp))
-            Text(label, color = if (focused) Accent else TextMain, fontSize = TypeScale.sp11)
+            Text(label, color = if (focused) Accent else TextMain, fontSize = TypeScale.sp14)
         }
     }
 }
@@ -1883,18 +1890,20 @@ private fun HomeLibraryRow(
     onFocused: (String) -> Unit,
     onOpenLibrary: (LibraryView) -> Unit,
 ) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val rowLayout = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2)
     Column(Modifier.padding(top = Space.section)) {
         Text(
             "媒体库",
             color = TextMain,
             fontSize = TypeScale.sp20,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = 40.dp, bottom = 10.dp),
+            modifier = Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp),
         )
         LazyRow(
             state = registry.rowState("libraries"),
             modifier = Modifier.fillMaxWidth().focusGroup(),
-            contentPadding = PaddingValues(horizontal = 40.dp),
+            contentPadding = PaddingValues(horizontal = TvSafeArea.horizontal(40.dp)),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             itemsIndexed(views, key = { _, view -> "libcard-${view.id}" }) { index, view ->
@@ -1905,7 +1914,7 @@ private fun HomeLibraryRow(
                 val posterImage = contents[view.id]?.firstOrNull()?.let { AppRuntime.client?.imageUrl(it) }
                 val imageUrl = ownImage ?: posterImage
                 FocusSurface(
-                    modifier = Modifier.width(280.dp).height(150.dp)
+                    modifier = Modifier.width(rowLayout.rowCardWidth(280.dp)).height(rowLayout.rowCardWidth(150.dp))
                         .homeRowNavigation(registry, rows, "libraries", index, selectedHero),
                     corner = 10.dp,
                     scaleTo = 1.04f,
@@ -1953,6 +1962,7 @@ private fun HomeLibraryRow(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -1996,7 +2006,7 @@ private fun MediaLibrary(
         pendingRestoreId = null
     }
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = 34.dp, end = 34.dp, top = 76.dp, bottom = 6.dp)) {
+        Column(Modifier.padding(start = TvSafeArea.horizontal(34.dp), end = TvSafeArea.horizontal(34.dp), top = 76.dp, bottom = TvSafeArea.vertical(6.dp))) {
             Text("媒体库", color = TextMain, fontSize = TypeScale.sp22, fontWeight = FontWeight.Bold)
         }
         LazyVerticalGrid(
@@ -2258,9 +2268,10 @@ private fun Hero(
     }
     val enrichedItems = remember(items, details) { items.map { homeHeroMetadata(it, details[it.id]) } }
     val item = enrichedItems.getOrNull(homeHeroSelectedIndex(currentIndex, items.size))
-    val compact = heroWidth < 720.dp
-    val horizontalInset = if (compact) 20.dp else 40.dp
-    val bottomInset = if (compact) 20.dp else 28.dp
+    val rowLayout = HomeHeroSpec.forWidth(heroWidth - TvSafeArea.Horizontal * 2)
+    val compact = rowLayout.visibleCount < HomeHeroSpec.VISIBLE_COUNT
+    val horizontalInset = TvSafeArea.horizontal(if (compact) 20.dp else 40.dp)
+    val bottomInset = TvSafeArea.vertical(if (compact) 20.dp else 28.dp)
     val titleWidth = if (compact) heroWidth - horizontalInset * 2 else heroWidth * 0.36f
     val removeAnimations = rememberHomeHeroRemoveAnimations()
     val lowMemory = !ThemeRuntime.deviceBlurSupported
@@ -2402,7 +2413,7 @@ private fun Hero(
             val focusPadding = 4.dp
             LazyRow(
                 state = rowState,
-                modifier = Modifier.width(minOf(homeHeroRowWidth().dp + focusPadding, heroWidth - horizontalInset))
+                modifier = Modifier.width(minOf(rowLayout.rowWidth + focusPadding * 2, heroWidth - horizontalInset * 2 + focusPadding * 2))
                     .offset(x = -focusPadding)
                     .focusProperties { enter = { thumbnailFocus[homeHeroSelectedIndex(currentIndex, items.size)] } }
                     .onFocusChanged { rowHasFocus = it.hasFocus }
@@ -2413,6 +2424,7 @@ private fun Hero(
                 itemsIndexed(enrichedItems, key = { _, media -> media.id }) { index, media ->
                     HeroThumbnail(
                         media = media, client = client,
+                        rowLayout = rowLayout,
                         requester = thumbnailFocus[index], navFocus = navFocus, downFocus = downFocus,
                         homeFocus = homeFocus,
                         onFocused = { onThumbnailFocused(index) },
@@ -2429,6 +2441,7 @@ private fun Hero(
 @Composable
 private fun HeroThumbnail(
     media: MediaItem, client: EmbyClient?, requester: FocusRequester,
+    rowLayout: HomeRowLayout,
     homeFocus: HomeFocusRegistry,
     navFocus: FocusRequester, downFocus: FocusRequester,
     onFocused: () -> Unit, onNavigate: (Int) -> Unit, onDown: () -> Boolean, onClick: () -> Unit,
@@ -2444,7 +2457,7 @@ private fun HeroThumbnail(
         )
     }
     Box(
-        Modifier.size(HomeHeroSpec.THUMB_WIDTH.dp, HomeHeroSpec.THUMB_HEIGHT.dp)
+        Modifier.size(rowLayout.cardWidth, rowLayout.cardHeight)
             .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .focusRequester(requester).observeHomeFocus(requester, homeFocus)
             .focusProperties { up = navFocus; down = downFocus }
@@ -2525,7 +2538,7 @@ private fun HeroBackdropImage(drawable: android.graphics.drawable.Drawable) {
 private fun RowSection(
     title: String,
     items: List<MediaItem>,
-    width: Dp = 170.dp,
+    baseWidth: Dp = 170.dp,
     aspectRatio: Float = 1.5f,
     topPadding: Dp = Space.section,
     titleOverlay: Boolean = false,
@@ -2541,16 +2554,18 @@ private fun RowSection(
 ) {
     val client = AppRuntime.client
     val listState = registry.rowState(sectionKey)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)
     Column(Modifier.padding(top = topPadding)) {
         if (titleOverlay) {
-            Text(title, Modifier.padding(start = 40.dp, bottom = 10.dp), color = TextMain, fontSize = TypeScale.sp20, fontWeight = FontWeight.Medium)
-        } else SectionTitle(title, Modifier.padding(start = 40.dp, bottom = 10.dp))
+            Text(title, Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp), color = TextMain, fontSize = TypeScale.sp20, fontWeight = FontWeight.Medium)
+        } else SectionTitle(title, Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp))
         LazyRow(
             state = listState,
             modifier = Modifier.onFocusChanged { onRowFocusChanged?.invoke(it.hasFocus) }.focusGroup(),
             contentPadding = PaddingValues(
-                start = 40.dp + focusGutter(width, FocusScale.POSTER_MEDIUM),
-                end = 40.dp + focusGutter(width, FocusScale.POSTER_MEDIUM),
+                start = TvSafeArea.horizontal(40.dp) + focusGutter(width, FocusScale.POSTER_MEDIUM),
+                end = TvSafeArea.horizontal(40.dp) + focusGutter(width, FocusScale.POSTER_MEDIUM),
             ),
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
@@ -2568,6 +2583,7 @@ private fun RowSection(
             }
         }
     }
+}
 }
 
 private fun Modifier.homeRowNavigation(
@@ -2601,13 +2617,13 @@ private fun HomeRowSkeleton(title: String) {
     Column(Modifier.padding(top = Space.section)) {
         Text(
             title,
-            Modifier.padding(start = 40.dp, bottom = 10.dp),
+            Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp),
             color = TextMain.copy(alpha = 0.38f),
             fontSize = TypeScale.sp20,
             fontWeight = FontWeight.Medium,
         )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 40.dp),
+            Modifier.fillMaxWidth().padding(horizontal = TvSafeArea.horizontal(40.dp)),
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             repeat(5) {

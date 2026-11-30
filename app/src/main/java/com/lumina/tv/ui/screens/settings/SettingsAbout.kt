@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.settings
 
+import com.lumina.tv.ui.components.tvFocusTarget
 import com.lumina.tv.ui.theme.TypeScale
 
 import android.content.Intent
@@ -14,7 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.lumina.tv.ui.components.TvFocusAlertDialog as AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -206,7 +207,7 @@ fun SettingsAbout(
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(notice.library)
                         Text(notice.license, fontSize = TypeScale.sp11)
-                        TextButton(onClick = {
+                        TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(notice.source))) }
                                 .onFailure { Toast.makeText(context, "无法打开来源链接", Toast.LENGTH_SHORT).show() }
                         }) { Text("来源与许可（浏览器）") }
@@ -214,7 +215,7 @@ fun SettingsAbout(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { licensesOpen = false }) { Text("关闭") } },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { licensesOpen = false }) { Text("关闭") } },
     )
     DiagExportDialog(visible = showDiagExport, onDismiss = { showDiagExport = false }) { outcome ->
         withContext(Dispatchers.IO) {

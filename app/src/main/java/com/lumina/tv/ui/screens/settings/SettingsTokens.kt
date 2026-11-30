@@ -14,8 +14,8 @@ object SettingsTokens {
     val PagePaddingH = 48.dp
     val PagePaddingV = 32.dp
     val TitleSize = TypeScale.sp26
-    val GroupLabelSize = TypeScale.sp11
-    val RowTitleSize = TypeScale.sp15
+    val GroupLabelSize = TypeScale.sp16
+    val RowTitleSize = TypeScale.sp16
     val RowDescSize = TypeScale.sp12
     val FocusBarW = 3.dp
     val FocusBarH = 24.dp

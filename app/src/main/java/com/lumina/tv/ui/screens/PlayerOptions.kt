@@ -1,5 +1,7 @@
 ﻿package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.theme.TvTypeFloor
+
 import android.os.Build
 import android.util.TypedValue
 import android.view.SurfaceHolder
@@ -59,7 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -296,7 +298,7 @@ internal fun SeekBar(
             Text(
                 formatTime(position),
                 color = Color.White,
-                fontSize = 11.sp,
+                fontSize = TvTypeFloor.Secondary,
                 modifier = Modifier.align(Alignment.TopEnd),
             )
         }

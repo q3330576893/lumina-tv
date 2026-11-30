@@ -1,5 +1,12 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.components.tvFocusTarget
+import com.lumina.tv.ui.components.TvFocusBoundary
+
+import com.lumina.tv.ui.components.requestTvFocus
+
+import com.lumina.tv.ui.theme.TvSafeArea
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
@@ -87,7 +94,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
@@ -159,7 +166,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.lumina.tv.data.catchingRequest
 import com.lumina.tv.data.withRequestBudget
-import androidx.compose.ui.window.Dialog
+import com.lumina.tv.ui.components.TvFocusDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lumina.tv.ui.components.GlassPanel
 import com.lumina.tv.ui.components.FrostPanel
@@ -977,7 +984,7 @@ fun DetailScreen(
         var focused = false
         for (attempt in 0 until 3) {
             withFrameNanos { }
-            catchingRequest { playFocus.requestFocus() }
+            playFocus.requestTvFocus()
             withFrameNanos { }
             focused = playButtonFocused
             if (focused) break
@@ -991,7 +998,7 @@ fun DetailScreen(
             sourceMenuWasOpen = true
         } else if (sourceMenuWasOpen) {
             delay(120)
-            catchingRequest { sourceFocus.requestFocus() }
+            sourceFocus.requestTvFocus(playFocus)
             sourceMenuWasOpen = false
         }
     }
@@ -1047,8 +1054,8 @@ fun DetailScreen(
         if (extra.isNotEmpty()) item = current.copy(people = extra)
     }
 
-    Box(
-        Modifier
+    TvFocusBoundary(entry = playFocus,
+        modifier = Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { ev ->
                 if (ev.type == KeyEventType.KeyDown) {
@@ -1142,11 +1149,11 @@ fun DetailScreen(
         } else if (item == null) {
             LoadingView(text = "未找到该内容")
         } else {
-            Column(Modifier.fillMaxSize().padding(top = 40.dp)) {
+            Column(Modifier.fillMaxSize().padding(top = TvSafeArea.vertical(40.dp))) {
                 CompositionLocalProvider(LocalBringIntoViewSpec provides DetailNoBringIntoViewSpec) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(detailScrollState)
-                            .padding(start = 48.dp, end = 48.dp, bottom = 24.dp)
+                            .padding(start = TvSafeArea.horizontal(48.dp), end = TvSafeArea.horizontal(48.dp), bottom = TvSafeArea.vertical(24.dp))
                     ) {
                     Row(
                         Modifier
@@ -1771,7 +1778,7 @@ private fun PersonCard(person: MediaPerson, imageUrl: String?) {
         label = "personFocus",
     )
     Column(
-        Modifier.width(112.dp)
+        Modifier.width(112.dp).tvFocusTarget()
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
@@ -1796,7 +1803,7 @@ private fun PersonCard(person: MediaPerson, imageUrl: String?) {
             }
             Spacer(Modifier.height(7.dp))
             Text(person.name, color = Color.White.copy(alpha = 0.9f), fontSize = TypeScale.sp12, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(person.role ?: person.type ?: "演职人员", color = Color.White.copy(alpha = 0.6f), fontSize = TypeScale.sp10, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(person.role ?: person.type ?: "演职人员", color = Color.White.copy(alpha = 0.6f), fontSize = TypeScale.sp14, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
       }
     }
@@ -1840,7 +1847,7 @@ private fun PickerDialog(
         val initialKey = entries.firstOrNull()?.first
         LaunchedEffect(initialKey) {
             withFrameNanos { }
-            initialKey?.let { catchingRequest { requesters.getValue(it).requestFocus() } }
+            initialKey?.let { requesters.getValue(it).requestTvFocus() }
         }
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(Modifier.matchParentSize().background(Color(0xB3000000))
@@ -1957,7 +1964,7 @@ private fun MediaInfoSection(source: MediaSource, expanded: Boolean, onToggle: (
                     if (technicalSummary.isNotBlank()) Text(technicalSummary, color = if (hasFocus) TextMain.copy(alpha = 0.92f) else TextSub, fontSize = TypeScale.sp12, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Text(if (expanded) "收起" else "展开", color = TextSub, fontSize = TypeScale.sp11)
+            Text(if (expanded) "收起" else "展开", color = TextSub, fontSize = TypeScale.sp14)
             Spacer(Modifier.width(6.dp))
             Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = if (hasFocus) Accent else TextSub, modifier = Modifier.size(18.dp))
         }
@@ -2004,7 +2011,7 @@ private fun FocusGlassSurface(
         label = "mediaInfoFocus",
     )
     Box(
-        modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+        modifier.tvFocusTarget().graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(RoundedCornerShape(corner))
             .background(if (showHighlight) Color(0x0AFFFFFF) else normalFill)
             .border(if (showHighlight) 1.5.dp else 1.dp, if (showHighlight) ThemeRuntime.glassEdgeStrong else ThemeRuntime.glassEdge, RoundedCornerShape(corner))
@@ -2037,7 +2044,7 @@ private fun DetailRows(rows: List<Pair<String, String>>) {
     Column {
         rows.forEachIndexed { index, (label, value) ->
             Row(Modifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = Color(0x80FFFFFF), fontSize = TypeScale.sp11, modifier = Modifier.width(72.dp))
+                Text(label, color = Color(0x80FFFFFF), fontSize = TypeScale.sp14, modifier = Modifier.width(72.dp))
                 Text(value, color = Color(0xEBFFFFFF), fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
             if (index < rows.lastIndex) {

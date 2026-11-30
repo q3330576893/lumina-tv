@@ -1,5 +1,9 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.components.tvFocusTarget
+import com.lumina.tv.ui.components.TvFocusBoundary
+import com.lumina.tv.ui.components.requestTvFocus
+
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -46,13 +50,13 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.AlertDialog
+import com.lumina.tv.ui.components.TvFocusAlertDialog as AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.ui.window.Dialog
+import com.lumina.tv.ui.components.TvFocusDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -67,7 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -418,7 +422,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (
         pairArrivalTick++
         // Keep pending until login succeeds (confirmed), or this screen closes (cancelled).
         pendingPairConfig = null
-        loginFocusRequester.requestFocus()
+        loginFocusRequester.requestTvFocus()
     }
 
     // 从主页切服务器进来时，遥控器返回应该回到主页；首次登录（无 session）才允许系统退出
@@ -431,23 +435,24 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (
         }
     }
 
+    TvFocusBoundary(entry = loginFocusRequester, modifier = Modifier.fillMaxSize()) {
     if (!loginErrorDialog.isNullOrBlank()) AlertDialog(
         onDismissRequest = { loginErrorDialog = null },
         title = { Text("登录失败") },
         text = { Text(loginErrorDialog.orEmpty()) },
-        confirmButton = { TextButton(onClick = { loginErrorDialog = null }) { Text("确定") } },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { loginErrorDialog = null }) { Text("确定") } },
     )
     if (helpOpen) AlertDialog(
         onDismissRequest = { helpOpen = false },
         title = { Text("连接与同步") },
         text = { Text("手机相机或浏览器扫描电视二维码后，在网页表单中填写服务器和账号并同步即可。也可以展开手动输入，或扫描另一台 Lumina 生成的配置码。") },
-        confirmButton = { TextButton(onClick = { helpOpen = false }) { Text("知道了") } },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { helpOpen = false }) { Text("知道了") } },
     )
     if (!scanError.isNullOrBlank()) AlertDialog(
         onDismissRequest = { scanError = null },
         title = { Text("二维码扫描") },
         text = { Text(scanError.orEmpty()) },
-        confirmButton = { TextButton(onClick = { scanError = null }) { Text("关闭") } },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { scanError = null }) { Text("关闭") } },
     )
 
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF07060C))) {
@@ -463,7 +468,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (
             pass = ""
             pairNotice = "已填入 ${server.name}，可直接登录或补充密码"
             error = null
-            runCatching { passFocusRequester.requestFocus() }
+            passFocusRequester.requestTvFocus()
         }
         val maxCardHeight = maxHeight - 40.dp
         val goHome: (() -> Unit)? = if (AppRuntime.session != null) ({ leaveLogin() }) else null
@@ -532,7 +537,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (
         onDismissRequest = { unsupportedScan = false },
         title = { Text("无法读取此二维码") },
         text = { Text("请使用 Lumina 登录配置码。其他设备同步请点击卡片下方的“扫描配置二维码”。") },
-        confirmButton = { TextButton(onClick = { unsupportedScan = false }) { Text("关闭") } },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { unsupportedScan = false }) { Text("关闭") } },
     )
     if (successDialogServer != null) AlertDialog(
         onDismissRequest = {},
@@ -540,6 +545,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (
         text = { Text("正在进入…") },
         confirmButton = {},
     )
+    }
 }
 
 /** 背景：有历史服务器时用它的海报拼一面墙，首登时退回深色渐层。 */
@@ -623,7 +629,7 @@ private fun RailItem(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
         ) {
             Icon(icon, contentDescription = label, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(22.dp))
             Spacer(Modifier.height(3.dp))
-            Text(label, color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp9)
+            Text(label, color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp14)
         }
     }
 }
@@ -649,7 +655,7 @@ private fun BrandHero(
         }
         if (savedServers.isNotEmpty()) {
             Spacer(Modifier.height(26.dp))
-            Text("最近连接", color = InkSub.copy(alpha = 0.9f), fontSize = TypeScale.sp11)
+            Text("最近连接", color = InkSub.copy(alpha = 0.9f), fontSize = TypeScale.sp16)
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 savedServers.sortedByDescending { it.lastUsed }.take(2).forEach { server ->
@@ -678,7 +684,7 @@ private fun BrandHero(
                                     color = InkSub, fontSize = TypeScale.sp10, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text("填入", color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp11)
+                            Text("填入", color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp14)
                         }
                     }
                 }
@@ -720,16 +726,16 @@ private fun LoginCard(
     val shape = RoundedCornerShape(28.dp)
     LaunchedEffect(pairArrivalTick) {
         if (pairArrivalTick > 0) qrOpen = false
-        else { delay(150); runCatching { hostFocusRequester.requestFocus() } }
+        else { delay(150); hostFocusRequester.requestTvFocus() }
     }
     // Request focus after the Dialog has left composition, including its window focus restoration.
     LaunchedEffect(pairArrivalTick, qrOpen) {
-        if (pairArrivalTick > 0 && !qrOpen) loginFocusRequester.requestFocus()
+        if (pairArrivalTick > 0 && !qrOpen) loginFocusRequester.requestTvFocus()
     }
     LaunchedEffect(focusManualHost, qrOpen) {
         if (focusManualHost && !qrOpen) {
             androidx.compose.runtime.withFrameNanos { }
-            runCatching { hostFocusRequester.requestFocus() }
+            hostFocusRequester.requestTvFocus()
             focusManualHost = false
         }
     }
@@ -743,8 +749,8 @@ private fun LoginCard(
             else -> null
         }
         when (missing) {
-            LoginRequiredField.Host -> hostFocusRequester.requestFocus()
-            LoginRequiredField.User -> userFocusRequester.requestFocus()
+            LoginRequiredField.Host -> hostFocusRequester.requestTvFocus()
+            LoginRequiredField.User -> userFocusRequester.requestTvFocus()
             else -> onLogin()
         }
     }
@@ -776,7 +782,7 @@ private fun LoginCard(
                 ) {
                     Icon(Icons.Filled.QrCodeScanner, null, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("扫码登录", color = Ink, fontSize = TypeScale.sp11)
+                    Text("扫码登录", color = Ink, fontSize = TypeScale.sp14)
                 }
             }
         }
@@ -788,7 +794,7 @@ private fun LoginCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(notice, color = Ink, fontSize = TypeScale.sp11, modifier = Modifier.weight(1f), maxLines = 2)
-                TextButton(onClick = onNoticeDismiss) { Text("知道了", color = VioletBright, fontSize = TypeScale.sp10) }
+                TextButton(modifier = Modifier.tvFocusTarget(), onClick = onNoticeDismiss) { Text("知道了", color = VioletBright, fontSize = TypeScale.sp14) }
             }
         }
 
@@ -819,7 +825,7 @@ private fun LoginCard(
                         Text(pairingUrl, color = VioletBright, fontSize = TypeScale.sp12)
                         Text("浏览器拦截 HTTP 时，可关闭此窗口，在电视上手动输入服务器地址。", color = InkSub, fontSize = TypeScale.sp11)
                         AppRuntime.pairingRefreshNotice?.let { Text(it, color = VioletBright, fontSize = TypeScale.sp12) }
-                        TextButton(onClick = {
+                        TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                             clipboard.setText(AnnotatedString(pairingUrl))
                             android.widget.Toast.makeText(context, "配对地址已复制", android.widget.Toast.LENGTH_SHORT).show()
                         }) { Text("复制地址", color = VioletBright) }
@@ -827,10 +833,10 @@ private fun LoginCard(
                         Text(AppRuntime.pairingError ?: "正在获取局域网配对地址…", color = InkSub, fontSize = TypeScale.sp12)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TextButton(onClick = onRefreshQr) {
+                        TextButton(modifier = Modifier.tvFocusTarget(), onClick = onRefreshQr) {
                             Text(if (pairingUrl.isNotBlank()) "刷新二维码" else "重试", color = VioletBright)
                         }
-                        TextButton(onClick = {
+                        TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                             qrOpen = false
                             focusManualHost = true
                         }) { Text("手动输入", color = Ink) }
@@ -912,14 +918,14 @@ private fun LoginCard(
                 ) {
                     Icon(Icons.Filled.QrCodeScanner, null, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("扫描配置二维码", color = Ink, fontSize = TypeScale.sp11)
+                    Text("扫描配置二维码", color = Ink, fontSize = TypeScale.sp14)
                 }
             }
             FocusSurface(Modifier.width(96.dp).height(34.dp), corner = 17.dp, onClick = onHelp) { focused ->
                 Box(
                     Modifier.fillMaxSize().background(if (focused) Color(0x2EFFFFFF) else Color(0x12FFFFFF), RoundedCornerShape(17.dp)),
                     contentAlignment = Alignment.Center,
-                ) { Text("帮助", color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp11) }
+                ) { Text("帮助", color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp14) }
             }
         }
 

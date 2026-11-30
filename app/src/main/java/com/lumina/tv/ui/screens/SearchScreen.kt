@@ -1,5 +1,15 @@
 package com.lumina.tv.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+
+import com.lumina.tv.ui.components.TvFocusBoundary
+
+import com.lumina.tv.ui.components.requestTvFocus
+
+import com.lumina.tv.ui.theme.TvSafeArea
+
+import com.lumina.tv.ui.theme.TvTypeFloor
+
 import com.lumina.tv.data.catchingRequest
 
 import androidx.activity.compose.BackHandler
@@ -47,7 +57,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -185,12 +195,12 @@ fun SearchScreen(
             for (attempt in 0 until 3) {
                 withFrameNanos { }
                 if (!searchGeneration.accepts(searchTicket)) break
-                runCatching { requester.requestFocus() }
+                requester.requestTvFocus()
                 withFrameNanos { }
                 restored = if (index >= 0) focusedHistoryEntry == entry else inputHasFocus
                 if (restored) break
             }
-            if (!restored && searchGeneration.accepts(searchTicket)) runCatching { inputFocus.requestFocus() }
+            if (!restored && searchGeneration.accepts(searchTicket)) inputFocus.requestTvFocus()
         }
         pendingHistoryFocus = null
     }
@@ -201,7 +211,7 @@ fun SearchScreen(
 
     LaunchedEffect(Unit) {
         AppRuntime.screenLabel = "搜索"
-        runCatching { inputFocus.requestFocus() }
+        inputFocus.requestTvFocus()
     }
     DisposableEffect(latestLoader) {
         onDispose { latestLoader.cancel() }
@@ -387,8 +397,9 @@ fun SearchScreen(
         if (unwatchedOnly) add("未看")
     }.joinToString(" · ")
 
+    TvFocusBoundary(entry = inputFocus, modifier = Modifier.fillMaxSize()) {
     Column(
-        Modifier.fillMaxSize().padding(horizontal = 40.dp, vertical = 28.dp),
+        Modifier.fillMaxSize().padding(horizontal = TvSafeArea.horizontal(40.dp), vertical = TvSafeArea.vertical(28.dp)),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -403,7 +414,7 @@ fun SearchScreen(
                     if (keyword.isNotEmpty()) FocusSurface(Modifier.width(42.dp).height(42.dp), corner = 21.dp,
                         onClick = { invalidateSearchFocus(); keyword = "" }) { focused ->
                         Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color.Transparent), contentAlignment = Alignment.Center) {
-                            Text("清除", color = TextSub, fontSize = 11.sp)
+                            Text("清除", color = TextSub, fontSize = TvTypeFloor.Body)
                         }
                     }
                 },
@@ -424,13 +435,13 @@ fun SearchScreen(
             FocusSurface(Modifier.height(52.dp).width(96.dp), corner = 16.dp,
                 onClick = { submitSearch() }) { focused ->
                 Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
-                    Text("搜索", color = TextMain, fontSize = 13.sp)
+                    Text("搜索", color = TextMain, fontSize = TvTypeFloor.Body)
                 }
             }
             Spacer(Modifier.width(10.dp))
             FocusSurface(Modifier.height(52.dp).width(96.dp), corner = 16.dp, onClick = onBack) { focused ->
                 Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
-                    Text("返回", color = TextMain, fontSize = 13.sp)
+                    Text("返回", color = TextMain, fontSize = TvTypeFloor.Body)
                 }
             }
         }
@@ -456,7 +467,7 @@ fun SearchScreen(
                     FocusSurface(Modifier.padding(top = 8.dp).height(42.dp).width(112.dp), corner = 12.dp,
                         onClick = { if (appendError != null) retryAppend() else submitSearch() }) { focused ->
                         Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
-                            Text("重试", color = TextMain, fontSize = 13.sp)
+                            Text("重试", color = TextMain, fontSize = TvTypeFloor.Body)
                         }
                     }
                 }
@@ -465,7 +476,7 @@ fun SearchScreen(
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("找到 ${visibleResults.size} 个结果", color = TextMain, fontSize = 14.sp)
                     Spacer(Modifier.width(12.dp))
-                    Text(filterDescription, color = TextSub, fontSize = 11.sp)
+                    Text(filterDescription, color = TextSub, fontSize = TvTypeFloor.Secondary)
                 }
                 if (visibleResults.isEmpty()) {
                     when {
@@ -478,7 +489,7 @@ fun SearchScreen(
                                     corner = 12.dp, onClick = { retryAppend() }) { focused ->
                                     Box(Modifier.background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF))
                                         .padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                        Text("继续搜索", color = TextMain, fontSize = 13.sp)
+                                        Text("继续搜索", color = TextMain, fontSize = TvTypeFloor.Body)
                                     }
                                 }
                             }
@@ -512,11 +523,11 @@ fun SearchScreen(
                                     Modifier.width(150.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    Text(errorPresentation.append.orEmpty(), color = TextSub, fontSize = 11.sp)
+                                    Text(errorPresentation.append.orEmpty(), color = TextSub, fontSize = TvTypeFloor.Secondary)
                                     FocusSurface(Modifier.padding(top = 6.dp).height(38.dp).width(112.dp), corner = 12.dp,
                                         onClick = { retryAppend() }) { focused ->
                                         Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
-                                            Text("重试", color = TextMain, fontSize = 12.sp)
+                                            Text("重试", color = TextMain, fontSize = TvTypeFloor.Body)
                                         }
                                     }
                                 }
@@ -536,11 +547,12 @@ fun SearchScreen(
                 ) {
                     if (history.isNotEmpty()) {
                         item(key = "search-history-heading", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                            Text("最近搜索", color = TextSub, fontSize = 12.sp)
+                            Text("最近搜索", color = TextSub, fontSize = 16.sp)
                         }
                         items(history, key = { searchHistoryItemKey(it) }) { entry ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 FilterChip(entry.take(12), false,
+                                    maxLines = 3,
                                     modifier = Modifier.weight(1f).heightIn(min = 40.dp)
                                         .focusRequester(historyRequesters.getValue(entry))
                                         .semantics { contentDescription = "搜索历史：$entry" },
@@ -585,7 +597,7 @@ fun SearchScreen(
                                     Box(
                                         Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF)),
                                         contentAlignment = Alignment.Center,
-                                    ) { Text("重试", color = TextMain, fontSize = 13.sp) }
+                                    ) { Text("重试", color = TextMain, fontSize = TvTypeFloor.Body) }
                                 }
                             }
                             else -> EmptyView("暂无最近添加内容")
@@ -594,6 +606,7 @@ fun SearchScreen(
                 }
             }
         }
+    }
     }
 }
 
@@ -663,7 +676,7 @@ internal fun searchFailureMessage(error: Throwable): String {
 }
 
 @Composable
-private fun FilterChip(label: String, active: Boolean, modifier: Modifier = Modifier, onFocused: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun FilterChip(label: String, active: Boolean, modifier: Modifier = Modifier, maxLines: Int = 1, onFocused: (() -> Unit)? = null, onClick: () -> Unit) {
     FocusSurface(
         modifier.heightIn(min = 32.dp).widthIn(min = 54.dp).padding(horizontal = 0.dp),
         corner = 16.dp, scaleTo = 1f,
@@ -671,7 +684,7 @@ private fun FilterChip(label: String, active: Boolean, modifier: Modifier = Modi
         onFocused = onFocused, onClick = onClick,
     ) {
         Box(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-            Text(label, color = if (active) Accent else TextMain, fontSize = 10.sp, maxLines = 1)
+            Text(label, color = if (active) Accent else TextMain, fontSize = TvTypeFloor.Body, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         }
     }
 }

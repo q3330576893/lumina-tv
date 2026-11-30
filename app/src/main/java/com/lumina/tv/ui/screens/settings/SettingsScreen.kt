@@ -1,5 +1,12 @@
 package com.lumina.tv.ui.screens.settings
 
+import com.lumina.tv.ui.components.tvFocusTarget
+import com.lumina.tv.ui.components.TvFocusBoundary
+
+import com.lumina.tv.ui.components.requestTvFocus
+
+import com.lumina.tv.ui.theme.TvSafeArea
+
 import com.lumina.tv.ui.theme.TypeScale
 
 import androidx.compose.animation.AnimatedContent
@@ -42,7 +49,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -94,11 +101,11 @@ fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
     LaunchedEffect(Unit) {
         delay(120)
         if (focusedRowKeys[selectedCategory] == null) {
-            runCatching { railRequester.requestFocus() }
+            railRequester.requestTvFocus()
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    TvFocusBoundary(entry = contentFirstRequester, navigation = railRequester, modifier = Modifier.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -111,8 +118,8 @@ fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
                 Modifier
                     .fillMaxSize()
                     .padding(
-                        horizontal = SettingsTokens.PagePaddingH,
-                        vertical = SettingsTokens.PagePaddingV,
+                        horizontal = TvSafeArea.horizontal(SettingsTokens.PagePaddingH),
+                        vertical = TvSafeArea.vertical(SettingsTokens.PagePaddingV),
                     ),
                 contentAlignment = Alignment.TopCenter,
             ) {
@@ -226,7 +233,7 @@ fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
         if (focusEpoch != epochAtSwitch) return@LaunchedEffect
         val key = focusedRowKeys[selectedCategory]
         if (key == null) {
-            runCatching { railRequester.requestFocus() }
+            railRequester.requestTvFocus()
             return@LaunchedEffect
         }
         val index = SettingsFocusMemory.rowIndices[key] ?: 0
@@ -235,7 +242,7 @@ fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
         val state = listStates.getValue(selectedCategory)
         val scrolled = runCatching { state.scrollToItem(index, scrollOffset) }.isSuccess
         if (!scrolled) {
-            if (focusEpoch == epochAtSwitch) runCatching { railRequester.requestFocus() }
+            if (focusEpoch == epochAtSwitch) railRequester.requestTvFocus()
             return@LaunchedEffect
         }
         withFrameNanos { }
@@ -245,8 +252,8 @@ fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
         withFrameNanos { }
         if (focusEpoch != epochAtSwitch) return@LaunchedEffect
         val currentRequester = focusRequesters[key]
-        val restored = currentRequester != null && runCatching { currentRequester.requestFocus() }.isSuccess
-        if (!restored && focusEpoch == epochAtSwitch) runCatching { railRequester.requestFocus() }
+        val restored = currentRequester != null && currentRequester.requestTvFocus(contentFirstRequester, railRequester)
+        if (!restored && focusEpoch == epochAtSwitch) railRequester.requestTvFocus()
     }
 }
 
@@ -270,7 +277,7 @@ private fun SettingsCategoryRail(
                 val selected = category == selectedCategory
                 var focused by remember(category.key) { mutableStateOf(false) }
                 Row(
-                    Modifier.fillMaxWidth().height(44.dp)
+                    Modifier.fillMaxWidth().height(44.dp).tvFocusTarget()
                         .then(if (category == selectedCategory) Modifier.focusRequester(selectedRequester) else Modifier)
                         .focusProperties { if (category == selectedCategory) right = contentRequester }
                         .onFocusChanged {

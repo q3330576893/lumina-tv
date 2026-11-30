@@ -1,5 +1,8 @@
 package com.lumina.tv.ui.screens.settings
 
+import com.lumina.tv.ui.components.tvFocusTarget
+import com.lumina.tv.ui.components.requestTvFocus
+
 import com.lumina.tv.ui.theme.TypeScale
 
 import androidx.compose.foundation.background
@@ -11,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.lumina.tv.ui.components.TvFocusAlertDialog as AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,12 +78,12 @@ fun SettingsAccount(
         var restored = false
         for (attempt in 0 until 3) {
             withFrameNanos { }
-            runCatching { requesters[target]?.requestFocus() }
+            requesters[target]?.requestTvFocus()
             withFrameNanos { }
             restored = focusedAccountKey == target
             if (restored) break
         }
-        if (!restored) runCatching { firstFocusRequester.requestFocus() }
+        if (!restored) firstFocusRequester.requestTvFocus()
         pendingFocusKey = null
     }
 
@@ -97,14 +100,14 @@ fun SettingsAccount(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                     val saved = AppRuntime.renameSavedServer(url, renameServerText, renameSession)
                     savedServers = prefs?.savedServers().orEmpty()
                     if (saved) renameServerUrl = null
                     else accountError = prefs?.credentialStorageError ?: "保存服务器名称失败，请重试。"
                 }) { Text("保存") }
             },
-            dismissButton = { TextButton(onClick = { renameServerUrl = null }) { Text("取消") } },
+            dismissButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { renameServerUrl = null }) { Text("取消") } },
         )
     }
     if (showLogoutConfirmation) {
@@ -113,12 +116,12 @@ fun SettingsAccount(
             title = { Text("退出 / 更换账号") },
             text = { Text("确定退出当前账号并返回登录页面吗？") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                     showLogoutConfirmation = false
                     onLogout()
                 }) { Text("退出") }
             },
-            dismissButton = { TextButton(onClick = { showLogoutConfirmation = false }) { Text("取消") } },
+            dismissButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { showLogoutConfirmation = false }) { Text("取消") } },
         )
     }
 
@@ -126,7 +129,7 @@ fun SettingsAccount(
         onDismissRequest = { accountError = null },
         title = { Text("操作未完成") },
         text = { Text(accountError.orEmpty()) },
-        confirmButton = { TextButton(onClick = { accountError = null }) { Text("确定") } },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { accountError = null }) { Text("确定") } },
     )
 
     LazyColumn(state = listState, modifier = modifier) {

@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens.settings
 
+import com.lumina.tv.ui.components.requestTvFocus
+
 import com.lumina.tv.ui.theme.TypeScale
 
 import androidx.compose.animation.AnimatedVisibility
@@ -25,7 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material3.AlertDialog
+import com.lumina.tv.ui.components.TvFocusAlertDialog as AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,7 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
+import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -137,7 +139,7 @@ fun SettingsBackend(
                         .onFocusChanged { disclosureFocused = it.isFocused; if (it.isFocused) onFocused("compat:sourcePreferences") }
                         .background(if (disclosureFocused) ThemeRuntime.frostStrongTint else Color.Transparent, disclosureShape)
                         .clickable {
-                            if (sourcePreferencesExpanded) disclosureRequester.requestFocus()
+                            if (sourcePreferencesExpanded) disclosureRequester.requestTvFocus()
                             sourcePreferencesExpanded = !sourcePreferencesExpanded
                         },
                 ) {

@@ -105,10 +105,10 @@ object M15Checks {
         check("fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.96f)" in picker)
         check("exit = ExitTransition.None" in picker && "expandVertically" !in picker && "shrinkVertically" !in picker)
         check("val initialKey = entries.firstOrNull()?.first" in picker)
-        check("withFrameNanos { }\n            initialKey?.let { catchingRequest { requesters.getValue(it).requestFocus() } }" in picker)
+        check("withFrameNanos { }\n            initialKey?.let { requesters.getValue(it).requestTvFocus() }" in picker)
         val returnFocus = functionBlock(detail, "LaunchedEffect(showSourceMenu)")
-        check("delay(120)" in returnFocus && "sourceFocus.requestFocus()" in returnFocus)
-        val page = detail.substringAfter("Column(Modifier.fillMaxSize().padding(top = 40.dp))")
+        check("delay(120)" in returnFocus && "sourceFocus.requestTvFocus(playFocus)" in returnFocus)
+        val page = detail.substringAfter("Column(Modifier.fillMaxSize().padding(top = TvSafeArea.vertical(40.dp)))")
             .substringBefore("if (showTrackSheet && it0 != null)")
         for (line in page.lines().filter { "showSourceMenu" in it }) {
             check(line.trim() == "onClick = { showSourceMenu = true },")

@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.theme.TvTypeFloor
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -91,7 +93,7 @@ fun SplashScreen(serverName: String, modifier: Modifier = Modifier) {
             Text(
                 "正在连接 ${serverName.ifBlank { "Emby" }}",
                 color = TextSub,
-                fontSize = 11.sp,
+                fontSize = TvTypeFloor.Secondary,
             )
         }
 
