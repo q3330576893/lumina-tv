@@ -2,10 +2,13 @@ package com.lumina.tv
 
 import android.app.Application
 import com.lumina.tv.diag.AppLog
+import com.lumina.tv.data.LuminaUserAgent
+import com.lumina.tv.data.luminaUserAgentInterceptor
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import okhttp3.OkHttpClient
 
 /** Process-wide image loader shared by every Compose surface. */
 class LuminaApp : Application(), ImageLoaderFactory {
@@ -17,6 +20,9 @@ class LuminaApp : Application(), ImageLoaderFactory {
 
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
+            .okHttpClient(OkHttpClient.Builder()
+                .addInterceptor(luminaUserAgentInterceptor(LuminaUserAgent.VALUE))
+                .build())
             .respectCacheHeaders(false)
             .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
             .diskCache {

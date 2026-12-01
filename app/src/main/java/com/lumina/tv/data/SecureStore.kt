@@ -4,8 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.util.Base64
 import com.lumina.tv.diag.PageLog
+import com.lumina.tv.diag.redactDiagnosticSecrets
+import org.json.JSONArray
+import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -16,6 +20,7 @@ import javax.crypto.spec.GCMParameterSpec
 object SecureStore {
     internal const val PREFIX = "enc_"
     private const val ALIAS = "lumina_secure_v1"
+    private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
@@ -36,7 +41,7 @@ object SecureStore {
     @Synchronized
     fun put(key: String, value: String): Boolean = try {
         val sp = checkNotNull(preferences)
-        val encoded = checkNotNull(encrypt(value))
+        val encoded = checkNotNull(encryptCredential(key, value, ::encrypt))
         // Confirm persistence before Prefs removes the only legacy plaintext copy.
         check(sp.edit().putString(PREFIX + key, encoded).commit())
         true
@@ -57,7 +62,18 @@ object SecureStore {
         val ciphertext = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         Base64.encodeToString(iv + ciphertext, Base64.NO_WRAP)
     } catch (e: Exception) {
-        failed("encrypt", e)
+        failed("encrypt", e, value)
+        // Only discard a provably invalid key. Transient failures must not destroy other records.
+        if (generateSequence<Throwable>(e) { it.cause }.take(8)
+                .any { it is KeyPermanentlyInvalidatedException }) {
+            try {
+                checkNotNull(keyStore).deleteEntry(ALIAS)
+                PageLog.add("secureStore op=deleteInvalidatedAlias result=true")
+            } catch (resetError: Exception) {
+                failed("deleteInvalidatedAlias", resetError)
+            }
+        }
+        // encryptCredential retries once, recreating an invalidated alias on the next attempt.
         null
     }
 
@@ -82,7 +98,7 @@ object SecureStore {
             cipher.init(Cipher.DECRYPT_MODE, secretKey(create = false), GCMParameterSpec(TAG_BITS, iv))
             String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES), Charsets.UTF_8)
         } catch (e: Exception) {
-            failed("decrypt", e)
+            failed("decrypt", e, encoded)
             null
         }
     }
@@ -108,23 +124,57 @@ object SecureStore {
 
     // Only called inside the guarded public operations above.
     private fun secretKey(create: Boolean): SecretKey {
-        val store = keyStore ?: KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val store = keyStore ?: KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             .also { keyStore = it }
         val existing = store.getKey(ALIAS, null)
         if (existing is SecretKey) return existing
         check(create && existing == null)
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).apply {
             init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)
                 .setRandomizedEncryptionRequired(true)
+                .setUserAuthenticationRequired(false)
                 .build())
         }.generateKey()
     }
 
-    private fun failed(op: String, error: Exception) {
-        // Exception messages may contain provider inputs; log the type only.
-        runCatching { PageLog.add("secureStore op=$op failed=${error.javaClass.simpleName}") }
+    private fun failed(op: String, error: Exception, sensitiveInput: String = "") {
+        runCatching {
+            PageLog.add(secureStoreFailureLog(op, error,
+                hasKey = runCatching {
+                    (keyStore ?: KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }).containsAlias(ALIAS)
+                }.getOrDefault(false),
+                provider = runCatching { KeyStore.getInstance(ANDROID_KEYSTORE).provider.name }.getOrNull(),
+                sensitiveInput = sensitiveInput))
+        }
     }
+}
+
+/** Redact inputs (including individual JSON fields) before truncation or publication. */
+internal fun secureStoreFailureLog(
+    op: String, error: Throwable, hasKey: Boolean, provider: String?, sensitiveInput: String = "",
+): String {
+    val secrets = mutableListOf(sensitiveInput)
+    fun collect(value: Any?) {
+        when (value) {
+            is JSONObject -> value.keys().forEach { collect(value.opt(it)) }
+            is JSONArray -> (0 until value.length()).forEach { collect(value.opt(it)) }
+            is String -> secrets.add(value)
+        }
+    }
+    runCatching {
+        when (sensitiveInput.trimStart().firstOrNull()) {
+            '{' -> collect(JSONObject(sensitiveInput))
+            '[' -> collect(JSONArray(sensitiveInput))
+        }
+    }
+    var message = error.message.orEmpty()
+    secrets.filter(String::isNotBlank).sortedByDescending(String::length).forEach {
+        message = message.replace(it, "***").replace(JSONObject.quote(it).removeSurrounding("\""), "***")
+    }
+    message = redactDiagnosticSecrets(message).replace('\n', ' ').replace('\r', ' ').take(120)
+    return "secureStore op=$op type=${error.javaClass.simpleName}" +
+        " hasKey=$hasKey provider=$provider cause=${error.cause?.javaClass?.simpleName} msg=$message"
 }

@@ -9,6 +9,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import android.util.Log
 import android.view.Surface
 import com.lumina.tv.data.MediaStream
+import com.lumina.tv.BuildConfig
+import com.lumina.tv.data.LuminaUserAgent
+import com.lumina.tv.data.sourceUserAgent
 import com.lumina.tv.data.nativePlaybackHeaders
 import com.lumina.tv.diag.PageLog
 import dev.jdtech.mpv.MPVLib
@@ -455,6 +458,7 @@ class MpvPlayerController internal constructor(
                     applyMpvRenderOption(key, value, engine::setOptionString) { appendMpvLog(it) }
                 } else engine.setOptionString(key, value)
             }
+            check(engine.setOptionString("user-agent", LuminaUserAgent.VALUE) >= 0) { "mpv 无法设置请求 User-Agent" }
             if (anime4k.shaderPaths.isNotEmpty() && !software) {
                 engine.setOptionString("hwdec", "mediacodec-copy")
                 engine.setOptionString("gpu-api", "opengl")
@@ -727,7 +731,9 @@ class MpvPlayerController internal constructor(
         pendingPositionMs = startPositionMs?.coerceAtLeast(0L)
         pauseIntent = paused
         this.subtitleUrls = subtitleUrls.toList()
-        requestHeaders = nativePlaybackHeaders(headers)
+        requestHeaders = nativePlaybackHeaders(headers).filterKeys {
+            !it.equals(LuminaUserAgent.VERSION_HEADER, ignoreCase = true)
+        } + (LuminaUserAgent.VERSION_HEADER to BuildConfig.VERSION_NAME)
         startPhysicalLoad(load)
     }
 
@@ -757,6 +763,10 @@ class MpvPlayerController internal constructor(
         applyAspectMode(load)
         pendingSubtitles = subtitleUrls
         runCatching {
+            val uaApplied = applyMpvUserAgent(requestHeaders.sourceUserAgent() ?: LuminaUserAgent.VALUE,
+                load.engine::setPropertyString, load.engine::setOptionString, load.engine::getPropertyString)
+            PageLog.add("mpv ua applied=$uaApplied source=${if (requestHeaders.sourceUserAgent() == null) "default" else "source-override"}")
+            check(uaApplied) { "mpv 无法确认请求 User-Agent" }
             val headerResult = applyMpvHttpHeaders(
                 requestHeaders,
                 load.engine::setOptionString,

@@ -12,6 +12,7 @@ internal class SessionStore(
     private val encrypt: (String) -> String? = SecureStore::encrypt,
     private val decrypt: (String) -> String? = SecureStore::decrypt,
     private val legacy: (String) -> String? = { SecureStore.get(it) ?: sp.getString(it, null) },
+    private val log: (String) -> Unit = PageLog::add,
 ) {
     @Volatile var lastError: String? = null
         private set
@@ -54,11 +55,18 @@ internal class SessionStore(
         val json = JSONObject().put("version", 2).put("generation", UUID.randomUUID().toString())
             .put("baseUrl", session.baseUrl).put("token", session.token).put("userId", session.userId)
             .put("userName", session.userName).put("serverName", session.serverName).toString()
-        // Do not touch the old record until encryption has succeeded, even for a new login.
-        val ciphertext = checkNotNull(encrypt(json)?.takeIf(String::isNotBlank)) { "Session encryption failed" }
-        val edit = sp.edit().putString(KEY, "enc:$ciphertext").putString(CHECKSUM, checksum(json))
+        val ciphertext = encryptCredential(KEY, json, encrypt, log)
+        // Both modes commit the complete identity and checksum together. Disk failures never trigger fallback.
+        val stored = if (ciphertext != null) "enc:$ciphertext" else "plain:$json"
+        val edit = sp.edit().putString(KEY, stored).putString(CHECKSUM, checksum(json))
         edit.remove(DRAFT_URL).remove(DRAFT_USER).remove(DRAFT_NAME)
-        if (!edit.commit()) {
+        if (ciphertext == null || sp.contains(CREDENTIAL_FALLBACK_FLAG)) {
+            edit.putBoolean(CREDENTIAL_FALLBACK_FLAG, ciphertext == null || sp.contains(SAVED_SERVERS_FALLBACK))
+        }
+        if (ciphertext == null && hasLegacyFields()) removeLegacy(edit)
+        val committed = edit.commit()
+        log("secret stage=${if (ciphertext != null) "encryptedCommit" else "fallbackCommit"} key=$KEY result=$committed")
+        if (!committed) {
             failed("write", IllegalStateException("Session commit failed"))
             return false
         }
@@ -67,7 +75,9 @@ internal class SessionStore(
             // legacy field out of that first editor until the encrypted record is confirmed durable.
             val cleanup = sp.edit()
             removeLegacy(cleanup)
-            if (!cleanup.commit()) {
+            val removed = cleanup.commit()
+            log("secret stage=removeLegacy key=$KEY result=$removed")
+            if (!removed) {
                 failed("write_cleanup", IllegalStateException("Session legacy cleanup failed"))
                 return false
             }
@@ -80,8 +90,13 @@ internal class SessionStore(
     fun clear(loginUrl: String = "", loginUser: String = ""): Boolean = runCatching {
         val edit = sp.edit().putString(KEY, "none").remove(CHECKSUM)
         removeLegacy(edit)
+        if (sp.contains(CREDENTIAL_FALLBACK_FLAG)) {
+            edit.putBoolean(CREDENTIAL_FALLBACK_FLAG, sp.contains(SAVED_SERVERS_FALLBACK))
+        }
         edit.putString(DRAFT_URL, loginUrl).putString(DRAFT_USER, loginUser).remove(DRAFT_NAME)
-        if (!edit.commit()) {
+        val cleared = edit.commit()
+        log("secret stage=clear key=$KEY result=$cleared")
+        if (!cleared) {
             failed("clear", IllegalStateException("Session clear failed"))
             return false
         }
@@ -96,8 +111,8 @@ internal class SessionStore(
     private fun hasLegacyFields(): Boolean = LEGACY_KEYS.any { sp.contains(it) || sp.contains(SecureStore.PREFIX + it) }
 
     private fun failed(operation: String, error: Throwable) {
-        lastError = "无法安全保存登录凭据，请检查设备安全存储后重试。"
-        runCatching { PageLog.add("sessionStore op=$operation failed=${error.javaClass.simpleName}") }
+        lastError = "无法保存登录凭据，请检查设备存储后重试。"
+        runCatching { log("sessionStore op=$operation failed=${error.javaClass.simpleName}") }
     }
 
     companion object {

@@ -68,6 +68,7 @@ object TmdbClient {
 
 
     private val http: OkHttpClient = OkHttpClient.Builder()
+        .addInterceptor(luminaUserAgentInterceptor())
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
         .build()
@@ -263,7 +264,7 @@ object TmdbClient {
         currentCoroutineContext().ensureActive()
         val started = System.currentTimeMillis()
         val req = try {
-            Request.Builder().url(url).header("User-Agent", "LuminaTV/1.3").build()
+            Request.Builder().url(url).header("User-Agent", LuminaUserAgent.VALUE).build()
         } catch (failure: Exception) {
             lastRequestFailure = "request_error:${failure.javaClass.simpleName}"
             NetLog.add(started, "GET", url, System.currentTimeMillis() - started, null, failure.javaClass.simpleName)

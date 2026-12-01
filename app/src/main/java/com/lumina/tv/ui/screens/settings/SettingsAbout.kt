@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.lumina.tv.BuildConfig
 import com.lumina.tv.CrashHandler
 import com.lumina.tv.data.UpdateCheckHttp
+import com.lumina.tv.data.LuminaUserAgent
 import com.lumina.tv.data.readCancellable
 import com.lumina.tv.ui.components.DiagExportDialog
 import com.lumina.tv.ui.screens.exportDiagnosticBundle
@@ -113,7 +114,7 @@ fun SettingsAbout(
                                 val request = Request.Builder()
                                     .url("https://api.github.com/repos/q3330576893/lumina-tv/releases/latest")
                                     .header("Accept", "application/vnd.github+json")
-                                    .header("User-Agent", "LuminaTV/${BuildConfig.VERSION_NAME}")
+                                    .header("User-Agent", LuminaUserAgent.VALUE)
                                     .build()
                                 UpdateCheckHttp.client.readCancellable(request) { response ->
                                     if (!response.isSuccessful) error("HTTP ${response.code}")

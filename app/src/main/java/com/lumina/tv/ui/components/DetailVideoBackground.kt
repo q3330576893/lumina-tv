@@ -39,6 +39,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.lumina.tv.data.PreviewVideoCache
+import com.lumina.tv.data.LuminaUserAgent
+import com.lumina.tv.data.luminaUserAgentInterceptor
+import com.lumina.tv.data.logSourceUserAgent
+import com.lumina.tv.data.sourceUserAgent
 import com.lumina.tv.data.PreviewCacheRecovery
 import com.lumina.tv.data.previewResourceKey
 import com.lumina.tv.data.catchingRequest
@@ -228,12 +232,14 @@ private fun DetailVideoPlayback(
                         PreviewVideoCache.remove(context, mediaKey)
                     }
                     val httpClient = requestClient ?: OkHttpClient.Builder()
+                        .addInterceptor(luminaUserAgentInterceptor())
                         .connectTimeout(4, TimeUnit.SECONDS)
                         .readTimeout(30, TimeUnit.SECONDS)
                         .build()
                     val httpFactory = OkHttpDataSource.Factory(httpClient)
-                        .setUserAgent(PREVIEW_USER_AGENT)
+                        .setUserAgent(LuminaUserAgent.VALUE.takeIf { requestHeaders.sourceUserAgent() == null })
                         .setDefaultRequestProperties(requestHeaders)
+                    logSourceUserAgent(requestHeaders)
                     val upstream = DefaultDataSource.Factory(context, httpFactory)
                     val dataSourceFactory = if (usingCache) {
                         CacheDataSource.Factory()
@@ -373,6 +379,7 @@ object VideoSourceProbe {
     private val cache = ConcurrentHashMap<PreviewProbeCacheKey, Cached>()
     private val client by lazy {
         OkHttpClient.Builder()
+            .addInterceptor(luminaUserAgentInterceptor())
             .connectTimeout(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .readTimeout(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .callTimeout(PROBE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -393,7 +400,7 @@ object VideoSourceProbe {
             cache[key]?.takeIf { now - it.atMs < CACHE_TTL_MS }?.let { return it.result }
             val result = catchingRequest {
                 val builder = Request.Builder().url(url)
-                    .header("User-Agent", PREVIEW_USER_AGENT)
+                    .header("User-Agent", LuminaUserAgent.VALUE)
                 if (!url.contains(".m3u8", true)) builder.header("Range", "bytes=0-511")
                 headerSnapshot.forEach { (name, value) -> builder.header(name, value) }
                 withRequestBudget(PROBE_TIMEOUT_SECONDS * 1000L) {
@@ -456,4 +463,3 @@ private const val PROBE_TIMEOUT_SECONDS = 3L
 private const val PROBE_BYTES = 512L
 private const val CACHE_TTL_MS = 120_000L
 private const val HLS_FIRST_FRAME_TIMEOUT_MS = 5_000L
-private const val PREVIEW_USER_AGENT = "LuminaTV/1.5 (Android)"

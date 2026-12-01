@@ -2,6 +2,7 @@ package com.lumina.tv.player
 
 import androidx.media3.common.PlaybackException
 import com.lumina.tv.data.ORIGIN_AUTH_RESPONSE_HEADER
+import com.lumina.tv.data.LuminaUserAgent
 import com.lumina.tv.data.isSameOrigin
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
@@ -121,7 +122,7 @@ object PlaybackRangeProbe {
     suspend fun probe(url: String, headers: Map<String, String>, playbackClient: OkHttpClient): JSONObject = suspendCancellableCoroutine { continuation ->
         val started = System.nanoTime() / 1_000_000L
         val request = runCatching {
-            Request.Builder().url(url).header("Range", "bytes=0-1023").header("User-Agent", "LuminaTV/1.5 (Android)").apply {
+            Request.Builder().url(url).header("Range", "bytes=0-1023").header("User-Agent", LuminaUserAgent.VALUE).apply {
                 headers.forEach { (name, value) -> header(name, value) }
             }.build()
         }.getOrElse {

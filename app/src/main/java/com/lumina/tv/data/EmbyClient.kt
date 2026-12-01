@@ -142,6 +142,7 @@ class EmbyClient(
         private set
     private val http: OkHttpClient = OkHttpClient.Builder()
         .originAuthentication { OriginCredentials(baseUrl, authHeader()) }
+        .addInterceptor(luminaUserAgentInterceptor(LuminaUserAgent.VALUE))
         .addInterceptor { chain ->
             val started = System.currentTimeMillis()
             val request = chain.request()
@@ -199,6 +200,7 @@ class EmbyClient(
 
     val previewHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor(luminaUserAgentInterceptor())
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .originAuthentication { OriginCredentials(baseUrl, authHeader()) }
@@ -208,6 +210,7 @@ class EmbyClient(
     /** Main playback, HLS children and diagnostics share the same per-hop credential boundary. */
     val playbackHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor(luminaUserAgentInterceptor())
             .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

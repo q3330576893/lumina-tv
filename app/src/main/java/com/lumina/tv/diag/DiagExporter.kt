@@ -77,6 +77,9 @@ object DiagExporter {
     internal fun withMpvRendering(meta: JSONObject, rendering: JSONObject?): JSONObject =
         meta.put("mpv", rendering ?: mpvRenderDiagnostic(emptyMap()))
 
+    internal fun withCredentialStorage(meta: JSONObject): JSONObject =
+        meta.put("credentialStorage", AppRuntime.prefs?.credentialStorage ?: "failed")
+
     fun baseMeta(context: Context, outcome: String, mpvRendering: JSONObject? = null): JSONObject {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -85,6 +88,7 @@ object DiagExporter {
         manager?.defaultDisplay?.getRealMetrics(metrics)
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
         return withMpvRendering(JSONObject(), mpvRendering)
+            .also { withCredentialStorage(it) }
             .put("app", JSONObject()
                 .put("versionName", BuildConfig.VERSION_NAME)
                 .put("versionCode", if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode)
@@ -116,7 +120,7 @@ object DiagExporter {
                 .takeIf { it.matches(Regex("[0-9a-f]{64}")) }
         }.getOrNull()
         return runCatching {
-            JSONObject(metaJson).put("buildIdentity", JSONObject()
+            withCredentialStorage(JSONObject(metaJson)).put("buildIdentity", JSONObject()
                 .put("baseApkSha256", apkSha ?: JSONObject.NULL)
                 .put("r8MappingSha256", mappingSha ?: JSONObject.NULL)
                 .put("state", if (apkSha != null && mappingSha != null) "bound" else "incomplete"))

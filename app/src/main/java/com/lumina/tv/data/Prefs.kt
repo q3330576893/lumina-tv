@@ -36,6 +36,7 @@ class Prefs internal constructor(
     private val trackIdentity: (MediaSource?, TrackMemoryType) -> TrackMemoryIdentity = { source, type ->
         trackMemoryIdentity(source, type.name)
     },
+    private val secretLog: (String) -> Unit = PageLog::add,
 ) {
     constructor(context: Context) : this(context.getSharedPreferences("lumina_prefs", Context.MODE_PRIVATE))
 
@@ -49,12 +50,26 @@ class Prefs internal constructor(
     }
     private val sessionStore = SessionStore(sp, encrypt, decrypt, legacy = { key ->
         getSecret(key, if (key == "server_name") "Emby" else "")
-    })
+    }, log = secretLog)
     private var failedServerName: String? = null
     private var secretStorageError: String? = null
 
     val credentialStorageError: String?
         get() = sessionStore.lastError ?: secretStorageError
+
+    /** Metadata only: never decrypt or export credential values to describe storage. */
+    val credentialStorage: String
+        get() = when {
+            credentialStorageError != null -> "failed"
+            credentialFallback -> "fallback"
+            sp.contains(SecureStore.PREFIX + "saved_servers") ||
+                sp.getString(SessionStore.KEY, null)?.startsWith("enc:") == true -> "encrypted"
+            else -> "failed"
+        }
+
+    val credentialFallback: Boolean
+        get() = sp.contains(SAVED_SERVERS_FALLBACK) || hasPlainSession(sp) ||
+            sp.getBoolean(CREDENTIAL_FALLBACK_FLAG, false)
 
     init {
         if (sp.contains("end_skip_seconds")) {
@@ -69,26 +84,58 @@ class Prefs internal constructor(
 
     private fun getSecret(key: String, default: String = ""): String =
         sp.getString(SecureStore.PREFIX + key, null)?.let { runCatching { decrypt(it) }.getOrNull() }
+            ?: sp.getString("fallback_plain_$key", null)
             ?: sp.getString(key, default) ?: default
 
-    private fun writeEncryptedSecret(key: String, value: String): Boolean =
-        encrypt(value)?.takeIf(String::isNotBlank)?.let { ciphertext ->
-            sp.edit().putString(SecureStore.PREFIX + key, ciphertext).commit()
-        } ?: false
+    private fun writeEncryptedSecret(key: String, value: String): Boolean {
+        val ciphertext = encryptCredential(key, value, encrypt, secretLog)
+        if (ciphertext == null) return false
+        return commitSecret(key, "encryptedCommit", sp.edit().putString(SecureStore.PREFIX + key, ciphertext))
+    }
 
+    private fun commitSecret(key: String, stage: String, edit: SharedPreferences.Editor): Boolean =
+        edit.commit().also { secretLog("secret stage=$stage key=$key result=$it") }
+
+    @Synchronized
     private fun putSecret(key: String, value: String): Boolean = runCatching {
-        check(writeEncryptedSecret(key, value)) { "Secret encryption or commit failed" }
-        // A failed encryption/commit must leave the only legacy copy available for retry.
-        if (sp.contains(key)) check(sp.edit().remove(key).commit())
-        check(sp.edit().putBoolean("secret_migrated_v1_$key", true).commit())
+        val ciphertext = encryptCredential(key, value, encrypt, secretLog)
+        val fallbackKey = "fallback_plain_$key"
+        val edit = sp.edit()
+        if (ciphertext != null) {
+            edit.putString(SecureStore.PREFIX + key, ciphertext)
+        } else {
+            // Atomically replace stale ciphertext, so encrypted-first reads cannot return an old account.
+            edit.putString(fallbackKey, value).putBoolean(CREDENTIAL_FALLBACK_FLAG, true)
+                .remove(SecureStore.PREFIX + key).remove("secret_migrated_v1_$key").remove(key)
+        }
+        check(commitSecret(key, if (ciphertext != null) "encryptedCommit" else "fallbackCommit", edit))
+        if (ciphertext == null) {
+            // Plaintext, its honest mode flag and replacement of the old record are one durable commit.
+            secretStorageError = null
+            return@runCatching true
+        }
+        // Never clean up the sole legacy/fallback copy before the replacement is durable.
+        val cleanup = sp.edit().remove(key)
+        cleanup.remove(fallbackKey).putBoolean(CREDENTIAL_FALLBACK_FLAG, hasPlainSession(sp))
+        val removed = commitSecret(key, "removeLegacy", cleanup)
+        check(removed)
+        // The migration marker denotes encryption, never compatibility plaintext.
+        val marker = sp.edit().putBoolean("secret_migrated_v1_$key", true)
+        val flagged = commitSecret(key, "flag", marker)
+        check(flagged)
         secretStorageError = null
         true
     }.onFailure {
-        secretStorageError = "无法安全保存服务器凭据，请检查设备安全存储后重试。"
-        PageLog.add("prefs secret save failed=${it.javaClass.simpleName}")
+        secretStorageError = "无法保存服务器凭据，请检查设备存储后重试。"
+        secretLog("prefs secret save failed=${it.javaClass.simpleName}")
     }.getOrDefault(false)
 
     private fun migrateLegacySecrets() {
+        if (sp.contains(SAVED_SERVERS_FALLBACK)) {
+            // Prefer a confirmed encrypted write left by an interrupted cleanup over older plaintext.
+            putSecret("saved_servers", getSecret("saved_servers", "[]"))
+            return
+        }
         // SessionStore consumes the five legacy session fields as a single, read-only input.
         if (!migrateLegacySecrets(sp, { key ->
                 sp.getString(SecureStore.PREFIX + key, null)?.let(decrypt)

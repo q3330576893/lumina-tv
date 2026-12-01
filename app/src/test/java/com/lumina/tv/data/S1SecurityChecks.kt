@@ -28,7 +28,7 @@ object S1SecurityChecks {
         check(!SecureStore.isAvailable())
         SecureStore.remove("token")
         check("s1-fake-plaintext" !in PageLog.tail())
-        println("S1 checks passed: diagnostic redaction before truncation, encrypted-only writes, legacy migration/retry and safe failure.")
+        println("S1 checks passed: diagnostic redaction before truncation, encryption-first private fallback, legacy migration/retry and disk failure safety.")
     }
 
     private fun redactionChecks() {
@@ -191,34 +191,35 @@ object S1SecurityChecks {
         val legacy = mapOf("base_url" to a.baseUrl, "token" to a.token, "user_id" to a.userId,
             "user_name" to a.userName, "server_name" to a.serverName)
         val memory = MemoryPrefs(legacy)
-        var encryptionFails = true
+        var encryptionFails = false
         val store = SessionStore(memory.sp, { if (encryptionFails) null else seal(it) }, ::open,
             legacy = { memory.values[it] as? String })
         val before = memory.values.toMap()
+        memory.failApply = true
         check(store.read() == a && memory.values == before && store.lastError != null)
         check(!store.save(b) && memory.values == before)
-        encryptionFails = false
-        memory.failApply = true
-        check(store.read() == a && memory.values == before)
         memory.failApply = false
         check(store.read() == a && legacy.keys.none(memory.values::containsKey))
         check((memory.values[SessionStore.KEY] as String).startsWith("enc:") && store.lastError == null)
         val encrypted = memory.values.toMap()
         encryptionFails = true
-        check(!store.save(b) && memory.values == encrypted && store.read(migrate = false) == a)
+        check(store.save(b) && store.read(migrate = false) == b)
+        check((memory.values[SessionStore.KEY] as String).startsWith("plain:"))
+        check(memory.values[CREDENTIAL_FALLBACK_FLAG] == true)
         val throwing = SessionStore(memory.sp, { throw ProviderException("s1-token-b") }, ::open)
-        check(!throwing.save(b) && memory.values == encrypted)
+        check(throwing.save(b) && throwing.read(migrate = false) == b)
 
         val empty = MemoryPrefs()
-        check(!SessionStore(empty.sp, { null }, ::open).save(b) && empty.values.isEmpty())
+        check(SessionStore(empty.sp, { null }, ::open).save(b))
+        check(SessionStore(empty.sp, { null }, ::open).read(migrate = false) == b)
         // All three historical encodings stay readable; migration never deletes the sole old copy.
         val json = checkNotNull(open((encrypted.getValue(SessionStore.KEY) as String).removePrefix("enc:")))
         check(JSONObject(json).keys().asSequence().toSet() == setOf("version", "generation", "baseUrl", "token", "userId", "userName", "serverName"))
         for (prefix in listOf("", "plain:")) {
             val old = MemoryPrefs(encrypted + (SessionStore.KEY to "$prefix$json"))
-            val oldValues = old.values.toMap()
             val failed = SessionStore(old.sp, { null }, ::open)
-            check(failed.read() == a && old.values == oldValues && failed.lastError != null)
+            check(failed.read() == a && failed.lastError == null)
+            check((old.values[SessionStore.KEY] as String).startsWith("plain:"))
             check(SessionStore(old.sp, ::seal, ::open).read() == a)
             check((old.values[SessionStore.KEY] as String).startsWith("enc:"))
         }
@@ -229,12 +230,16 @@ object S1SecurityChecks {
         val server = SavedServer("A", a.baseUrl, a.userName, a.userId, a.token, 0)
         check(prefs.upsertServer(server))
         val savedValues = saved.values.toMap()
-        encryptionFails = true
+        saved.failApply = true
         check(!prefs.upsertServer(server.copy(token = b.token)) && saved.values == savedValues)
-        check(!prefs.removeSavedServer(server.url) && saved.values == savedValues)
-        check(!prefs.renameSavedServer(server.url, "Renamed") && saved.values == savedValues)
-        check(runCatching { prefs.savedServersJson = "[]" }.isFailure && saved.values == savedValues)
-        check(prefs.savedServerList().single().token == a.token && prefs.credentialStorageError != null)
+        saved.failApply = false
+        encryptionFails = true
+        check(prefs.upsertServer(server.copy(token = b.token)))
+        check(prefs.savedServerList().single().token == b.token && prefs.credentialStorageError == null)
+        check(prefs.credentialStorage == "fallback" && "enc_saved_servers" !in saved.values)
+        check(prefs.renameSavedServer(server.url, "Renamed"))
+        check(prefs.removeSavedServer(server.url) && prefs.savedServerList().isEmpty())
+        prefs.savedServersJson = "[]"
         encryptionFails = false
         check(prefs.upsertServer(server.copy(token = b.token)) && prefs.credentialStorageError == null)
 

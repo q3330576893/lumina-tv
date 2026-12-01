@@ -9,6 +9,9 @@ import com.lumina.tv.data.playbackReloadIntent
 import com.lumina.tv.data.PlaybackProgressSession
 import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.EmbyException
+import com.lumina.tv.data.LuminaUserAgent
+import com.lumina.tv.data.logSourceUserAgent
+import com.lumina.tv.data.sourceUserAgent
 import com.lumina.tv.data.RequestTimeoutException
 import com.lumina.tv.data.TimelineOrigin
 import com.lumina.tv.data.TimelinePosition
@@ -2063,6 +2066,7 @@ fun PlayerScreen(
                     )
                 // Cached negotiation is reusable; runtime measurements belong to this load only.
                 val target = resolvedTarget.copy(negotiationDiagnostics = JSONObject(resolvedTarget.negotiationDiagnostics.toString()))
+                logSourceUserAgent(target.headers)
                 if (!isCurrentLoad(generation)) { PageLog.add("stale callback dropped gen=$generation/cur=$sessionGeneration"); return@launch }
                 if (reloadPending || !loadCoordinator.resolveSource(generation, target.source.id)) return@launch
                 phaseTimes.put("compatMappingMs", android.os.SystemClock.elapsedRealtime() - playStartAt)
@@ -2185,7 +2189,7 @@ fun PlayerScreen(
                 PlaybackCache.setLimit(cacheLimit)
                 val observedClient = c.playbackHttpClient.newBuilder().eventListenerFactory(playbackHttpTrace).build()
                 val upstreamFactory = OkHttpDataSource.Factory(observedClient)
-                    .setUserAgent("LuminaTV/1.5 (Android)")
+                    .setUserAgent(LuminaUserAgent.VALUE.takeIf { target.headers.sourceUserAgent() == null })
                     .setDefaultRequestProperties(target.headers)
                 val cacheFactory = if (cacheLimit > 0L) PlaybackCache.dataSourceFactory(context, upstreamFactory) else null
                 val customKey = if (targetIsHls) null else target.source?.let { source -> PlaybackCache.mediaKey(
@@ -2495,7 +2499,7 @@ fun PlayerScreen(
                     val subtitleHttpFactory = OkHttpDataSource.Factory(c.playbackHttpClient.newBuilder()
                         .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
                         .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS).build())
-                        .setUserAgent("LuminaTV/1.5 (Android)")
+                        .setUserAgent(LuminaUserAgent.VALUE)
                     val optionalFactory = OptionalVttDataSourceFactory(
                         targetCacheFactory ?: upstreamFactory,
                         subtitleHttpFactory,

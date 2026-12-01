@@ -19,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,13 @@ fun SettingsAccount(
     var renameServerText by remember { mutableStateOf("") }
     var showLogoutConfirmation by remember { mutableStateOf(false) }
     var accountError by remember { mutableStateOf(prefs?.credentialStorageError) }
+    var credentialFallback by remember(prefs) { mutableStateOf(prefs?.credentialFallback == true) }
+    DisposableEffect(prefs) {
+        val unsubscribe = prefs?.observePreference("credential_fallback_v1") {
+            credentialFallback = prefs.credentialFallback
+        }
+        onDispose { unsubscribe?.invoke() }
+    }
     val session = AppRuntime.session
     val displayServerName = AppRuntime.serverDisplayName ?: prefs?.serverName
     val savedServerUrls = savedServers.map { it.second }
@@ -141,6 +149,10 @@ fun SettingsAccount(
                 Text(displayServerName ?: "-", color = TextMain, fontSize = TypeScale.sp18)
                 Spacer(Modifier.height(4.dp))
                 Text(session?.baseUrl ?: prefs?.baseUrl ?: "-", color = TextSub, fontSize = TypeScale.sp12)
+                if (credentialFallback) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("凭据以兼容模式保存（本机未启用安全存储）", color = TextSub, fontSize = TypeScale.sp14)
+                }
                 Spacer(Modifier.height(10.dp))
                 ActionRow(
                     focusKey = "account:current-edit",

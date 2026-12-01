@@ -28,6 +28,7 @@ object MdblistClient {
     )
 
     private val http = OkHttpClient.Builder()
+        .addInterceptor(luminaUserAgentInterceptor())
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
         .build()
@@ -130,7 +131,7 @@ object MdblistClient {
         currentCoroutineContext().ensureActive()
         val started = System.currentTimeMillis()
         val request = try {
-            Request.Builder().url(url).header("User-Agent", "LuminaTV/1.3").build()
+            Request.Builder().url(url).header("User-Agent", LuminaUserAgent.VALUE).build()
         } catch (failure: Exception) {
             NetLog.add(started, "GET", url, System.currentTimeMillis() - started, null, failure.javaClass.simpleName)
             return null

@@ -63,7 +63,10 @@ internal object B2SessionChecks {
     private fun migrationAndAvailability() {
         val initial = legacy(a) + ("saved_servers" to "unchanged-list")
         val memory = B2MemoryPrefs(initial)
-        check(store(memory) { null }.read() == a && memory.values == initial)
+        val unavailable = B2MemoryPrefs(initial)
+        check(store(unavailable) { null }.read() == a)
+        check((unavailable.values[SessionStore.KEY] as String).startsWith("plain:"))
+        check(unavailable.values[CREDENTIAL_FALLBACK_FLAG] == true)
         // Fail at each legacy read: never publish a partial five-field record or remove an old field.
         for (failedKey in SessionStore.LEGACY_KEYS) {
             val interrupted = SessionStore(memory.sp, encrypt, decrypt, legacy = {
@@ -96,14 +99,16 @@ internal object B2SessionChecks {
             check(store(B2MemoryPrefs(killed.values)).read(migrate = false) == a)
         }
         val fallback = B2MemoryPrefs()
-        // R6-04/R7-4: 加密不可用时必须拒绝写入，且不得留下任何明文副本。
-        check(!store(fallback) { null }.save(b))
-        check(fallback.values[SessionStore.KEY] == null)
+        // M22 explicitly permits an atomic private-storage fallback after two encryption attempts.
+        check(store(fallback) { null }.save(b))
+        check((fallback.values[SessionStore.KEY] as String).startsWith("plain:"))
+        check(fallback.values[CREDENTIAL_FALLBACK_FLAG] == true)
         check(SessionStore.LEGACY_KEYS.none(fallback.values::containsKey))
-        check(store(fallback) { null }.read() == null)
+        check(store(fallback) { null }.read() == b)
         // 加密能力恢复后必须能正常写入密文。
         check(store(fallback).save(b))
         check((fallback.values[SessionStore.KEY] as String).startsWith("enc:"))
+        check(fallback.values[CREDENTIAL_FALLBACK_FLAG] == false)
         check(store(fallback).read() == b)
         val oldCiphertext = B2MemoryPrefs(initial.mapKeys { (key, _) ->
             if (key in SessionStore.LEGACY_KEYS) "enc_$key" else key
