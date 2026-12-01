@@ -12,6 +12,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.security.KeyStore
 import javax.crypto.Cipher
+import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -19,7 +21,7 @@ import javax.crypto.spec.GCMParameterSpec
 /** Device-bound secrets; callers retain a plaintext fallback when the Keystore is unavailable. */
 object SecureStore {
     internal const val PREFIX = "enc_"
-    private const val ALIAS = "lumina_secure_v1"
+    internal const val ALIAS = "lumina_secure_v1"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val IV_BYTES = 12
@@ -32,7 +34,7 @@ object SecureStore {
         if (preferences != null) return
         try {
             preferences = context.applicationContext.getSharedPreferences("lumina_prefs", Context.MODE_PRIVATE)
-            secretKey(create = true)
+            // Prefs must inspect the existing alias before an encrypt can create a new one.
         } catch (e: Exception) {
             failed("init", e)
         }
@@ -53,7 +55,7 @@ object SecureStore {
     /** Prepare ciphertext without committing; a caller may atomically commit an entire record. */
     @Synchronized
     internal fun encrypt(value: String): String? = try {
-        checkNotNull(preferences)
+        check(!checkNotNull(preferences).getBoolean(KEYSTORE_UNRELIABLE, false))
         val cipher = Cipher.getInstance(TRANSFORMATION)
         // AndroidKeyStore generates a fresh random IV; explicitly supplying one is forbidden.
         cipher.init(Cipher.ENCRYPT_MODE, secretKey(create = true))
@@ -97,6 +99,15 @@ object SecureStore {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, secretKey(create = false), GCMParameterSpec(TAG_BITS, iv))
             String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES), Charsets.UTF_8)
+        } catch (e: AEADBadTagException) {
+            failed("decrypt", e, encoded)
+            null
+        } catch (e: BadPaddingException) {
+            failed("decrypt", e, encoded)
+            null
+        } catch (e: IllegalStateException) {
+            failed("decrypt", e, encoded)
+            null
         } catch (e: Exception) {
             failed("decrypt", e, encoded)
             null
@@ -113,14 +124,12 @@ object SecureStore {
     }
 
     @Synchronized
-    fun isAvailable(): Boolean = try {
-        checkNotNull(preferences)
-        secretKey(create = true)
-        true
-    } catch (e: Exception) {
-        failed("available", e)
-        false
-    }
+    fun isAvailable(): Boolean = preferences?.getBoolean(KEYSTORE_UNRELIABLE, false) == false && keyAliasExists()
+
+    /** A fresh, read-only provider lookup; never generate or delete an alias during a probe. */
+    internal fun keyAliasExists(): Boolean = runCatching {
+        KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.containsAlias(ALIAS)
+    }.getOrDefault(false)
 
     // Only called inside the guarded public operations above.
     private fun secretKey(create: Boolean): SecretKey {

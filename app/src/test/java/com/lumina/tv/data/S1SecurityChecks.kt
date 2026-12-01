@@ -226,7 +226,7 @@ object S1SecurityChecks {
 
         val saved = MemoryPrefs(mapOf("secrets_migrated_v1" to true))
         encryptionFails = false
-        val prefs = Prefs(saved.sp, { if (encryptionFails) null else seal(it) }, ::open)
+        val prefs = Prefs(saved.sp, { if (encryptionFails) null else seal(it) }, ::open, keyAliasExists = { true })
         val server = SavedServer("A", a.baseUrl, a.userName, a.userId, a.token, 0)
         check(prefs.upsertServer(server))
         val savedValues = saved.values.toMap()
@@ -244,10 +244,10 @@ object S1SecurityChecks {
         check(prefs.upsertServer(server.copy(token = b.token)) && prefs.credentialStorageError == null)
 
         val oldSaved = MemoryPrefs(mapOf("saved_servers" to """[{"url":"https://host","token":"s1-old-token"}]"""))
-        val retry = Prefs(oldSaved.sp, { null }, ::open)
+        val retry = Prefs(oldSaved.sp, { null }, ::open, keyAliasExists = { true })
         check(retry.savedServerList().single().token == "s1-old-token" && retry.credentialStorageError != null)
         check(oldSaved.values.containsKey("saved_servers") && !oldSaved.values.containsKey("enc_saved_servers"))
-        val migrated = Prefs(oldSaved.sp, ::seal, ::open)
+        val migrated = Prefs(oldSaved.sp, ::seal, ::open, keyAliasExists = { true })
         check(migrated.savedServerList().single().token == "s1-old-token" && migrated.credentialStorageError == null)
         check("saved_servers" !in oldSaved.values && oldSaved.values["secret_migrated_v1_saved_servers"] == true)
         check("s1-token-a" !in PageLog.tail() && "s1-token-b" !in PageLog.tail())

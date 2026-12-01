@@ -160,6 +160,7 @@ fun accountRequesterKeys(savedServerUrls: List<String>): List<String> = buildLis
         add("account:edit:$url")
         add("account:delete:$url")
     }
+    add("account:retry-encryption")
     add("account:logout")
 }
 
@@ -175,7 +176,8 @@ fun accountFocusTargets(savedServerUrls: List<String>): Map<String, AccountFocus
     }
     put("account:save-current", AccountFocusTargets(
         up = savedServerUrls.lastOrNull()?.let { "account:delete:$it" } ?: "account:current-edit",
-        down = "account:logout",
+        down = "account:retry-encryption",
     ))
-    put("account:logout", AccountFocusTargets(up = "account:save-current"))
+    put("account:retry-encryption", AccountFocusTargets(up = "account:save-current", down = "account:logout"))
+    put("account:logout", AccountFocusTargets(up = "account:retry-encryption"))
 }

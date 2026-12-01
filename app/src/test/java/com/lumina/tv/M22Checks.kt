@@ -46,15 +46,16 @@ object M22Checks {
     }
 
     private fun prefs(memory: DiskPrefs, crypto: Crypto, logs: MutableList<String> = mutableListOf()): Prefs =
-        Prefs(memory.sp, crypto::encrypt, crypto::decrypt, secretLog = { logs += it; PageLog.add(it) })
+        Prefs(memory.sp, crypto::encrypt, crypto::decrypt, secretLog = { logs += it; PageLog.add(it) }, keyAliasExists = { true })
 
     private fun assertMetadata(prefs: Prefs, expected: String) {
         val previous = AppRuntime.prefs
         try {
             AppRuntime.prefs = prefs
             val meta = DiagExporter.withCredentialStorage(JSONObject())
-            check(meta.keys().asSequence().toSet() == setOf("credentialStorage"))
+            check(meta.keys().asSequence().toSet() == setOf("credentialStorage", "keystoreReliable", "ciphertextOrphaned"))
             check(meta.getString("credentialStorage") == expected)
+            check(meta.getBoolean("keystoreReliable") && !meta.getBoolean("ciphertextOrphaned"))
         } finally { AppRuntime.prefs = previous }
     }
 
@@ -139,7 +140,8 @@ object M22Checks {
                 disk.failAtCommit = disk.commits + offset
                 check(!p.upsertServer(SavedServer(a.serverName, a.baseUrl, a.userName, a.userId, b.token, 0L)))
                 check(logs.any { it == "secret stage=$stage key=saved_servers result=false" })
-                check(!disk.durable.containsKey(SAVED_SERVERS_FALLBACK))
+                // M22C retains the verification backup when its cleanup cannot commit.
+                check(disk.durable.containsKey(SAVED_SERVERS_FALLBACK) == (offset == 2))
                 assertMetadata(p, "failed")
                 val restarted = prefs(disk.restart(), crypto, logs)
                 check(restarted.savedServerList().single().token == if (offset == 1) a.token else b.token)
@@ -241,7 +243,7 @@ object M22Checks {
     }
 
     /** Models Android's failed commit publishing memory without persisting disk. */
-    private class DiskPrefs(initial: Map<String, Any> = mapOf("secrets_migrated_v1" to true)) {
+    internal class DiskPrefs(initial: Map<String, Any> = mapOf("secrets_migrated_v1" to true)) {
         val durable = initial.toMutableMap()
         private val memory = initial.toMutableMap()
         var commits = 0
@@ -275,7 +277,8 @@ object M22Checks {
                             if (value == null) map.remove(key) else map[key] = value
                         }
                         if (ok || publishFailedCommit) publish(memory)
-                        if (ok) publish(durable)
+                        // Android persists the full memory snapshot, including earlier failed publications.
+                        if (ok) { durable.clear(); durable.putAll(memory) }
                         if (name == "commit") ok else null
                     }
                     else -> error("Unexpected editor method $name")

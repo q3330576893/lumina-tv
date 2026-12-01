@@ -13,6 +13,7 @@ internal class SessionStore(
     private val decrypt: (String) -> String? = SecureStore::decrypt,
     private val legacy: (String) -> String? = { SecureStore.get(it) ?: sp.getString(it, null) },
     private val log: (String) -> Unit = PageLog::add,
+    private val keystoreReliable: () -> Boolean = { !sp.getBoolean(KEYSTORE_UNRELIABLE, false) },
 ) {
     @Volatile var lastError: String? = null
         private set
@@ -24,7 +25,8 @@ internal class SessionStore(
         if (hasRecord()) {
             val stored = sp.getString(KEY, null) ?: return null
             val json = when {
-                stored.startsWith("enc:") -> decrypt(stored.removePrefix("enc:"))
+                stored.startsWith("enc:") -> sp.getString(FALLBACK, null)
+                    ?: runCatching { decrypt(stored.removePrefix("enc:")) }.getOrNull()
                 stored.startsWith("plain:") -> stored.removePrefix("plain:")
                 else -> stored.takeUnless { it == "none" } // Raw legacy JSON; keep the logout tombstone final.
             } ?: return null
@@ -34,7 +36,8 @@ internal class SessionStore(
             val session = Session(item.getString("baseUrl"), item.getString("token"), item.getString("userId"),
                 item.getString("userName"), item.getString("serverName"))
             if (!complete(session)) return null
-            if (migrate && (!stored.startsWith("enc:") || hasLegacyFields())) write(session)
+            if (migrate && keystoreReliable() &&
+                (!stored.startsWith("enc:") || hasLegacyFields() || sp.contains(FALLBACK))) write(session)
             return session
         }
         val session = Session(legacy("base_url").orEmpty(), legacy("token").orEmpty(),
@@ -46,20 +49,20 @@ internal class SessionStore(
     }.onFailure { failed("read", it) }.getOrNull()
 
     @Synchronized
-    fun save(session: Session): Boolean {
+    fun save(session: Session, retainFallback: Boolean = false): Boolean {
         require(complete(session)) { "Incomplete session" }
-        return write(session)
+        return write(session, retainFallback)
     }
 
-    private fun write(session: Session): Boolean = runCatching {
-        val json = JSONObject().put("version", 2).put("generation", UUID.randomUUID().toString())
-            .put("baseUrl", session.baseUrl).put("token", session.token).put("userId", session.userId)
-            .put("userName", session.userName).put("serverName", session.serverName).toString()
-        val ciphertext = encryptCredential(KEY, json, encrypt, log)
+    private fun write(session: Session, retainFallback: Boolean = false): Boolean = runCatching {
+        val json = encode(session)
+        val ciphertext = if (keystoreReliable()) encryptCredential(KEY, json, encrypt, log) else null
         // Both modes commit the complete identity and checksum together. Disk failures never trigger fallback.
         val stored = if (ciphertext != null) "enc:$ciphertext" else "plain:$json"
         val edit = sp.edit().putString(KEY, stored).putString(CHECKSUM, checksum(json))
+        if (!keystoreReliable()) edit.putBoolean(KEYSTORE_UNRELIABLE, true)
         edit.remove(DRAFT_URL).remove(DRAFT_USER).remove(DRAFT_NAME)
+        if (ciphertext != null) edit.putString(FALLBACK, json) else edit.remove(FALLBACK)
         if (ciphertext == null || sp.contains(CREDENTIAL_FALLBACK_FLAG)) {
             edit.putBoolean(CREDENTIAL_FALLBACK_FLAG, ciphertext == null || sp.contains(SAVED_SERVERS_FALLBACK))
         }
@@ -70,11 +73,32 @@ internal class SessionStore(
             failed("write", IllegalStateException("Session commit failed"))
             return false
         }
-        if (hasLegacyFields()) {
+        if (ciphertext != null) {
+            val roundTrip = runCatching {
+                sp.getString(KEY, null)?.takeIf { it.startsWith("enc:") }?.removePrefix("enc:")?.let(decrypt)
+            }.getOrNull()
+            log("secret stage=verify key=$KEY result=${roundTrip == json}")
+            if (roundTrip != json) {
+                val fallback = sp.edit().putString(KEY, "plain:$json").putString(CHECKSUM, checksum(json))
+                    .putBoolean(CREDENTIAL_FALLBACK_FLAG, true).remove(FALLBACK)
+                removeLegacy(fallback)
+                val saved = fallback.commit()
+                log("secret stage=fallbackCommit key=$KEY result=$saved")
+                check(saved)
+                lastError = null
+                return true
+            }
+            if (retainFallback) {
+                lastError = null
+                return true
+            }
+        }
+        if (hasLegacyFields() || sp.contains(FALLBACK)) {
             // A failed commit can still publish new values in SharedPreferences memory. Keep every
             // legacy field out of that first editor until the encrypted record is confirmed durable.
             val cleanup = sp.edit()
-            removeLegacy(cleanup)
+            removeVerifiedBackup(cleanup)
+            cleanup.putBoolean(CREDENTIAL_FALLBACK_FLAG, sp.contains(SAVED_SERVERS_FALLBACK))
             val removed = cleanup.commit()
             log("secret stage=removeLegacy key=$KEY result=$removed")
             if (!removed) {
@@ -88,7 +112,7 @@ internal class SessionStore(
 
     @Synchronized
     fun clear(loginUrl: String = "", loginUser: String = ""): Boolean = runCatching {
-        val edit = sp.edit().putString(KEY, "none").remove(CHECKSUM)
+        val edit = sp.edit().putString(KEY, "none").remove(CHECKSUM).remove(FALLBACK)
         removeLegacy(edit)
         if (sp.contains(CREDENTIAL_FALLBACK_FLAG)) {
             edit.putBoolean(CREDENTIAL_FALLBACK_FLAG, sp.contains(SAVED_SERVERS_FALLBACK))
@@ -108,6 +132,22 @@ internal class SessionStore(
         LEGACY_KEYS.forEach { edit.remove(it).remove(SecureStore.PREFIX + it) }
     }
 
+    internal fun removeVerifiedBackup(edit: SharedPreferences.Editor) {
+        removeLegacy(edit)
+        edit.remove(FALLBACK)
+    }
+
+    /** Used by a failed manual retry to restore both credential records in one durable commit. */
+    internal fun stageFallback(edit: SharedPreferences.Editor, session: Session) {
+        val json = encode(session)
+        edit.putString(KEY, "plain:$json").putString(CHECKSUM, checksum(json)).remove(FALLBACK)
+        removeLegacy(edit)
+    }
+
+    private fun encode(session: Session): String = JSONObject().put("version", 2).put("generation", UUID.randomUUID().toString())
+        .put("baseUrl", session.baseUrl).put("token", session.token).put("userId", session.userId)
+        .put("userName", session.userName).put("serverName", session.serverName).toString()
+
     private fun hasLegacyFields(): Boolean = LEGACY_KEYS.any { sp.contains(it) || sp.contains(SecureStore.PREFIX + it) }
 
     private fun failed(operation: String, error: Throwable) {
@@ -118,6 +158,7 @@ internal class SessionStore(
     companion object {
         internal const val KEY = "session_v2"
         internal const val CHECKSUM = "session_v2_checksum"
+        internal const val FALLBACK = "fallback_plain_session_v2"
         internal const val DRAFT_URL = "login_base_url"
         internal const val DRAFT_USER = "login_user_name"
         internal const val DRAFT_NAME = "login_server_name"

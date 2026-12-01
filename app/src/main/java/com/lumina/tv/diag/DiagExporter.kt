@@ -79,6 +79,8 @@ object DiagExporter {
 
     internal fun withCredentialStorage(meta: JSONObject): JSONObject =
         meta.put("credentialStorage", AppRuntime.prefs?.credentialStorage ?: "failed")
+            .put("keystoreReliable", AppRuntime.prefs?.keystoreReliable ?: false)
+            .put("ciphertextOrphaned", AppRuntime.prefs?.ciphertextOrphaned ?: false)
 
     fun baseMeta(context: Context, outcome: String, mpvRendering: JSONObject? = null): JSONObject {
         val metrics = DisplayMetrics()

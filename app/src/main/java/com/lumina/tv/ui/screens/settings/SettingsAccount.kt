@@ -24,11 +24,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumina.tv.AppRuntime
@@ -39,6 +44,9 @@ import com.lumina.tv.ui.screens.accountRequesterKeys
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsAccount(
@@ -56,12 +64,14 @@ fun SettingsAccount(
     var renameServerText by remember { mutableStateOf("") }
     var showLogoutConfirmation by remember { mutableStateOf(false) }
     var accountError by remember { mutableStateOf(prefs?.credentialStorageError) }
-    var credentialFallback by remember(prefs) { mutableStateOf(prefs?.credentialFallback == true) }
+    var credentialStorage by remember(prefs) { mutableStateOf(prefs?.credentialStorage ?: "failed") }
+    var retryingEncryption by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     DisposableEffect(prefs) {
-        val unsubscribe = prefs?.observePreference("credential_fallback_v1") {
-            credentialFallback = prefs.credentialFallback
+        val unsubscribe = listOf("credential_fallback_v1", "keystore_unreliable_v1", "enc_saved_servers", "session_v2").mapNotNull { key ->
+            prefs?.observePreference(key) { credentialStorage = prefs.credentialStorage }
         }
-        onDispose { unsubscribe?.invoke() }
+        onDispose { unsubscribe.forEach { it() } }
     }
     val session = AppRuntime.session
     val displayServerName = AppRuntime.serverDisplayName ?: prefs?.serverName
@@ -110,6 +120,7 @@ fun SettingsAccount(
             confirmButton = {
                 TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                     val saved = AppRuntime.renameSavedServer(url, renameServerText, renameSession)
+                    credentialStorage = prefs?.credentialStorage ?: "failed"
                     savedServers = prefs?.savedServers().orEmpty()
                     if (saved) renameServerUrl = null
                     else accountError = prefs?.credentialStorageError ?: "保存服务器名称失败，请重试。"
@@ -149,10 +160,13 @@ fun SettingsAccount(
                 Text(displayServerName ?: "-", color = TextMain, fontSize = TypeScale.sp18)
                 Spacer(Modifier.height(4.dp))
                 Text(session?.baseUrl ?: prefs?.baseUrl ?: "-", color = TextSub, fontSize = TypeScale.sp12)
-                if (credentialFallback) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("凭据以兼容模式保存（本机未启用安全存储）", color = TextSub, fontSize = TypeScale.sp14)
-                }
+                Spacer(Modifier.height(8.dp))
+                Text(when (credentialStorage) {
+                    "encrypted" -> "凭据已加密保存"
+                    "fallback" -> "凭据以兼容模式保存（本机安全存储不可用）"
+                    else -> "凭据尚未成功保存，请重试"
+                }, color = TextSub, fontSize = TypeScale.sp14,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 Spacer(Modifier.height(10.dp))
                 ActionRow(
                     focusKey = "account:current-edit",
@@ -249,12 +263,38 @@ fun SettingsAccount(
                             accountError = prefs?.credentialStorageError ?: "保存服务器凭据失败，请重试。"
                         }
                         savedServers = prefs?.savedServers().orEmpty()
+                        credentialStorage = prefs?.credentialStorage ?: "failed"
                     },
                     focusRequester = requireNotNull(requesters["account:save-current"]),
                     leftRequester = railRequester,
                     upRequester = focusTargets.getValue("account:save-current").up?.let(requesters::getValue),
                     downRequester = focusTargets.getValue("account:save-current").down?.let(requesters::getValue),
                     onFocused = accountOnFocused,
+                )
+                ActionRow(
+                    focusKey = "account:retry-encryption",
+                    title = "重新尝试加密存储",
+                    description = "系统更新或安全存储修复后，可重新启用加密保存",
+                    actionLabel = if (retryingEncryption) "重试中" else "重试",
+                    onClick = {
+                        if (!retryingEncryption) {
+                            retryingEncryption = true
+                            scope.launch {
+                                try {
+                                    val restored = withContext(Dispatchers.IO) { prefs?.retryEncryptedStorage() == true }
+                                    credentialStorage = prefs?.credentialStorage ?: "failed"
+                                    if (!restored) accountError = prefs?.credentialStorageError
+                                        ?: "加密存储仍不可用，已保留兼容模式。"
+                                } finally { retryingEncryption = false }
+                            }
+                        }
+                    },
+                    focusRequester = requesters.getValue("account:retry-encryption"),
+                    leftRequester = railRequester,
+                    upRequester = focusTargets.getValue("account:retry-encryption").up?.let(requesters::getValue),
+                    downRequester = focusTargets.getValue("account:retry-encryption").down?.let(requesters::getValue),
+                    onFocused = accountOnFocused,
+                    modifier = Modifier.semantics { if (retryingEncryption) disabled() },
                 )
                 ActionRow(
                     focusKey = "account:logout",

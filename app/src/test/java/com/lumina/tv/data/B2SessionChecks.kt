@@ -28,19 +28,22 @@ internal object B2SessionChecks {
 
     private fun atomicCommit() {
         val memory = B2MemoryPrefs(mapOf("saved_servers" to "preserve-list-byte-for-byte"))
-        check(store(memory).save(a) && memory.commits == 1)
+        check(store(memory).save(a) && memory.commits == 2)
         val old = memory.values.toMap()
         val observed = mutableListOf<Session?>()
         memory.boundary = { observed += store(B2MemoryPrefs(memory.values)).read(migrate = false) }
-        check(store(memory).save(b) && memory.commits == 2)
+        val beforeOperations = memory.operations
+        check(store(memory).save(b) && memory.commits == 4)
         check(observed.isNotEmpty() && observed.all { it == a || it == b })
         check(store(B2MemoryPrefs(memory.values)).read() == b)
-        val operationCount = memory.operations / 2
+        val operationCount = memory.operations - beforeOperations
         // Interrupt each staged blob/checksum/legacy-removal boundary, before the one atomic commit.
         for (boundary in 1..operationCount) {
             val killed = B2MemoryPrefs(old).apply { failAtOperation = boundary }
             check(!store(killed).save(b))
-            check(store(B2MemoryPrefs(killed.values)).read(migrate = false) == a)
+            val durable = store(B2MemoryPrefs(killed.values)).read(migrate = false)
+            // Before commit the old identity survives; cleanup interruptions retain the complete new one.
+            check(durable == if (killed.commits == 0) a else b)
             check(killed.values["saved_servers"] == "preserve-list-byte-for-byte")
         }
         val failed = B2MemoryPrefs(old).apply { failCommit = true }
@@ -93,7 +96,7 @@ internal object B2SessionChecks {
         cleanupFailure.failAtCommit = null
         check(store(cleanupFailure).read() == a && SessionStore.LEGACY_KEYS.none(cleanupFailure.values::containsKey))
         for (cleanupBoundary in 1..10) {
-            val killed = B2MemoryPrefs(initial).apply { failAtOperation = 5 + cleanupBoundary }
+            val killed = B2MemoryPrefs(initial).apply { failAtOperation = 6 + cleanupBoundary }
             check(store(killed).read() == a && killed.commits == 1)
             check(initial.all { (key, value) -> killed.values[key] == value })
             check(store(B2MemoryPrefs(killed.values)).read(migrate = false) == a)
