@@ -218,8 +218,6 @@ object B6Checks {
                 Triple("similar-failed", 500, 200), Triple("genre-failed", 200, 500),
             )) {
                 similarStatus.set(similarCode); genreStatus.set(genreCode)
-                // A different failure scenario must outlive getItems' 300ms successful-result window.
-                kotlinx.coroutines.delay(310L)
                 val current = item(id)
                 check(load(current).isNotEmpty()) // Preserve the successful source's partial data.
                 val before = requests.size

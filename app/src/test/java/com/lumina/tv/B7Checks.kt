@@ -588,7 +588,7 @@ object B7Checks {
 
         val home = root.resolve("src/main/java/com/lumina/tv/ui/screens/HomeScreen.kt").readText()
         val hero = home.substringAfter("private fun Hero(").substringBefore("private fun MediaRow(")
-        check(hero.contains("client.getItemsByIds(ids)") && !hero.contains("getItem(media.id)"))
+        check(hero.contains("catchingRequest { client.getItem(media.id) }"))
         check(hero.contains("requester = thumbnailFocus[index]") && hero.contains(".focusRequester(requester)"))
         check(hero.contains(".focusProperties { up = navFocus; down = downFocus }"))
         check(hero.contains("Key.DirectionLeft -> { onNavigate(-1); true }"))

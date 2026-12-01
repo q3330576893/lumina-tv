@@ -79,7 +79,7 @@ internal data class HomeHeroTiming(val nextAtMs: Long) {
     fun onForeground(nowMs: Long) = HomeHeroTiming(maxOf(nextAtMs, nowMs + HomeHeroSpec.AUTO_MS))
 }
 
-/** Minimal Latest responses are enriched from the current batch window. */
+/** Minimal Latest responses are enriched through the existing read-only item endpoint. */
 internal fun homeHeroMetadata(item: MediaItem, detail: MediaItem?): MediaItem {
     if (detail == null || detail.id != item.id) return item
     return item.copy(
@@ -97,8 +97,7 @@ internal fun homeHeroMetadata(item: MediaItem, detail: MediaItem?): MediaItem {
 }
 
 /** Missing Backdrop tags go straight to Primary, including servers that omit Primary tags. */
-internal fun homeHeroImageCandidates(client: EmbyClient, item: MediaItem, maxWidth: Int,
-    maxHeight: Int = maxWidth * 9 / 16): List<WideImageCandidate> = buildList {
+internal fun homeHeroImageCandidates(client: EmbyClient, item: MediaItem, maxWidth: Int): List<WideImageCandidate> = buildList {
     val tags = item.backdropTags.toMutableMap()
     item.backdropTag?.takeIf(String::isNotBlank)?.let { tags.putIfAbsent(0, it) }
     tags.toSortedMap().forEach { (index, tag) ->
@@ -106,8 +105,8 @@ internal fun homeHeroImageCandidates(client: EmbyClient, item: MediaItem, maxWid
             client.backdropUrl(item.id, index, tag, maxWidth, 80)?.let { add(WideImageCandidate(it, "emby")) }
         }
     }
-    val primary = client.imageUrl(item, maxHeight = maxHeight, maxWidth = maxWidth)
-        ?: client.libraryPrimaryImageUrl(item.id, maxHeight)
+    val primary = client.imageUrl(item, maxHeight = maxWidth, maxWidth = maxWidth)
+        ?: client.libraryPrimaryImageUrl(item.id)
     add(WideImageCandidate(primary, "poster"))
 }.distinctBy { it.url }
 

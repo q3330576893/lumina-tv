@@ -151,7 +151,7 @@ object M14Checks {
         check("var focused by remember(item.id)" in posters && ".graphicsLayer" in posters && "delay(120)" !in posters)
         check("focusedLibraryId:" !in category && "focusedIndex" !in category && "onFocused = {" in category)
         check("client.get" !in category && "getItemsPage(" !in category)
-        check("LaunchedEffect(client, tab, selectedLibrary, gridStateKey, userDataRevision)" in home)
+        check("LaunchedEffect(tab, selectedLibrary, gridStateKey, userDataRevision)" in home)
         check("HomeRowSkeleton(selectedLibrary?.name.orEmpty())" in home)
         check("HomeHeroSpec.COUNT" in source("ui/screens/HomeHeroSelection.kt"))
         val map = root.resolve("../.temp/M14-focusmap.md")

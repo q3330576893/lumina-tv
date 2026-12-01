@@ -162,8 +162,6 @@ import com.lumina.tv.ui.components.GlassTone
 import com.lumina.tv.ui.components.glassSurface
 import com.lumina.tv.ui.components.focusGutter
 import com.lumina.tv.ui.components.LoadingView
-import com.lumina.tv.ui.components.LoadingArtwork
-import com.lumina.tv.ui.components.LoadingSkeleton
 import com.lumina.tv.ui.components.PosterCard
 import com.lumina.tv.ui.components.ResumeRemovalPill
 import com.lumina.tv.ui.components.SectionTitle
@@ -271,6 +269,7 @@ fun HomeScreen(
     val mediaLibraryGridState = rememberSaveable(client, saver = LazyGridState.Saver) { LazyGridState() }
     var views by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.views ?: emptyList()) }
     var libraryCounts by remember(client, homeIdentity, userDataRevision, views) { mutableStateOf<Map<String, Int?>>(emptyMap()) }
+    var libraryRecentBackdropUrls by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
 
     var tab by rememberSaveable { mutableStateOf(HomeTab.Recommend) }
     var selectedLibraryId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -338,7 +337,7 @@ fun HomeScreen(
     }
 
     // 恢复位置：条目覆盖目标索引后立即滚动，剩余分页后台补齐。
-    LaunchedEffect(client, tab, gridStateKey, gridState, userDataRevision, selectedLibrary) {
+    LaunchedEffect(gridStateKey, gridState, pendingGridRestore, userDataRevision, selectedLibrary) {
         if (tab == HomeTab.Favorites) return@LaunchedEffect
         val target = pendingGridRestore ?: return@LaunchedEffect
         val (wantIndex, wantOffset, wantLoaded) = target
@@ -392,7 +391,7 @@ fun HomeScreen(
             attempt++
         }
         pendingGridRestore = null
-        coroutineScope {
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             var backfillPages = 0
             while (selectedLibrary != null && librarySort != "random" && gridItems.size < wantLoaded && gridHasMore && backfillPages < 3) {
                 val lib = selectedLibrary
@@ -432,7 +431,7 @@ fun HomeScreen(
         }
     }
     // 各媒体库视图的横向内容（id → items）
-    var viewContents by remember(client, userDataRevision) { mutableStateOf<Map<String, List<MediaItem>>>(emptyMap()) }
+    var viewContents by remember(userDataRevision) { mutableStateOf<Map<String, List<MediaItem>>>(emptyMap()) }
     // One-shot focus restore target. Set only on entry / return-from-detail / library or sort switch,
     // cleared once a card takes focus. Cards never read focusMemory.mediaId, so moving focus no longer
     // invalidates every visible card and no longer re-requests focus in a loop.
@@ -503,11 +502,10 @@ fun HomeScreen(
             return@LaunchedEffect
         }
         val session = AppRuntime.session
-        val memoryCached = LibraryCache.home
-        val diskCached = memoryCached ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val diskCached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             session?.let { LibraryCache.readHome(context, it.baseUrl, it.userId) }
         }
-        val cached = memoryCached ?: diskCached
+        val cached = diskCached ?: LibraryCache.home
         if (cached != null) {
             resumeItems = cached.resume
             latest = cached.latest
@@ -519,38 +517,17 @@ fun HomeScreen(
         }
         error = null
         offline = false
-        if (reloadToken == 0 && memoryCached != null &&
-            System.currentTimeMillis() - memoryCached.at in 0..180_000L) {
-            // Playback progress can change without a metadata revision while Home is off screen.
-            catchingRequest { c.getResume(20) }.onSuccess { refreshed ->
-                currentCoroutineContext().ensureActive()
-                resumeItems = refreshed
-                LibraryCache.putHome(memoryCached.copy(resume = refreshed), userDataRevision)
-            }.onFailure { offline = true }
-            return@LaunchedEffect
-        }
         try {
             coroutineScope {
-                suspend fun <T> section(fallback: T, load: suspend () -> T, publish: (T) -> Unit): Result<T> {
-                    val result = catchingRequest { load() }
-                    currentCoroutineContext().ensureActive()
-                    if (client === AppRuntime.client && userDataRevision == LibraryCache.userDataRevision) {
-                        publish(result.getOrElse { fallback })
-                    }
-                    return result
-                }
-                val rA = async { section(cached?.resume.orEmpty(), { c.getResume(20) }) { resumeItems = it } }
-                val mA = async { section(cached?.movies.orEmpty(), {
-                    c.getItems(types = "Movie", sortBy = "DateCreated", sortOrder = "Descending", limit = 24)
-                }) { movies = it; if (it.isNotEmpty()) loading = false } }
-                val sA = async { section(cached?.series.orEmpty(), {
-                    c.getItems(types = "Series", sortBy = "DateCreated", sortOrder = "Descending", limit = 24)
-                }) { series = it; if (it.isNotEmpty()) loading = false } }
-                val fA = async { section(cached?.favorites.orEmpty(), { c.getFavorites(24, startIndex = 0).items }) { favorites = it } }
-                val vA = async { section(cached?.views.orEmpty(), { c.getViews() }) { views = it } }
-                val lA = async { section(cached?.latest.orEmpty(), {
+                val rA = async { catchingRequest { c.getResume(20) } }
+                val mA = async { catchingRequest { c.getItems(types = "Movie", sortBy = "DateCreated", sortOrder = "Descending", limit = 24) } }
+                val sA = async { catchingRequest { c.getItems(types = "Series", sortBy = "DateCreated", sortOrder = "Descending", limit = 24) } }
+                val fA = async { catchingRequest { c.getFavorites(24, startIndex = 0).items } }
+                val vA = async { catchingRequest { c.getViews() } }
+                val lA = async { catchingRequest {
                     c.getLatest(null, 24).distinctBy { it.id }
-                }) { latest = it; if (it.isNotEmpty()) loading = false } }
+                        .ifEmpty { cached?.latest.orEmpty() }
+                } }
 
                 val results = listOf(rA.await(), mA.await(), sA.await(), fA.await(), vA.await(), lA.await())
                 currentCoroutineContext().ensureActive()
@@ -585,48 +562,67 @@ fun HomeScreen(
         }
     }
 
-    // Views publish independently of Latest. Warm three rows, then rows entering the viewport.
     LaunchedEffect(views, client, reloadToken, userDataRevision) {
         val c = client ?: return@LaunchedEffect
         val visibleViews = views.filterNot { AppRuntime.prefs?.isViewHidden(it.id) ?: false }
-        if (visibleViews.isEmpty()) return@LaunchedEffect
-        snapshotFlow {
-            val keys = recListState.layoutInfo.visibleItemsInfo.map { it.key.toString() } +
-                mediaLibraryGridState.layoutInfo.visibleItemsInfo.map { it.key.toString() }
-            (visibleViews.take(3) + visibleViews.filter { view ->
-                keys.any { it == view.id || it == "home-view-${view.id}" || it == "home-view-skeleton-${view.id}" }
-            }).distinctBy { it.id }
-        }.collect { wanted ->
-            val missing = wanted.filter { viewContents[it.id] == null }
-            if (missing.isEmpty()) return@collect
-            val startedAt = android.os.SystemClock.elapsedRealtime()
-            val prefetchedViews = supervisorScope {
-                missing.map { view -> async {
+        val startedAt = android.os.SystemClock.elapsedRealtime()
+        val prefetchedViews = supervisorScope {
+            visibleViews.map { view ->
+                async {
                     val cacheKey = libraryBrowseKey(view.id, "date", "Descending")
-                    val cachedItems = LibraryCache.browseOf(cacheKey)
-                    val page = if (cachedItems != null) ItemsPage(cachedItems, libraryCounts[view.id]) else {
-                        catchingRequest {
-                            prefetchSemaphore.withPermit {
-                                c.getItemsPage(parentId = view.id, types = collectionTypeToItemTypes(view.type),
-                                    sortBy = "DateCreated", sortOrder = "Descending", limit = LIBRARY_PAGE_SIZE)
-                            }
-                        }.getOrElse { ItemsPage(emptyList(), null) }
+                    val viewItems = try {
+                        LibraryCache.browseOf(cacheKey) ?: prefetchSemaphore.withPermit {
+                            c.getItems(
+                                parentId = view.id,
+                                types = collectionTypeToItemTypes(view.type),
+                                sortBy = "DateCreated",
+                                sortOrder = "Descending",
+                                limit = 50,
+                            ).also { LibraryCache.putBrowse(cacheKey, it, userDataRevision) }
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("LuminaTV", "Library row load failed: ${view.id}", e)
+                        LibraryCache.browseOf(cacheKey).orEmpty()
                     }
-                    currentCoroutineContext().ensureActive()
-                    if (cachedItems == null) LibraryCache.putBrowse(cacheKey, page.items, userDataRevision)
-                    view.id to page
-                } }.awaitAll()
-            }
-            currentCoroutineContext().ensureActive()
-            if (AppRuntime.client !== c || userDataRevision != LibraryCache.userDataRevision) return@collect
-            viewContents = viewContents + prefetchedViews.associate { it.first to it.second.items }
-            libraryCounts = libraryCounts + prefetchedViews.associate { it.first to it.second.totalRecordCount }
-            val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
-            PageLog.add("prefetch views=${views.size} limit=3 ms=$elapsed loaded=${prefetchedViews.count { it.second.items.isNotEmpty() }}/${missing.size}")
+                    val recentBackdropUrl = viewItems.firstNotNullOfOrNull { item -> c.backdropUrl(item, 640) }
+                    viewContents = viewContents + (view.id to viewItems)
+                    libraryRecentBackdropUrls = libraryRecentBackdropUrls + (view.id to recentBackdropUrl)
+                    Triple(view, viewItems, recentBackdropUrl)
+                }
+            }.awaitAll()
+        }
+        val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
+        val loadedCount = prefetchedViews.count { it.second.isNotEmpty() }
+        PageLog.add("prefetch views=${views.size} limit=3 ms=${elapsed} loaded=${loadedCount}/${views.size}")
+        viewContents = viewContents + prefetchedViews.associate { it.first.id to it.second }
+    }
+
+    LaunchedEffect(views, client, reloadToken, userDataRevision) {
+        libraryCounts = emptyMap()
+        val c = client ?: return@LaunchedEffect
+        val counts = com.lumina.tv.ui.screens.settings.loadLibraryCounts(c, views)
+        currentCoroutineContext().ensureActive()
+        if (AppRuntime.client !== c || userDataRevision != LibraryCache.userDataRevision) return@LaunchedEffect
+        libraryCounts = counts
+    }
+
+    LaunchedEffect(resume, favorites, latest, movies, series, viewContents) {
+        val c = client ?: return@LaunchedEffect
+        val carouselItemIds = (latest + movies + series + favorites).mapTo(mutableSetOf()) { it.id }
+        val preloadItems = (resume.take(8) + favorites.take(8) + latest.take(8) + movies.take(8) + series.take(8) +
+            viewContents.values.flatMap { it.take(4) }).distinctBy { it.id }
+        preloadItems.filterNot { it.id in carouselItemIds }.forEach { media ->
+            val url = c.imageUrl(media) ?: return@forEach
+            context.imageLoader.enqueue(
+                ImageRequest.Builder(context).data(url).crossfade(false).build()
+            )
         }
     }
 
-    LaunchedEffect(client, tab, selectedLibrary, gridStateKey, userDataRevision) {
+    // 切换标签：Movies/Series 直接复用首页已加载的数据，不再额外请求
+    LaunchedEffect(tab, selectedLibrary, gridStateKey, userDataRevision) {
         if (tab == HomeTab.Favorites) return@LaunchedEffect
         val requestTab = tab
         val requestLibrary = selectedLibrary
@@ -680,7 +676,7 @@ fun HomeScreen(
         if (requestTab == HomeTab.Media && gridItems.isNotEmpty()) gridRefreshing = true
         withFrameNanos { }
         try {
-            val result = catchingRequest {
+            val result = runCatching {
                 when (requestTab) {
                     HomeTab.Movies -> c.getItemsPage(types = "Movie", sortBy = "DateCreated", sortOrder = "Descending", limit = 120)
                     HomeTab.Series -> c.getItemsPage(types = "Series", sortBy = "DateCreated", sortOrder = "Descending", limit = 120)
@@ -720,7 +716,7 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(client, tab, selectedLibrary, gridStateKey, userDataRevision, gridRetryRequested) {
+    LaunchedEffect(selectedLibrary, gridStateKey, userDataRevision, gridRetryRequested) {
         if (tab == HomeTab.Favorites) return@LaunchedEffect
         if (selectedLibrary == null || librarySort == "random") return@LaunchedEffect
         val activeSort = librarySort
@@ -801,11 +797,10 @@ fun HomeScreen(
         views.filterNot { it.id in hiddenHomeViewIds }
     }
     // The indices mirror the LazyColumn, including non-focusable skeleton rows.
-    val homeRows = remember(resume, favorites, homeLibraries, viewContents, loading) {
+    val homeRows = remember(resume, favorites, homeLibraries, viewContents) {
         buildList {
             var index = 1
-            if (loading && homeLibraries.isEmpty()) index++
-            if (!loading && resume.isEmpty() && favorites.isEmpty()) add(HomeFocusRow("empty", listOf("browse"), index++))
+            if (resume.isEmpty() && favorites.isEmpty()) add(HomeFocusRow("empty", listOf("browse"), index++))
             if (resume.isNotEmpty()) add(HomeFocusRow("resume", resume.map { it.id }, index++))
             if (homeLibraries.isNotEmpty()) add(HomeFocusRow("libraries", homeLibraries.map { it.id }, index++))
             if (favorites.isNotEmpty()) add(HomeFocusRow("favorites", favorites.map { it.id }, index++))
@@ -952,7 +947,7 @@ fun HomeScreen(
                 client, favoritesPager, favoritesGridState, favorites, userDataRevision,
                 favoritesContentFocus, onOpenDetail, focusRegistry = homeFocus,
             )
-            loading && tab != HomeTab.Recommend -> HomeRowSkeleton("正在读取影库…")
+            loading -> LoadingView(text = "正在读取影库…")
                 error != null -> Column(
                     Modifier.fillMaxSize().clickable { reloadToken++ },
                     verticalArrangement = Arrangement.Center,
@@ -978,7 +973,6 @@ fun HomeScreen(
                     item(key = "home-hero") {
                         Hero(
                             items = heroItems,
-                            loading = loading,
                             active = active,
                             heroWidth = heroWidth,
                             heroHeight = heroHeight,
@@ -1007,7 +1001,6 @@ fun HomeScreen(
                             hazeState = hazeState,
                         )
                     }
-                    if (loading && homeLibraries.isEmpty()) item(key = "home-loading-row") { HomeRowSkeleton("") }
                     if (!loading && resume.isEmpty() && favorites.isEmpty()) {
                         item {
                             FocusSurface(
@@ -1263,7 +1256,7 @@ fun HomeScreen(
                                     (restoreTargetId == media.id || (restoreTargetId == RESTORE_FIRST && index == 0))
                                 PosterCard(
                                     item = media,
-                                    imageUrl = client?.imageUrl(media, maxHeight = with(LocalDensity.current) { (cardWidth * 1.5f).roundToPx() }),
+                                    imageUrl = client?.imageUrl(media),
                                     width = cardWidth,
                                     focusScale = FocusScale.DENSE_GRID,
                                     titleAlwaysVisible = true,
@@ -1332,7 +1325,7 @@ fun HomeScreen(
                                 (restoreTargetId == it.id || (restoreTargetId == RESTORE_FIRST && index == 0))
                             PosterCard(
                                 item = it,
-                                imageUrl = client?.imageUrl(it, maxHeight = with(LocalDensity.current) { (cardWidth * 1.5f).roundToPx() }),
+                                imageUrl = client?.imageUrl(it),
                                 width = cardWidth,
                                 focusScale = FocusScale.DENSE_GRID,
                                 titleAlwaysVisible = tab != HomeTab.Favorites,
@@ -1387,6 +1380,7 @@ fun HomeScreen(
                     views = emptyList()
                     viewContents = emptyMap()
                     libraryCounts = emptyMap()
+                    libraryRecentBackdropUrls = emptyMap()
                     selectedLibraryId = null
                     gridItems = emptyList()
                     focusMemory.mediaId = null
@@ -1902,7 +1896,6 @@ private fun HomeLibraryRow(
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val rowLayout = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2)
-    val imageHeight = with(LocalDensity.current) { rowLayout.rowCardWidth(150.dp).roundToPx().coerceAtLeast(1) }
     Column(Modifier.padding(top = Space.section)) {
         Text(
             "媒体库",
@@ -1919,10 +1912,10 @@ private fun HomeLibraryRow(
         ) {
             itemsIndexed(views, key = { _, view -> "libcard-${view.id}" }) { index, view ->
                 val shape = RoundedCornerShape(10.dp)
-                val ownImage = remember(view.id, view.imageTag, imageHeight) {
-                    view.imageTag?.let { AppRuntime.client?.libraryPrimaryImageUrl(view.id, imageHeight) }
+                val ownImage = remember(view.id, view.imageTag) {
+                    view.imageTag?.let { AppRuntime.client?.libraryPrimaryImageUrl(view.id) }
                 }
-                val posterImage = contents[view.id]?.firstOrNull()?.let { AppRuntime.client?.imageUrl(it, imageHeight) }
+                val posterImage = contents[view.id]?.firstOrNull()?.let { AppRuntime.client?.imageUrl(it) }
                 val imageUrl = ownImage ?: posterImage
                 FocusSurface(
                     modifier = Modifier.width(rowLayout.rowCardWidth(280.dp)).height(rowLayout.rowCardWidth(150.dp))
@@ -1935,14 +1928,13 @@ private fun HomeLibraryRow(
                 ) { focused ->
                     Box(Modifier.fillMaxSize().background(InkSoft, shape)) {
                         if (imageUrl != null) {
-                            LoadingArtwork(
+                            AsyncImage(
                                 model = imageUrl,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
-                                corner = 10.dp,
                             )
-                        } else LoadingSkeleton(Modifier.fillMaxSize(), corner = 10.dp)
+                        }
                         Box(
                             Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.55f)
                                 .background(
@@ -2065,8 +2057,8 @@ private fun MediaLibrary(
                                                 val imageItem = libraryItems.getOrNull(column * 2 + row)
                                                 Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF1A2233))) {
                                                     imageItem?.let { media ->
-                                                        LoadingArtwork(
-                                                            model = AppRuntime.client?.imageUrl(media, with(LocalDensity.current) { 66.dp.roundToPx() }),
+                                                        AsyncImage(
+                                                            model = AppRuntime.client?.imageUrl(media, 360),
                                                             contentDescription = null,
                                                             contentScale = ContentScale.Crop,
                                                             modifier = Modifier.fillMaxSize(),
@@ -2240,7 +2232,6 @@ private fun rememberHomeHeroRemoveAnimations(): Boolean {
 @Composable
 private fun Hero(
     items: List<MediaItem>,
-    loading: Boolean,
     heroWidth: Dp,
     heroHeight: Dp,
     selection: MutableIntState,
@@ -2264,19 +2255,19 @@ private fun Hero(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val client = AppRuntime.client
     val itemIds = remember(items) { items.map { it.id } }
-    var details by remember(client) { mutableStateOf<Map<String, MediaItem>>(emptyMap()) }
-    var resolvedIds by remember(client) { mutableStateOf<Set<String>>(emptySet()) }
+    var details by remember(client, itemIds) { mutableStateOf<Map<String, MediaItem>>(emptyMap()) }
+    var resolvedIds by remember(client, itemIds) { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(itemIds, client, active, lifecycle) {
         if (!active || client == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            snapshotFlow { homeHeroDetailWindow(itemIds, selection.intValue) }.collect { windowIds ->
-                loadHomeHeroDetails(items, windowIds, details, resolvedIds,
-                    fetch = { ids -> client.getItemsByIds(ids) },
-                ) { merged, resolved ->
-                    details = merged
-                    resolvedIds = resolved
+            val semaphore = kotlinx.coroutines.sync.Semaphore(2)
+            items.filterNot { it.id in resolvedIds }.map { media ->
+                async {
+                    val detail = semaphore.withPermit { catchingRequest { client.getItem(media.id) }.getOrNull() }
+                    details = details + (media.id to homeHeroMetadata(media, detail))
+                    resolvedIds = resolvedIds + media.id
                 }
-            }
+            }.awaitAll()
         }
     }
     val enrichedItems = remember(items, details) { items.map { homeHeroMetadata(it, details[it.id]) } }
@@ -2344,14 +2335,12 @@ private fun Hero(
             frame = loaded
         }
     }
-    val currentEnrichedItems by rememberUpdatedState(enrichedItems)
-    LaunchedEffect(itemIds, client, active, lifecycle, lowMemory) {
+    LaunchedEffect(currentIndex, enrichedItems, client, active, lifecycle, lowMemory) {
         if (!active || items.size < 2) return@LaunchedEffect
         if (lowMemory) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            snapshotFlow {
-                currentEnrichedItems.getOrNull(homeHeroNextIndex(selection.intValue, items.size))
-            }.collectLatest { next -> next?.let { loadFrame(it) } }
+            // Warm only the next image. Coil owns the bounded cache; no six-bitmap UI cache.
+            enrichedItems.getOrNull(homeHeroNextIndex(currentIndex, items.size))?.let { loadFrame(it) }
         }
     }
     val accountScope = client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }
@@ -2398,12 +2387,10 @@ private fun Hero(
             .focusGroup(),
     ) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(InkSoft, Ink))))
-        if (frame == null) LoadingSkeleton(Modifier.fillMaxSize(), corner = 0.dp)
         androidx.compose.animation.Crossfade(
             targetState = frame, animationSpec = tween(fadeMs), label = "home-hero-backdrop",
         ) { loaded ->
-            if (loaded == null) LoadingSkeleton(Modifier.fillMaxSize(), corner = 0.dp)
-            else HeroBackdropImage(loaded.drawable)
+            loaded?.let { HeroBackdropImage(it.drawable) }
         }
         // Keep the v1.24.20 bottom fade and its haze source; the directional tint stays translucent.
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
@@ -2417,17 +2404,7 @@ private fun Hero(
             Box(Modifier.fillMaxSize().focusProperties { up = navFocus; down = downFocus }
                 .onPreviewKeyEvent { it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && onNavigateDown() }
                 .focusable()) {
-                if (loading) {
-                    Column(Modifier.align(Alignment.BottomStart).padding(start = horizontalInset, bottom = bottomInset)) {
-                        LoadingSkeleton(Modifier.width(titleWidth).height(96.dp))
-                        Spacer(Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(HomeHeroSpec.GAP.dp)) {
-                            repeat(rowLayout.visibleCount.toInt()) {
-                                LoadingSkeleton(Modifier.size(rowLayout.cardWidth, rowLayout.cardHeight))
-                            }
-                        }
-                    }
-                } else Text("暂无推荐影片", Modifier.align(Alignment.Center), color = TextSub, fontSize = TypeScale.sp13)
+                Text("暂无推荐影片", Modifier.align(Alignment.Center), color = TextSub, fontSize = TypeScale.sp13)
             }
         } else Column(
             Modifier.align(Alignment.BottomStart).padding(start = horizontalInset, bottom = bottomInset),
@@ -2500,7 +2477,7 @@ private fun HeroThumbnail(
             .clip(RoundedCornerShape(HomeHeroSpec.CORNER.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
     ) {
-        HeroThumb(media, client, rowLayout.cardWidth, rowLayout.cardHeight)
+        HeroThumb(media, client)
         if (isFocused) Box(Modifier.fillMaxSize().topLightBorder(focusBorderBrush, HomeHeroSpec.CORNER.dp))
     }
 }
@@ -2518,10 +2495,7 @@ private fun HeroDescription(item: MediaItem, client: EmbyClient?) {
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             if (titleLogo != null && !logoFailed) AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(titleLogo).crossfade(false).build(),
-                placeholder = androidx.compose.ui.graphics.painter.ColorPainter(Color.Transparent),
-                error = androidx.compose.ui.graphics.painter.ColorPainter(Color.Transparent),
-                contentDescription = item.seriesName ?: item.name,
+                model = titleLogo, contentDescription = item.seriesName ?: item.name,
                 contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
                 onSuccess = { logoReady = true }, onError = { logoFailed = true },
                 modifier = Modifier.heightIn(max = 96.dp).widthIn(max = 345.dp),
@@ -2542,29 +2516,26 @@ private fun HeroDescription(item: MediaItem, client: EmbyClient?) {
 }
 
 @Composable
-private fun HeroThumb(item: MediaItem, client: EmbyClient?, width: Dp, height: Dp) {
+private fun HeroThumb(item: MediaItem, client: EmbyClient?) {
     val context = LocalContext.current
-    val imageWidth = with(LocalDensity.current) { width.roundToPx().coerceAtLeast(1) }
-    val imageHeight = with(LocalDensity.current) { height.roundToPx().coerceAtLeast(1) }
     var drawable by remember(item.id, client) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
-    LaunchedEffect(item, client, imageWidth, imageHeight) {
+    LaunchedEffect(item, client) {
         val c = client ?: return@LaunchedEffect
-        val loaded = loadHomeHeroImage(homeHeroImageCandidates(c, item, imageWidth, imageHeight)) { candidate ->
-            (context.imageLoader.execute(ImageRequest.Builder(context).data(candidate.url).size(imageWidth, imageHeight)
+        val loaded = loadHomeHeroImage(homeHeroImageCandidates(c, item, 384)) { candidate ->
+            (context.imageLoader.execute(ImageRequest.Builder(context).data(candidate.url).size(384, 216)
                 .crossfade(false).build()) as? coil.request.SuccessResult)?.drawable
         }
         if (loaded != null) drawable = loaded.second
     }
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(InkSoft, Ink)))) {
-        LoadingArtwork(drawable, contentDescription = item.seriesName ?: item.name,
+        AsyncImage(drawable, contentDescription = item.seriesName ?: item.name,
             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        if (drawable == null) LoadingSkeleton(Modifier.fillMaxSize())
     }
 }
 
 @Composable
 private fun HeroBackdropImage(drawable: android.graphics.drawable.Drawable) {
-    LoadingArtwork(drawable, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(), corner = 0.dp)
+    AsyncImage(drawable, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
 }
 
 @Composable
@@ -2589,7 +2560,6 @@ private fun RowSection(
     val listState = registry.rowState(sectionKey)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)
-    val imageHeight = with(LocalDensity.current) { (width * aspectRatio).roundToPx().coerceAtLeast(1) }
     Column(Modifier.padding(top = topPadding)) {
         if (titleOverlay) {
             Text(title, Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp), color = TextMain, fontSize = TypeScale.sp20, fontWeight = FontWeight.Medium)
@@ -2605,7 +2575,7 @@ private fun RowSection(
         ) {
             itemsIndexed(items, key = { _, it -> it.id }) { index, media ->
                 PosterCard(
-                    item = media, imageUrl = client?.imageUrl(media, maxHeight = imageHeight), width = width,
+                    item = media, imageUrl = client?.imageUrl(media), width = width,
                     aspectRatio = aspectRatio, titleOverlay = titleOverlay, titleAlwaysVisible = true,
                     focusScale = FocusScale.POSTER_MEDIUM,
                     modifier = Modifier.homeRowNavigation(registry, rows, sectionKey, index, selectedHero, selectedThumbnail),
@@ -2661,9 +2631,10 @@ private fun HomeRowSkeleton(title: String) {
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             repeat(5) {
-                LoadingSkeleton(
+                Box(
                     Modifier.width(170.dp).aspectRatio(1f / 1.5f)
                         .clip(ShapeScale.card)
+                        .background(Color(0xFF18202D))
                 )
             }
         }
