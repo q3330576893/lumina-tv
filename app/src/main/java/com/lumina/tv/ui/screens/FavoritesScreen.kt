@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumina.tv.ui.components.rememberSizedMediaImage
+import com.lumina.tv.ui.components.mediaImagePlaceholder
 import coil.compose.AsyncImage
 import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.FavoritesAnchor
@@ -167,10 +169,11 @@ internal fun FavoritesScreen(
 
 @Composable
 private fun FavoritesBackdrop(url: String?, modifier: Modifier) {
-    Box(modifier.fillMaxSize().background(Ink)) {
+    BoxWithConstraints(modifier.fillMaxSize().background(Ink)) {
         if (!url.isNullOrBlank()) {
             AsyncImage(
-                model = url,
+                model = rememberSizedMediaImage(url, maxWidth, maxHeight),
+                placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

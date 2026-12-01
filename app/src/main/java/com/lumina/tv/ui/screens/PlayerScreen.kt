@@ -155,6 +155,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.lumina.tv.ui.components.mediaImagePlaceholder
+import com.lumina.tv.ui.components.rememberSizedMediaImage
+import com.lumina.tv.ui.components.rememberMediaImageSize
+import com.lumina.tv.ui.components.MediaPlaceholderColor
 import coil.compose.AsyncImage
 import androidx.media3.common.C
 import androidx.media3.common.AudioAttributes
@@ -4340,12 +4344,13 @@ fun PlayerScreen(
             })
         }
         if (isBufferingForDisplay) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            BoxWithConstraints(Modifier.fillMaxSize().background(MediaPlaceholderColor), contentAlignment = Alignment.Center) {
+                val imageSize = rememberMediaImageSize(maxWidth, maxHeight)
                 val seriesBackdrop = item.seriesId?.let { sid ->
-                    LibraryCache.detailStale(sid)?.item?.let { client?.backdropUrl(it, maxWidth = 1280, quality = 80) }
+                    LibraryCache.detailStale(sid)?.item?.let { client?.backdropUrl(it, maxWidth = imageSize.width, quality = 80) }
                 }
-                val bufferingImages = remember(item, client, tmdbBackdrop, seriesBackdrop) {
-                    client?.wideImageCandidates(item, maxWidth = 1280, quality = 80, tmdbUrl = tmdbBackdrop)
+                val bufferingImages = remember(item, client, tmdbBackdrop, seriesBackdrop, imageSize) {
+                    client?.wideImageCandidates(item, maxWidth = imageSize.width, quality = 80, tmdbUrl = tmdbBackdrop)
                         .orEmpty().toMutableList().apply {
                             // Keep the cached series fallback ahead of TMDB and the final poster.
                             seriesBackdrop?.let { image ->
@@ -4380,7 +4385,8 @@ fun PlayerScreen(
                 }
                 if (bufferingImage != null) {
                     AsyncImage(
-                        model = bufferingImage.url,
+                        model = rememberSizedMediaImage(bufferingImage.url, maxWidth, maxHeight),
+                        placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                         contentDescription = null,
                         contentScale = if (isWideScreen && !isPoster) ContentScale.Fit else ContentScale.Crop,
                         alignment = Alignment.Center,
@@ -4733,6 +4739,7 @@ fun PlayerScreen(
                             ) {
                                 AsyncImage(
                                     model = frame,
+                                    placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     onError = {
@@ -4826,15 +4833,18 @@ fun PlayerScreen(
                     ) { dismissSpeedPanel(); togglePlayback() }
                 }
 
-                Box(Modifier.align(Alignment.TopStart).playerOverlayPadding(start = 32.dp, top = 24.dp).widthIn(max = 320.dp)) {
+                val logoWidth = 320.dp
+                val logoHeight = 52.dp
+                Box(Modifier.align(Alignment.TopStart).playerOverlayPadding(start = 32.dp, top = 24.dp).widthIn(max = logoWidth)) {
                     if (!titleLogo.isNullOrBlank() && !titleLogoFailed) {
                         AsyncImage(
-                            model = titleLogo,
+                            model = rememberSizedMediaImage(titleLogo, logoWidth, logoHeight),
+                            placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                             contentDescription = displayTitle,
                             contentScale = ContentScale.Fit,
                             alignment = Alignment.CenterStart,
                             onError = { titleLogoFailed = true },
-                            modifier = Modifier.widthIn(max = 320.dp).heightIn(max = 52.dp),
+                            modifier = Modifier.widthIn(max = logoWidth).heightIn(max = logoHeight),
                         )
                     } else {
                         Text(

@@ -181,6 +181,8 @@ class EmbyClient(
     }
     @Volatile private var lastPrewarmAttempt: PrewarmAttempt? = null
     private val chapterCache = ChapterCache()
+    // AppRuntime replaces the client on account switch and discards it on logout.
+    private val latestEndpointCircuit = LatestEndpointCircuit()
     private val trickplayFrames = object : LinkedHashMap<Pair<String, Int>, ByteArray>(24, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Int>, ByteArray>?): Boolean = size > 24
     }
@@ -512,6 +514,29 @@ class EmbyClient(
         ItemsPage(parseItems(arr), totalRecordCount)
     }
 
+    /** 批量取详情；每块最多 50 个 ID，每次调用都重新请求，不保存结果。 */
+    suspend fun getItemsByIds(ids: List<String>, fields: String? = null): List<MediaItem> =
+        getItemsByIdsResult(ids, fields).getOrDefault(emptyList())
+
+    /** Retain failure status for the caller's 404/5xx compatibility fallback. */
+    internal suspend fun getItemsByIdsResult(ids: List<String>, fields: String? = null): Result<List<MediaItem>> =
+        catchingRequest {
+            withMetadataContext {
+                val result = mutableListOf<MediaItem>()
+                for (chunk in ids.chunked(50)) {
+                    currentCoroutineContext().ensureActive()
+                    val request = Request.Builder().url(url("/Users/$userId/Items", mapOf(
+                        "Ids" to chunk.joinToString(","), "Limit" to chunk.size.toString(),
+                        "Fields" to fields, "EnableTotalRecordCount" to "false",
+                    ))).header("X-Emby-Authorization", authHeader())
+                        .tag(OriginCredentials::class.java, OriginCredentials(baseUrl, authHeader())).build()
+                    val response = requestJson(request, retryIo = false, retryRateLimit = false, decode = ::parseJsonObject)
+                    result += parseItems(response.optJSONArray("Items") ?: JSONArray())
+                }
+                result
+            }
+        }
+
     /** 分页读取指定 Emby 媒体库，避免首页预览的 30 条限制截断完整库。 */
     suspend fun getAllItems(
         parentId: String,
@@ -548,11 +573,14 @@ class EmbyClient(
     suspend fun getLatest(parentId: String?, limit: Int = 20): List<MediaItem> = withTimeoutOrNull(6_000L) { withMetadataContext(6_000L) {
         val fields = "Overview,PrimaryImageAspectRatio,UserData,ProductionYear,ProductionLocations,OriginalLanguage"
         suspend fun query(path: String, params: Map<String, String?>): List<MediaItem>? = catchingRequest {
-            val arr = getJson(url(path, params), decode = { body ->
-                parseLatestItemsResponse(body) { lastApiFailure = it }
-                    ?: throw EmbyException("服务器返回了无效的最新项目数据")
-            })
-            parseItems(arr)
+            suspend fun read(): List<MediaItem> {
+                val arr = getJson(url(path, params), decode = { body ->
+                    parseLatestItemsResponse(body) { lastApiFailure = it }
+                        ?: throw EmbyException("服务器返回了无效的最新项目数据")
+                })
+                return parseItems(arr)
+            }
+            if (path.endsWith("/Latest")) latestEndpointCircuit.request { read() } else read()
         }.getOrNull()
         val minimal = mapOf<String, String?>("Limit" to limit.toString(), "ParentId" to parentId)
         query("/Users/$userId/Items/Latest", minimal)?.let { return@withMetadataContext it }
@@ -1067,7 +1095,8 @@ class EmbyClient(
         return url("/Items/$id/Images/Primary", mapOf("maxHeight" to maxHeight.toString(), "tag" to tag, "quality" to "90"))
     }
 
-    fun libraryPrimaryImageUrl(id: String): String = url("/Items/$id/Images/Primary", mapOf("maxHeight" to "360", "quality" to "90"))
+    fun libraryPrimaryImageUrl(id: String, maxHeight: Int = 360, maxWidth: Int? = null): String =
+        url("/Items/$id/Images/Primary", mapOf("maxHeight" to maxHeight.toString(), "maxWidth" to maxWidth?.toString(), "quality" to "90"))
 
     fun libraryBackdropImageUrl(id: String): String = url("/Items/$id/Images/Backdrop", mapOf("maxWidth" to "640", "quality" to "90"))
 

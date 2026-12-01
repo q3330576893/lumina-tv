@@ -11,7 +11,6 @@ import androidx.lifecycle.lifecycleScope
 import coil.imageLoader
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -144,27 +143,23 @@ class MainActivity : ComponentActivity() {
                 val serverName = AppRuntime.prefs?.serverName
                     ?: AppRuntime.session?.serverName
                     ?: "Emby"
-                LaunchedEffect(bootReady) {
-                    if (!bootReady) return@LaunchedEffect
-                    delay(320)
+                LaunchedEffect(Unit) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    delay(250)
                     bootDone = true
                 }
                 AuroraBackground(active = !showMain) {
-                    Crossfade(
-                        targetState = showMain,
-                        animationSpec = tween(260),
-                        label = "boot-transition",
-                    ) { done ->
-                        if (done) {
-                            AppRoot(
-                                phoneSearch = phoneSearch,
-                                onConsumePhoneSearch = { phoneSearch = null },
-                                crashNotice = startupCrashNotice,
-                                onConsumeCrashNotice = { startupCrashNotice = null },
-                            )
-                        } else {
-                            SplashScreen(serverName = serverName, modifier = Modifier.fillMaxSize())
-                        }
+                    if (!bootDone) {
+                        SplashScreen(serverName = serverName, modifier = Modifier.fillMaxSize())
+                    } else if (showMain) {
+                        AppRoot(
+                            phoneSearch = phoneSearch,
+                            onConsumePhoneSearch = { phoneSearch = null },
+                            crashNotice = startupCrashNotice,
+                            onConsumeCrashNotice = { startupCrashNotice = null },
+                        )
+                    } else {
+                        com.lumina.tv.ui.components.HomeLoadingSkeleton()
                     }
                 }
             }

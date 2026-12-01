@@ -118,6 +118,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lumina.tv.ui.components.rememberSizedMediaImage
+import com.lumina.tv.ui.components.mediaImagePlaceholder
 import coil.compose.AsyncImage
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.R
@@ -1771,6 +1773,7 @@ fun DetailScreen(
 
 @Composable
 private fun PersonCard(person: MediaPerson, imageUrl: String?) {
+    val personImageSize = 96.dp
     var focused by remember { mutableStateOf(false) }
     val scale = animateFloatAsState(
         targetValue = if (focused) 1.08f else 1f,
@@ -1790,12 +1793,13 @@ private fun PersonCard(person: MediaPerson, imageUrl: String?) {
       Box(Modifier.fillMaxWidth().background(if (focused) Color(0x20FFFFFF) else Color.Transparent, RoundedCornerShape(8.dp)).padding(6.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
-                Modifier.size(96.dp).clip(CircleShape)
+                Modifier.size(personImageSize).clip(CircleShape)
                     .background(Color(0x1AFFFFFF)).then(if (focused) Modifier.border(2.dp, Accent, CircleShape) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 if (imageUrl != null) {
-                    AsyncImage(imageUrl, contentDescription = person.name, contentScale = ContentScale.Crop,
+                    AsyncImage(rememberSizedMediaImage(imageUrl, personImageSize, personImageSize), placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
+                        contentDescription = person.name, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().clip(CircleShape))
                 } else {
                     Text(person.name.take(1), color = Accent, fontSize = TypeScale.sp28, fontWeight = FontWeight.Bold)
@@ -2227,7 +2231,8 @@ private fun Poster(item: MediaItem, url: String?, width: Dp) {
             .background(Color(0x1AFFFFFF))
     ) {
         AsyncImage(
-            model = url, contentDescription = item.name,
+            model = rememberSizedMediaImage(url, width, width * 1.5f), placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
+            contentDescription = item.name,
             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
         )
     }
@@ -2235,17 +2240,20 @@ private fun Poster(item: MediaItem, url: String?, width: Dp) {
 
 @Composable
 private fun EpisodeCard(ep: MediaItem, url: String?, onClick: () -> Unit) {
-    FocusSurface(modifier = Modifier.width(200.dp), corner = 10.dp, scaleTo = 1.05f, onClick = onClick) { focused ->
+    val imageWidth = 200.dp
+    val imageHeight = 112.dp
+    FocusSurface(modifier = Modifier.width(imageWidth), corner = 10.dp, scaleTo = 1.05f, onClick = onClick) { focused ->
         Column {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(112.dp)
+                    .height(imageHeight)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0x1AFFFFFF))
             ) {
                 AsyncImage(
-                    model = url, contentDescription = ep.name,
+                    model = rememberSizedMediaImage(url, imageWidth, imageHeight), placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
+                    contentDescription = ep.name,
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                 )
                 if (ep.positionTicks > 0) {

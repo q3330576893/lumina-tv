@@ -48,11 +48,12 @@ object SamplesMain {
             "A1 reliability" to { A1ReliabilityChecks.main(emptyArray()) },
         )
         check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 23) { "Expected all 23 baseline suites including M16 and M17." }
-        suites.forEachIndexed { index, (name, run) ->
-            println("[${index + 1}/${suites.size}] START $name")
+        val allSuites = suites + listOf<Pair<String, () -> Unit>>("V7 M23 startup and first screen" to { M23Checks.run() })
+        allSuites.forEachIndexed { index, (name, run) ->
+            println("[${index + 1}/${allSuites.size}] START $name")
             run()
-            println("[${index + 1}/${suites.size}] PASS $name")
+            println("[${index + 1}/${allSuites.size}] PASS $name")
         }
-        println("All sample assertions passed (${suites.size} suites).")
+        println("All sample assertions passed (${allSuites.size} suites).")
     }
 }

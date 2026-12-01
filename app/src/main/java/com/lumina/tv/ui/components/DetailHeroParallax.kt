@@ -58,17 +58,20 @@ internal fun DetailHeroParallax(
     parallaxEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier) {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val image = rememberSizedMediaImage(backdropUrl, maxWidth, maxHeight)
         // 远景：模糊，不位移（模糊层动起来只会暴露边缘，且开销大）
         AsyncImage(
-            model = backdropUrl,
+            model = image,
+            placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().blur(42.dp).hazeSource(hazeState),
         )
         // 近景：清晰，位移
         AsyncImage(
-            model = backdropUrl,
+            model = image,
+            placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
             contentDescription = null,
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize().graphicsLayer {

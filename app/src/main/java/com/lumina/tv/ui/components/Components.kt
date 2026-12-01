@@ -534,16 +534,19 @@ fun PosterCard(
                 .posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent, glowRingBrush)
                 .background(Color(0xFF141B2B))
         ) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = item.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    val imageScale = 1f + 0.04f * focusProgress()
-                    scaleX = imageScale
-                    scaleY = imageScale
-                },
-            )
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = rememberSizedMediaImage(imageUrl, maxWidth, maxHeight),
+                    placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
+                    contentDescription = item.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val imageScale = 1f + 0.04f * focusProgress()
+                        scaleX = imageScale
+                        scaleY = imageScale
+                    },
+                )
+            }
             if (AppRuntime.prefs?.showPosterWatchState ?: true) {
                 if (item.played) {
                     Box(

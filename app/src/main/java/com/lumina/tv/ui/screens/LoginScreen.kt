@@ -90,6 +90,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.lumina.tv.ui.components.rememberSizedMediaImage
+import com.lumina.tv.ui.components.mediaImagePlaceholder
 import coil.compose.AsyncImage
 import com.google.zxing.integration.android.IntentIntegrator
 import com.lumina.tv.AppRuntime
@@ -573,9 +575,10 @@ private fun PosterBackdrop() {
     }
     Row(Modifier.fillMaxSize()) {
         urls.forEach { url ->
-            Box(Modifier.weight(1f).fillMaxHeight()) {
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                 AsyncImage(
-                    model = url,
+                    model = rememberSizedMediaImage(url, maxWidth, maxHeight),
+                    placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().alpha(0.32f),

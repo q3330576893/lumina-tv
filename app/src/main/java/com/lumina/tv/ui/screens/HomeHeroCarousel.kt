@@ -3,6 +3,8 @@ package com.lumina.tv.ui.screens
 import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.WideImageCandidate
+import com.lumina.tv.ui.components.MediaImageSize
+import com.lumina.tv.ui.components.sizedMediaImageUrl
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -79,7 +81,7 @@ internal data class HomeHeroTiming(val nextAtMs: Long) {
     fun onForeground(nowMs: Long) = HomeHeroTiming(maxOf(nextAtMs, nowMs + HomeHeroSpec.AUTO_MS))
 }
 
-/** Minimal Latest responses are enriched through the existing read-only item endpoint. */
+/** Minimal Latest responses are enriched through the batched, read-only Items endpoint. */
 internal fun homeHeroMetadata(item: MediaItem, detail: MediaItem?): MediaItem {
     if (detail == null || detail.id != item.id) return item
     return item.copy(
@@ -97,16 +99,18 @@ internal fun homeHeroMetadata(item: MediaItem, detail: MediaItem?): MediaItem {
 }
 
 /** Missing Backdrop tags go straight to Primary, including servers that omit Primary tags. */
-internal fun homeHeroImageCandidates(client: EmbyClient, item: MediaItem, maxWidth: Int): List<WideImageCandidate> = buildList {
+internal fun homeHeroImageCandidates(client: EmbyClient, item: MediaItem, maxWidth: Int, maxHeight: Int = maxWidth): List<WideImageCandidate> = buildList {
     val tags = item.backdropTags.toMutableMap()
     item.backdropTag?.takeIf(String::isNotBlank)?.let { tags.putIfAbsent(0, it) }
     tags.toSortedMap().forEach { (index, tag) ->
         if (index >= 0 && tag.isNotBlank()) {
-            client.backdropUrl(item.id, index, tag, maxWidth, 80)?.let { add(WideImageCandidate(it, "emby")) }
+            client.backdropUrl(item.id, index, tag, maxWidth, 80)?.let { url ->
+                add(WideImageCandidate(requireNotNull(sizedMediaImageUrl(url, MediaImageSize(maxWidth, maxHeight))), "emby"))
+            }
         }
     }
-    val primary = client.imageUrl(item, maxHeight = maxWidth, maxWidth = maxWidth)
-        ?: client.libraryPrimaryImageUrl(item.id)
+    val primary = client.imageUrl(item, maxHeight = maxHeight, maxWidth = maxWidth)
+        ?: client.libraryPrimaryImageUrl(item.id, maxHeight = maxHeight, maxWidth = maxWidth)
     add(WideImageCandidate(primary, "poster"))
 }.distinctBy { it.url }
 
