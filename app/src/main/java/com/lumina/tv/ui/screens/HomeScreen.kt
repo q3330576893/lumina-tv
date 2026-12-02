@@ -1891,7 +1891,7 @@ private fun HomeLibraryRow(
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val rowLayout = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2)
-    Column(Modifier.padding(top = Space.section)) {
+    Column(Modifier.padding(top = Space.section).homeRowFocusLift()) {
         Text(
             "媒体库",
             color = TextMain,
@@ -1902,8 +1902,11 @@ private fun HomeLibraryRow(
         )
         LazyRow(
             state = registry.rowState("libraries"),
-            modifier = Modifier.fillMaxWidth().focusGroup(),
-            contentPadding = PaddingValues(horizontal = TvSafeArea.horizontal(40.dp)),
+            modifier = Modifier.fillMaxWidth().homeRowLiftSpace().focusGroup(),
+            contentPadding = PaddingValues(
+                start = TvSafeArea.horizontal(40.dp), end = TvSafeArea.horizontal(40.dp),
+                top = HomeRowLiftSpec.Lift, bottom = HomeRowLiftSpec.Lift,
+            ),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             itemsIndexed(views, key = { _, view -> "libcard-${view.id}" }) { index, view ->
@@ -2586,7 +2589,7 @@ private fun RowSection(
     val listState = registry.rowState(sectionKey)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)
-    Column(Modifier.padding(top = topPadding)) {
+    Column(Modifier.padding(top = topPadding).homeRowFocusLift(onRowFocusChanged)) {
         Text(
             title,
             Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp),
@@ -2597,10 +2600,11 @@ private fun RowSection(
         )
         LazyRow(
             state = listState,
-            modifier = Modifier.onFocusChanged { onRowFocusChanged?.invoke(it.hasFocus) }.focusGroup(),
+            modifier = Modifier.homeRowLiftSpace().focusGroup(),
             contentPadding = PaddingValues(
                 start = TvSafeArea.horizontal(40.dp) + focusGutter(width, FocusScale.POSTER_MEDIUM),
                 end = TvSafeArea.horizontal(40.dp) + focusGutter(width, FocusScale.POSTER_MEDIUM),
+                top = HomeRowLiftSpec.Lift, bottom = HomeRowLiftSpec.Lift,
             ),
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
