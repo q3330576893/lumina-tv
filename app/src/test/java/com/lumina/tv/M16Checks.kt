@@ -77,7 +77,10 @@ object M16Checks {
             close(spec.visibleCount, visible)
             close(spec.cardWidth.value / spec.cardHeight.value, 16f / 9f)
             close(spec.cardHeight.value, spec.cardWidth.value * 0.5625f)
-            check(spec.scale <= 1.25f && spec.rowWidth.value + 8f <= width)
+            check(spec.scale <= 1.25f)
+            if (visible == 5.5f) {
+                check(spec.cardWidth == 152.dp && spec.rowWidth == 916.dp)
+            } else check(spec.rowWidth.value + 8f <= width)
             if (width == 960) close(spec.cardWidth.value, 152f)
             val resume = spec.rowCardWidth(170.dp).value
             check((width + 16f) / (resume + 16f) >= 4f)
@@ -91,12 +94,12 @@ object M16Checks {
             check(spec.cardHeight.value * (HomeHeroSpec.SELECTED_SCALE - 1f) / 2f <= 4f)
             println("M16-3 PASS available=${width}dp card=${spec.cardWidth.value}x${spec.cardHeight.value} visible=${spec.visibleCount} row=${spec.rowWidth.value} resume=${resume}dp scale=${spec.scale}")
         }
-        // Safe margins now size Hero thumbnails while standard horizontal rows retain base widths.
+        // M25: safe margins constrain the viewport, not the middle tier's fixed card width.
         val overscan = HomeHeroSpec.forWidth(864.dp)
-        check(overscan.visibleCount == 5.5f && overscan.cardWidth.value in 140f..142f)
-        close(overscan.cardWidth.value, 141.09091f)
-        close(overscan.rowWidth.value, 856f)
-        check(overscan.rowWidth <= 864.dp)
+        check(overscan.visibleCount == 5.5f && overscan.cardWidth.value == 152f)
+        close(overscan.cardWidth.value, 152f)
+        close(overscan.rowWidth.value, 916f)
+        check(overscan.rowWidth > 864.dp)
         check(overscan.rowCardWidth(170.dp) == 170.dp)
         check(HomeHeroSpec.forWidth(960.dp).cardWidth == 152.dp)
         val compact = HomeHeroSpec.forWidth(640.dp)
@@ -113,10 +116,10 @@ object M16Checks {
         println("M18 LIMIT RESOLVED available=720dp visible=${minimum.visibleCount} scale=${minimum.scale} card=${minimum.cardWidth.value} row=${minimum.rowWidth.value} overflow=${(minimum.rowWidth.value - 720f).coerceAtLeast(0f)}dp; 4.5-card tier eliminates overflow")
 
         val threshold = HomeHeroSpec.forWidth(840.dp)
-        check(threshold.visibleCount == 5.5f && threshold.scale == 0.90f)
-        close(threshold.cardWidth.value, 136.8f)
-        close(threshold.rowWidth.value, 832.4f)
-        check(threshold.rowWidth <= 840.dp)
+        check(threshold.visibleCount == 5.5f && threshold.scale == 1f)
+        close(threshold.cardWidth.value, 152f)
+        close(threshold.rowWidth.value, 916f)
+        check(threshold.rowWidth > 840.dp)
         val belowThreshold = HomeHeroSpec.forWidth(839.dp)
         check(belowThreshold.visibleCount == 4.5f)
         close(belowThreshold.cardWidth.value, 152f)
@@ -124,8 +127,11 @@ object M16Checks {
         check(HomeHeroSpec.VISIBLE_COUNT == 5.5f)
         for (width in listOf(640, 720, 800, 839, 840, 864, 960, 1280)) {
             val spec = HomeHeroSpec.forWidth(width.dp)
-            check(spec.rowWidth <= width.dp) {
-                "Hero row overflows: available=${width}dp visible=${spec.visibleCount} card=${spec.cardWidth.value} row=${spec.rowWidth.value}"
+            if (spec.visibleCount == 5.5f) {
+                check(spec.cardWidth == 152.dp && spec.rowWidth == 916.dp)
+                check((spec.rowWidth > width.dp) == (width < 916))
+            } else check(spec.rowWidth <= width.dp) {
+                "Scaled Hero tier overflows: available=${width}dp visible=${spec.visibleCount} card=${spec.cardWidth.value} row=${spec.rowWidth.value}"
             }
             println("M18B WIDTH available=$width visible=${spec.visibleCount} card=${spec.cardWidth.value} row=${spec.rowWidth.value} fits=${spec.rowWidth <= width.dp}")
         }

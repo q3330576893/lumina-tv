@@ -34,9 +34,8 @@ internal object HomeHeroSpec {
         val scale = when (visible) {
             4.5f -> (fit / THUMB_WIDTH).coerceAtMost(1f)
             6.5f -> (fit / THUMB_WIDTH).coerceAtMost(1.25f)
-            // B 方案：安全区压缩可用宽度时按比例收缩，保住 5.5 张的节奏；
-            // 下限 0.90 防止极端窄屏把卡片压得过小。
-            else -> (fit / THUMB_WIDTH).coerceIn(0.90f, 1f)
+            // Keep the middle tier at 152dp; the viewport determines the visible fraction.
+            else -> 1f
         }
         return HomeRowLayout(THUMB_WIDTH.dp * scale, visible, scale)
     }
@@ -45,7 +44,7 @@ internal object HomeHeroSpec {
 internal data class HomeRowLayout(val cardWidth: Dp, val visibleCount: Float, val scale: Float) {
     val cardHeight: Dp get() = cardWidth * 9f / 16f
     val rowWidth: Dp get() = homeHeroRowWidth(cardWidth.value, visibleCount = visibleCount).dp
-    // The 5.5-card scale belongs to Hero thumbnails; other horizontal rows keep their base width.
+    // The middle tier keeps base widths for both Hero thumbnails and other horizontal rows.
     fun rowCardWidth(base: Dp): Dp = when (visibleCount) {
         4.5f, 6.5f -> base * scale
         else -> base

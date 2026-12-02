@@ -168,7 +168,6 @@ import com.lumina.tv.ui.components.focusGutter
 import com.lumina.tv.ui.components.LoadingView
 import com.lumina.tv.ui.components.PosterCard
 import com.lumina.tv.ui.components.ResumeRemovalPill
-import com.lumina.tv.ui.components.SectionTitle
 import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.enterSpring
 import com.lumina.tv.ui.theme.exitTween
@@ -1896,7 +1895,8 @@ private fun HomeLibraryRow(
         Text(
             "媒体库",
             color = TextMain,
-            fontSize = TypeScale.sp20,
+            fontSize = 18.sp,
+            lineHeight = 24.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp),
         )
@@ -2463,6 +2463,11 @@ private fun HeroThumbnail(
     var isFocused by remember(media.id) { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val scale = remember { Animatable(1f) }
+    val cardAlpha by animateFloatAsState(
+        targetValue = if (isFocused) 1f else 0.75f,
+        animationSpec = enterSpring(),
+        label = "heroThumbFocusAlpha",
+    )
     val focusBorderBrush = remember { Brush.verticalGradient(TopLightBorderSpec.colors) }
     LaunchedEffect(isFocused) {
         scale.animateTo(
@@ -2472,7 +2477,11 @@ private fun HeroThumbnail(
     }
     Box(
         Modifier.size(rowLayout.cardWidth, rowLayout.cardHeight)
-            .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                alpha = cardAlpha
+            }
             .focusRequester(requester).observeHomeFocus(requester, homeFocus)
             .focusProperties { up = navFocus; down = downFocus }
             .onFocusChanged { isFocused = it.isFocused; if (it.isFocused) onFocused() }
@@ -2578,9 +2587,14 @@ private fun RowSection(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)
     Column(Modifier.padding(top = topPadding)) {
-        if (titleOverlay) {
-            Text(title, Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp), color = TextMain, fontSize = TypeScale.sp20, fontWeight = FontWeight.Medium)
-        } else SectionTitle(title, Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp))
+        Text(
+            title,
+            Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp),
+            color = TextMain,
+            fontSize = 18.sp,
+            lineHeight = 24.sp,
+            fontWeight = if (titleOverlay) FontWeight.Medium else FontWeight.SemiBold,
+        )
         LazyRow(
             state = listState,
             modifier = Modifier.onFocusChanged { onRowFocusChanged?.invoke(it.hasFocus) }.focusGroup(),
@@ -2640,7 +2654,8 @@ private fun HomeRowSkeleton(title: String) {
             title,
             Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp),
             color = TextMain.copy(alpha = 0.38f),
-            fontSize = TypeScale.sp20,
+            fontSize = 18.sp,
+            lineHeight = 24.sp,
             fontWeight = FontWeight.Medium,
         )
         Row(

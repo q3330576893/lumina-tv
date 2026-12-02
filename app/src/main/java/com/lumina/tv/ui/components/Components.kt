@@ -467,6 +467,11 @@ fun PosterCard(
     val scale = remember { Animatable(1f) }
     fun focusProgress(): Float =
         ((scale.value - 1f) / (focusScale - 1f).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+    val cardAlpha by animateFloatAsState(
+        targetValue = if (focused) 1f else 0.75f,
+        animationSpec = enterSpring(),
+        label = "posterFocusAlpha",
+    )
     LaunchedEffect(focused, focusScale) {
         scale.animateTo(
             targetValue = if (focused) focusScale else 1f,
@@ -498,7 +503,7 @@ fun PosterCard(
                 scaleY = scale.value
                 val progress = focusProgress()
                 translationY = (-4f * progress).dp.toPx()
-                alpha = 0.92f + 0.08f * progress
+                alpha = cardAlpha
             }
             .onPreviewKeyEvent { event ->
                 if (onMenuKey != null && event.type == KeyEventType.KeyDown && event.key == Key.Menu &&
@@ -530,6 +535,7 @@ fun PosterCard(
                     ambientShadowColor = if (focused) Color.Black.copy(alpha = 0.50f) else Color.Transparent
                     spotShadowColor = if (focused) Color.Black.copy(alpha = 0.65f) else Color.Transparent
                 }
+                .then(if (focused) Modifier.border(1.dp, Accent.copy(alpha = 0.45f), cardShape) else Modifier)
                 .then(if (focused) Modifier.topLightBorder(focusBorderBrush, cardCorner) else Modifier)
                 .posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent, glowRingBrush)
                 .background(Color(0xFF141B2B))
