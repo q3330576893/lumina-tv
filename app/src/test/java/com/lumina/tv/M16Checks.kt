@@ -44,9 +44,9 @@ object M16Checks {
         val doubleInset = Regex("(?:\\d+\\.dp\\s*\\+\\s*TvSafeArea|TvSafeArea\\.(?:Horizontal|Vertical)\\s*\\+\\s*\\d+\\.dp)")
         for (file in ui.walkTopDown().filter { it.extension == "kt" }) check(!doubleInset.containsMatchIn(file.readText())) { file.path }
         println("M16-1 PASS pages=Home/Hero/Nav/Resume/Posters/MediaLibrary/Search/Favorites/Detail/Settings; H=48 V=27; max merge 7 cases; Player video excluded")
-        check("val cardWidth = (maxWidth - 32.dp * 2 - 12.dp * (libraryGridColumns - 1)) / libraryGridColumns" in home)
-        check("val cardWidth = (maxWidth - 40.dp * 2 - 20.dp * (gridColumns - 1)) / gridColumns" in source("screens/FavoritesScreen.kt"))
-        println("M16-1 LIMIT fixed/adaptive fill grids retain original geometry/insets; their overscan coverage SKIPPED; mpv subtitle safe margins NOT_IMPLEMENTED")
+        check("val horizontalInset = TvSafeArea.horizontal(32.dp)" in home)
+        check("val horizontalInset = TvSafeArea.horizontal(40.dp)" in source("screens/FavoritesScreen.kt"))
+        println("M16-1 PASS grid safe-area coverage extended by M24")
     }
 
     private fun typeFloor() {

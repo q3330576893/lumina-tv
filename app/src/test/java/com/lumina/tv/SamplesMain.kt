@@ -48,7 +48,10 @@ object SamplesMain {
             "A1 reliability" to { A1ReliabilityChecks.main(emptyArray()) },
         )
         check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 23) { "Expected all 23 baseline suites including M16 and M17." }
-        val allSuites = suites + listOf<Pair<String, () -> Unit>>("V7 M23 startup and first screen" to { M23Checks.run() })
+        val allSuites = suites + listOf<Pair<String, () -> Unit>>(
+            "V7 M23 startup and first screen" to { M23Checks.run() },
+            "V7 M24 grid and subtitle safe areas" to { M24Checks.run() },
+        )
         allSuites.forEachIndexed { index, (name, run) ->
             println("[${index + 1}/${allSuites.size}] START $name")
             run()

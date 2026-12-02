@@ -136,11 +136,12 @@ internal fun FavoritesScreen(
                     maxWidth < 2400.dp -> 9
                     else -> 11
                 }
-                val cardWidth = (maxWidth - 40.dp * 2 - 20.dp * (gridColumns - 1)) / gridColumns
+                val horizontalInset = TvSafeArea.horizontal(40.dp)
+                val cardWidth = mediaGridCardWidth(maxWidth, gridColumns, horizontalInset, 20.dp)
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(gridColumns),
-                    contentPadding = PaddingValues(start = 40.dp, end = 40.dp, top = 12.dp, bottom = 160.dp),
+                    contentPadding = PaddingValues(start = horizontalInset, end = horizontalInset, top = 12.dp, bottom = 160.dp),
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                     verticalArrangement = Arrangement.spacedBy(32.dp),
                     modifier = Modifier.fillMaxSize(),

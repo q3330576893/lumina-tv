@@ -14,6 +14,7 @@ import com.lumina.tv.data.LuminaUserAgent
 import com.lumina.tv.data.sourceUserAgent
 import com.lumina.tv.data.nativePlaybackHeaders
 import com.lumina.tv.diag.PageLog
+import com.lumina.tv.ui.theme.TvSafeArea
 import dev.jdtech.mpv.MPVLib
 import java.io.File
 import com.lumina.tv.diag.DiagnosticLogBuffer
@@ -25,6 +26,12 @@ import java.util.concurrent.Executors
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import org.json.JSONArray
+import kotlin.math.roundToInt
+
+internal fun mpvSubtitleMarginOptions(density: Float): Map<String, String> = linkedMapOf(
+    "sub-margin-x" to (TvSafeArea.Horizontal.value * density).roundToInt().toString(),
+    "sub-margin-y" to (TvSafeArea.Vertical.value * density).roundToInt().toString(),
+)
 
 internal fun mpvStartupOptions(software: Boolean, audioSpdifCodecs: String): List<Pair<String, String>> = listOf(
     "config" to "no",
@@ -427,6 +434,7 @@ class MpvPlayerController internal constructor(
     private var subtitleMappingNotice: String? = null
     private var subtitleFallbackToAuto = false
     private val subtitleDownload = ExternalSubtitleDownload(subtitleHttpClient)
+    private val subtitleMargins = MpvSubtitleMargins()
     private var lastRetirement: LoadRetirement? = null
     private var audioSilentCodec: String? = null
     private var cacheSpeedBytesPerSecond = 0L
@@ -469,6 +477,7 @@ class MpvPlayerController internal constructor(
                 check(engine.setOptionString(key, value) >= 0) { "无法启用 TLS 证书验证" }
             }
             engine.init()
+            applySubtitleSafeArea(load)
             refreshRenderDiagnostics(load, configureHdr = false)
             engine.addObserver(load.observer)
             engine.addLogObserver(load.logObserver)
@@ -601,6 +610,14 @@ class MpvPlayerController internal constructor(
             if (attachedSurface != null) Log.d(TAG, "surface detached")
             attachedSurface = null
         }
+    }
+
+    private fun applySubtitleSafeArea(load: NativeLoad) {
+        subtitleMargins.apply(
+            margins = mpvSubtitleMarginOptions(appContext.resources.displayMetrics.density),
+            getProperty = load.engine::getPropertyString,
+            setOption = load.engine::setOptionString,
+        ) { PageLog.add("mpv subtitle margin unsupported") }
     }
 
     fun setSubtitleFontSize(sizePx: Int) {
@@ -778,6 +795,7 @@ class MpvPlayerController internal constructor(
                 PageLog.add("${headerResult.diagnostic} failedNames=${headerResult.failedNames.joinToString(",")} load=${load.identity.physicalId}")
             }
             subtitleOptions.forEach { (key, value) -> load.engine.setOptionString(key, value) }
+            applySubtitleSafeArea(load)
             load.engine.setPropertyDouble("sub-delay", subtitleDelayMs / 1000.0)
             load.engine.setPropertyDouble("speed", playbackSpeed.toDouble())
             load.engine.setPropertyDouble("volume", outputVolumePercent().toDouble())

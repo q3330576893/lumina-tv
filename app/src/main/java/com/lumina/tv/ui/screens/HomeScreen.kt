@@ -1229,13 +1229,14 @@ fun HomeScreen(
                             maxWidth < 2400.dp -> 7
                             else -> 9
                         }
-                        val cardWidth = (maxWidth - 32.dp * 2 - 12.dp * (libraryGridColumns - 1)) / libraryGridColumns
+                        val horizontalInset = TvSafeArea.horizontal(32.dp)
+                        val cardWidth = mediaGridCardWidth(maxWidth, libraryGridColumns, horizontalInset, 12.dp)
                         val gutter = focusGutter(cardWidth, FocusScale.DENSE_GRID)
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(libraryGridColumns),
                             contentPadding = PaddingValues(
-                                start = 32.dp + gutter, end = 32.dp + gutter,
+                                start = horizontalInset + gutter, end = horizontalInset + gutter,
                                 top = 12.dp + gutter, bottom = 160.dp + gutter,
                             ),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1298,13 +1299,14 @@ fun HomeScreen(
                         maxWidth < 2400.dp -> 7
                         else -> 9
                     }
-                    val cardWidth = (maxWidth - 32.dp * 2 - 12.dp * (gridColumns - 1)) / gridColumns
+                    val horizontalInset = TvSafeArea.horizontal(32.dp)
+                    val cardWidth = mediaGridCardWidth(maxWidth, gridColumns, horizontalInset, 12.dp)
                     val gutter = focusGutter(cardWidth, FocusScale.DENSE_GRID)
                     LazyVerticalGrid(
                         state = gridState,
                         columns = GridCells.Fixed(gridColumns),
                         contentPadding = PaddingValues(
-                            start = 32.dp + gutter, end = 32.dp + gutter,
+                            start = horizontalInset + gutter, end = horizontalInset + gutter,
                             top = 76.dp + gutter, bottom = 160.dp + gutter,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -2014,7 +2016,7 @@ private fun MediaLibrary(
             columns = GridCells.Adaptive(300.dp),
             state = gridState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 34.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(horizontal = TvSafeArea.horizontal(34.dp), vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
