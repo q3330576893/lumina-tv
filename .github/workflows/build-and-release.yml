@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 env:
-  EXPECTED_VERSION_NAME: "1.24.34"
-  EXPECTED_VERSION_CODE: "178"
+  EXPECTED_VERSION_NAME: "1.24.35"
+  EXPECTED_VERSION_CODE: "179"
 
 defaults:
   run:
