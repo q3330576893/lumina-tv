@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.data.ImageSizes
+
 import com.lumina.tv.ui.components.TvFocusBoundary
 import com.lumina.tv.ui.components.requestTvFocus
 
@@ -4345,7 +4347,7 @@ fun PlayerScreen(
         }
         if (isBufferingForDisplay) {
             BoxWithConstraints(Modifier.fillMaxSize().background(MediaPlaceholderColor), contentAlignment = Alignment.Center) {
-                val imageSize = rememberMediaImageSize(maxWidth, maxHeight)
+                val imageSize = rememberMediaImageSize(maxWidth, maxHeight, requestHeight = ImageSizes.BACKDROP_HEIGHT)
                 val seriesBackdrop = item.seriesId?.let { sid ->
                     LibraryCache.detailStale(sid)?.item?.let { client?.backdropUrl(it, maxWidth = imageSize.width, quality = 80) }
                 }
@@ -4385,7 +4387,7 @@ fun PlayerScreen(
                 }
                 if (bufferingImage != null) {
                     AsyncImage(
-                        model = rememberSizedMediaImage(bufferingImage.url, maxWidth, maxHeight),
+                        model = rememberSizedMediaImage(bufferingImage.url, maxWidth, maxHeight, requestHeight = ImageSizes.BACKDROP_HEIGHT),
                         placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                         contentDescription = null,
                         contentScale = if (isWideScreen && !isPoster) ContentScale.Fit else ContentScale.Crop,

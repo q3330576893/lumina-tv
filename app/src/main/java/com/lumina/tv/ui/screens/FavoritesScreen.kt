@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.data.ImageSizes
+
 import com.lumina.tv.ui.components.TvFocusBoundary
 
 import com.lumina.tv.ui.theme.TvSafeArea
@@ -150,7 +152,7 @@ internal fun FavoritesScreen(
                         val requestFocus = !restoring && restoreFocusId == item.id
                         PosterCard(
                             item = item,
-                            imageUrl = client.imageUrl(item),
+                            imageUrl = client.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)),
                             width = cardWidth,
                             requestInitialFocus = requestFocus,
                             modifier = if (index == 0 && focusRegistry != null) Modifier.observeHomeFocus(firstItemFocus, focusRegistry) else Modifier,
@@ -173,7 +175,7 @@ private fun FavoritesBackdrop(url: String?, modifier: Modifier) {
     BoxWithConstraints(modifier.fillMaxSize().background(Ink)) {
         if (!url.isNullOrBlank()) {
             AsyncImage(
-                model = rememberSizedMediaImage(url, maxWidth, maxHeight),
+                model = rememberSizedMediaImage(url, maxWidth, maxHeight, requestHeight = ImageSizes.BACKDROP_HEIGHT),
                 placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,

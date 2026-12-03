@@ -53,6 +53,7 @@ object SamplesMain {
             "V7 M24 grid and subtitle safe areas" to { M24Checks.run() },
             "V8 M25 Flow home visuals" to { M25Checks.run() },
             "V8 M26 home row focus lift" to { M26Checks.run() },
+            "V8 M27 image cache and request sizes" to { M27Checks.run() },
         )
         allSuites.forEachIndexed { index, (name, run) ->
             println("[${index + 1}/${allSuites.size}] START $name")

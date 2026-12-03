@@ -38,7 +38,7 @@ fun EmbyClient.wideImageCandidates(
         }
 
         tmdbUrl?.takeIf(String::isNotBlank)?.let { add(WideImageCandidate(it, "tmdb")) }
-        imageUrl(item, maxWidth)?.let { add(WideImageCandidate(it, "poster")) }
+        imageUrl(item, maxHeight = ImageSizes.BACKDROP_HEIGHT, maxWidth = maxWidth)?.let { add(WideImageCandidate(it, "poster")) }
     }
     return candidates.distinctBy { it.url }
 }

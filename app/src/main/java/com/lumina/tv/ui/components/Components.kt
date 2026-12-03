@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.components
 
+import com.lumina.tv.data.ImageSizes
+
 import com.lumina.tv.ui.theme.TvTypeFloor
 
 import androidx.compose.ui.draw.drawBehind
@@ -542,7 +544,8 @@ fun PosterCard(
         ) {
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
                 AsyncImage(
-                    model = rememberSizedMediaImage(imageUrl, maxWidth, maxHeight),
+                    model = rememberSizedMediaImage(imageUrl, maxWidth, maxHeight,
+                        requestHeight = if (aspectRatio < 1f) ImageSizes.THUMB_HEIGHT else ImageSizes.POSTER_HEIGHT),
                     placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                     contentDescription = item.name,
                     contentScale = ContentScale.Crop,

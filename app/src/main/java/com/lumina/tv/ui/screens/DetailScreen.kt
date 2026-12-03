@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.data.ImageSizes
+
 import com.lumina.tv.ui.components.tvFocusTarget
 import com.lumina.tv.ui.components.TvFocusBoundary
 
@@ -1165,7 +1167,7 @@ fun DetailScreen(
                             .focusGroup()
                             .onFocusChanged { topRegionFocused = it.hasFocus }
                     ) {
-                    Poster(it0!!, client?.imageUrl(it0, 480), width = 149.dp)
+                    Poster(it0!!, client?.imageUrl(it0, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = 149.dp)
                     Spacer(Modifier.width(30.dp))
                     Column(Modifier.weight(1f).padding(top = 30.dp)) {
                         Text(
@@ -1518,7 +1520,7 @@ fun DetailScreen(
                     Spacer(Modifier.height(14.dp))
                     LazyRow(state = castRowState, modifier = Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(episodes, key = { it.id }) { ep ->
-                            EpisodeCard(ep, client?.imageUrl(ep, 360)) { pickEpisode(ep) }
+                            EpisodeCard(ep, client?.imageUrl(ep, maxHeight = ImageSizes.THUMB_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.THUMB_HEIGHT, 200f / 112f))) { pickEpisode(ep) }
                         }
                     }
                 }
@@ -1583,7 +1585,7 @@ fun DetailScreen(
                             val requestFocus = related.id == focusedRelatedId
                             PosterCard(
                                 item = related,
-                                imageUrl = client?.imageUrl(related),
+                                imageUrl = client?.imageUrl(related, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)),
                                 width = 138.dp,
                                 focusScale = FocusScale.DENSE_GRID,
                                 requestInitialFocus = requestFocus,
@@ -2231,7 +2233,7 @@ private fun Poster(item: MediaItem, url: String?, width: Dp) {
             .background(Color(0x1AFFFFFF))
     ) {
         AsyncImage(
-            model = rememberSizedMediaImage(url, width, width * 1.5f), placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
+            model = rememberSizedMediaImage(url, width, width * 1.5f, requestHeight = ImageSizes.POSTER_HEIGHT), placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
             contentDescription = item.name,
             contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
         )
@@ -2252,7 +2254,7 @@ private fun EpisodeCard(ep: MediaItem, url: String?, onClick: () -> Unit) {
                     .background(Color(0x1AFFFFFF))
             ) {
                 AsyncImage(
-                    model = rememberSizedMediaImage(url, imageWidth, imageHeight), placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
+                    model = rememberSizedMediaImage(url, imageWidth, imageHeight, requestHeight = ImageSizes.THUMB_HEIGHT), placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                     contentDescription = ep.name,
                     contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
                 )

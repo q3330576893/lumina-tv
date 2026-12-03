@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.components
 
+import com.lumina.tv.data.ImageSizes
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
@@ -59,7 +61,7 @@ internal fun DetailHeroParallax(
     modifier: Modifier = Modifier,
 ) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
-        val image = rememberSizedMediaImage(backdropUrl, maxWidth, maxHeight)
+        val image = rememberSizedMediaImage(backdropUrl, maxWidth, maxHeight, requestHeight = ImageSizes.BACKDROP_HEIGHT)
         // 远景：模糊，不位移（模糊层动起来只会暴露边缘，且开销大）
         AsyncImage(
             model = image,

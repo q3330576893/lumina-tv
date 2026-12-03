@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.data.ImageSizes
+
 import com.lumina.tv.ui.components.tvFocusTarget
 import com.lumina.tv.ui.components.TvFocusBoundary
 import com.lumina.tv.ui.components.requestTvFocus
@@ -556,7 +558,7 @@ private fun PosterBackdrop() {
     val urls = remember {
         val home = LibraryCache.home
         (home?.let { it.resume + it.movies + it.series + it.latest } ?: emptyList())
-            .mapNotNull { AppRuntime.client?.imageUrl(it, 360) }
+            .mapNotNull { AppRuntime.client?.imageUrl(it, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)) }
             .distinct()
             .take(9)
     }
@@ -577,7 +579,7 @@ private fun PosterBackdrop() {
         urls.forEach { url ->
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
                 AsyncImage(
-                    model = rememberSizedMediaImage(url, maxWidth, maxHeight),
+                    model = rememberSizedMediaImage(url, maxWidth, maxHeight, requestHeight = ImageSizes.POSTER_HEIGHT),
                     placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,

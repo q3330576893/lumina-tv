@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.data.ImageSizes
+
 import androidx.compose.ui.text.style.TextOverflow
 
 import com.lumina.tv.ui.components.TvFocusBoundary
@@ -507,7 +509,7 @@ fun SearchScreen(
                             val targetId = resultRestoreId?.takeIf { id -> visibleResults.any { it.id == id } }
                                 ?: visibleResults.firstOrNull()?.id
                             val requestFocus = resultFocusPending && item.id == targetId
-                            PosterCard(item = item, imageUrl = client?.imageUrl(item), width = 150.dp,
+                            PosterCard(item = item, imageUrl = client?.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = 150.dp,
                                 requestInitialFocus = requestFocus,
                                 onFocused = {
                                     searchGeneration.accept(searchTicket) { focusedItemId = item.id }
@@ -579,7 +581,7 @@ fun SearchScreen(
                         Text("最近添加", color = TextMain, fontSize = 16.sp, modifier = Modifier.padding(bottom = 2.dp))
                     }
                     itemsIndexed(latest, key = { _, it -> "latest:${it.id}" }) { index, item ->
-                        PosterCard(item = item, imageUrl = client?.imageUrl(item), width = 150.dp,
+                        PosterCard(item = item, imageUrl = client?.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = 150.dp,
                             requestInitialFocus = false,
                             onFocused = { searchGeneration.accept(searchTicket) { focusedLatestId = item.id; focusedHistoryEntry = null } }) {
                             searchGeneration.accept(searchTicket) { onOpenDetail(item.seriesId ?: item.id) }

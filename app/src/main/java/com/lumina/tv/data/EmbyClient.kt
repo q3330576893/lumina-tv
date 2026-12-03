@@ -1090,9 +1090,9 @@ class EmbyClient(
         return url("/Items/${item.id}/Images/Primary", mapOf("maxHeight" to maxHeight.toString(), "maxWidth" to maxWidth?.toString(), "tag" to tag, "quality" to "90"))
     }
 
-    fun imageUrl(id: String, tag: String?, maxHeight: Int = 480): String? {
+    fun imageUrl(id: String, tag: String?, maxHeight: Int = 480, maxWidth: Int? = null): String? {
         if (tag == null) return null
-        return url("/Items/$id/Images/Primary", mapOf("maxHeight" to maxHeight.toString(), "tag" to tag, "quality" to "90"))
+        return url("/Items/$id/Images/Primary", mapOf("maxHeight" to maxHeight.toString(), "maxWidth" to maxWidth?.toString(), "tag" to tag, "quality" to "90"))
     }
 
     fun libraryPrimaryImageUrl(id: String, maxHeight: Int = 360, maxWidth: Int? = null): String =

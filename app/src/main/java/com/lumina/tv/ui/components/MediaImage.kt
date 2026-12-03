@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.request.ImageRequest
+import com.lumina.tv.data.ImageSizes
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import kotlin.math.roundToInt
 
@@ -28,18 +29,20 @@ internal fun mediaImagePlaceholder(): Painter = MediaPlaceholder
 
 internal data class MediaImageSize(val width: Int, val height: Int)
 
-internal fun mediaImageSize(width: Dp, height: Dp, density: Float): MediaImageSize = MediaImageSize(
-    (width.value * density).roundToInt().coerceAtLeast(1),
-    (height.value * density).roundToInt().coerceAtLeast(1),
-)
+internal fun mediaImageSize(width: Dp, height: Dp, density: Float, requestHeight: Int? = null): MediaImageSize =
+    if (requestHeight != null) MediaImageSize(ImageSizes.widthForHeight(requestHeight, width / height), requestHeight)
+    else MediaImageSize(
+        (width.value * density).roundToInt().coerceAtLeast(1),
+        (height.value * density).roundToInt().coerceAtLeast(1),
+    )
 
 @Composable
-internal fun rememberMediaImageSize(width: Dp, height: Dp): MediaImageSize {
+internal fun rememberMediaImageSize(width: Dp, height: Dp, requestHeight: Int? = null): MediaImageSize {
     val density = LocalDensity.current.density
-    return remember(width, height, density) { mediaImageSize(width, height, density) }
+    return remember(width, height, density, requestHeight) { mediaImageSize(width, height, density, requestHeight) }
 }
 
-/** Keep image identity/authentication parameters; only bound the requested raster to its layout. */
+/** Keep image identity/authentication parameters; only bound the requested raster. */
 internal fun sizedMediaImageUrl(url: String?, size: MediaImageSize): String? {
     val parsed = url?.toHttpUrlOrNull() ?: return url
     if ("Images" !in parsed.pathSegments) return url
@@ -50,9 +53,9 @@ internal fun sizedMediaImageUrl(url: String?, size: MediaImageSize): String? {
 }
 
 @Composable
-internal fun rememberSizedMediaImage(url: String?, width: Dp, height: Dp): ImageRequest {
+internal fun rememberSizedMediaImage(url: String?, width: Dp, height: Dp, requestHeight: Int? = null): ImageRequest {
     val context = LocalContext.current
-    val size = rememberMediaImageSize(width, height)
+    val size = rememberMediaImageSize(width, height, requestHeight)
     return remember(context, url, size) {
         ImageRequest.Builder(context).data(sizedMediaImageUrl(url, size))
             .size(size.width, size.height).crossfade(false).build()

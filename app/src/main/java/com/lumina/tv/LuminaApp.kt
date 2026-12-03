@@ -24,7 +24,7 @@ class LuminaApp : Application(), ImageLoaderFactory {
                 .addInterceptor(luminaUserAgentInterceptor(LuminaUserAgent.VALUE))
                 .build())
             .respectCacheHeaders(false)
-            .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.25).build() }
+            .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.15).build() }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("img_cache"))

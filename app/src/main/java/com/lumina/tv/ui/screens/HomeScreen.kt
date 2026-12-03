@@ -2,6 +2,8 @@
 
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.data.ImageSizes
+
 import com.lumina.tv.ui.components.TvFocusBoundary
 
 import com.lumina.tv.ui.components.requestTvFocus
@@ -1251,7 +1253,7 @@ fun HomeScreen(
                                     (restoreTargetId == media.id || (restoreTargetId == RESTORE_FIRST && index == 0))
                                 PosterCard(
                                     item = media,
-                                    imageUrl = client?.imageUrl(media),
+                                    imageUrl = client?.imageUrl(media, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)),
                                     width = cardWidth,
                                     focusScale = FocusScale.DENSE_GRID,
                                     titleAlwaysVisible = true,
@@ -1321,7 +1323,7 @@ fun HomeScreen(
                                 (restoreTargetId == it.id || (restoreTargetId == RESTORE_FIRST && index == 0))
                             PosterCard(
                                 item = it,
-                                imageUrl = client?.imageUrl(it),
+                                imageUrl = client?.imageUrl(it, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)),
                                 width = cardWidth,
                                 focusScale = FocusScale.DENSE_GRID,
                                 titleAlwaysVisible = tab != HomeTab.Favorites,
@@ -1913,10 +1915,11 @@ private fun HomeLibraryRow(
                 val shape = RoundedCornerShape(10.dp)
                 val imageWidth = rowLayout.rowCardWidth(280.dp)
                 val imageHeight = rowLayout.rowCardWidth(150.dp)
-                val ownImage = remember(view.id, view.imageTag) {
-                    view.imageTag?.let { AppRuntime.client?.libraryPrimaryImageUrl(view.id) }
+                val imageSize = rememberMediaImageSize(imageWidth, imageHeight, requestHeight = ImageSizes.LIBRARY_HEIGHT)
+                val ownImage = remember(view.id, view.imageTag, imageSize) {
+                    view.imageTag?.let { AppRuntime.client?.libraryPrimaryImageUrl(view.id, maxHeight = ImageSizes.LIBRARY_HEIGHT, maxWidth = imageSize.width) }
                 }
-                val posterImage = contents[view.id]?.firstOrNull()?.let { AppRuntime.client?.imageUrl(it) }
+                val posterImage = contents[view.id]?.firstOrNull()?.let { AppRuntime.client?.imageUrl(it, maxHeight = ImageSizes.LIBRARY_HEIGHT, maxWidth = imageSize.width) }
                 val imageUrl = ownImage ?: posterImage
                 FocusSurface(
                     modifier = Modifier.width(imageWidth).height(imageHeight)
@@ -1930,7 +1933,7 @@ private fun HomeLibraryRow(
                     Box(Modifier.fillMaxSize().background(InkSoft, shape)) {
                         if (imageUrl != null) {
                             AsyncImage(
-                                model = rememberSizedMediaImage(imageUrl, imageWidth, imageHeight),
+                                model = rememberSizedMediaImage(imageUrl, imageWidth, imageHeight, requestHeight = ImageSizes.LIBRARY_HEIGHT),
                                 placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
@@ -2059,8 +2062,12 @@ private fun MediaLibrary(
                                                 val imageItem = libraryItems.getOrNull(column * 2 + row)
                                                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(MediaPlaceholderColor)) {
                                                     imageItem?.let { media ->
+                                                        val imageSize = rememberMediaImageSize(maxWidth, maxHeight, requestHeight = ImageSizes.THUMB_HEIGHT)
                                                         AsyncImage(
-                                                            model = rememberSizedMediaImage(AppRuntime.client?.imageUrl(media), maxWidth, maxHeight),
+                                                            model = rememberSizedMediaImage(
+                                                                AppRuntime.client?.imageUrl(media, maxHeight = ImageSizes.THUMB_HEIGHT, maxWidth = imageSize.width),
+                                                                maxWidth, maxHeight, requestHeight = ImageSizes.THUMB_HEIGHT,
+                                                            ),
                                                             placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
                                                             contentDescription = null,
                                                             contentScale = ContentScale.Crop,
@@ -2315,11 +2322,11 @@ private fun Hero(
 
     var frame by remember(client) { mutableStateOf<HomeHeroFrame?>(null) }
     var loadedHeroImages by remember(client) { mutableStateOf<Set<String>>(emptySet()) }
-    val heroImageSize = rememberMediaImageSize(heroWidth, heroHeight)
+    val heroImageSize = rememberMediaImageSize(heroWidth, heroHeight, requestHeight = ImageSizes.HERO_HEIGHT)
     val latestHeroItem by rememberUpdatedState(item)
     val latestEnrichedItems by rememberUpdatedState(enrichedItems)
     fun imageTarget(media: MediaItem): Pair<String, List<com.lumina.tv.data.WideImageCandidate>>? =
-        client?.let { media.id to homeHeroImageCandidates(it, media, heroImageSize.width, heroImageSize.height) }
+        client?.let { media.id to homeHeroImageCandidates(it, media, maxWidth = heroImageSize.width, maxHeight = ImageSizes.HERO_HEIGHT) }
     suspend fun loadFrame(target: Pair<String, List<com.lumina.tv.data.WideImageCandidate>>): HomeHeroFrame? {
         val loaded = loadHomeHeroImage(target.second) { candidate ->
             val result = context.imageLoader.execute(
@@ -2544,9 +2551,9 @@ private fun HeroDescription(item: MediaItem, client: EmbyClient?) {
 @Composable
 private fun HeroThumb(item: MediaItem, client: EmbyClient?, rowLayout: HomeRowLayout) {
     val context = LocalContext.current
-    val imageSize = rememberMediaImageSize(rowLayout.cardWidth, rowLayout.cardHeight)
+    val imageSize = rememberMediaImageSize(rowLayout.cardWidth, rowLayout.cardHeight, requestHeight = ImageSizes.THUMB_HEIGHT)
     var drawable by remember(item.id, client) { mutableStateOf<android.graphics.drawable.Drawable?>(null) }
-    val candidates = client?.let { homeHeroImageCandidates(it, item, imageSize.width, imageSize.height) }.orEmpty()
+    val candidates = client?.let { homeHeroImageCandidates(it, item, maxWidth = imageSize.width, maxHeight = ImageSizes.THUMB_HEIGHT) }.orEmpty()
     LaunchedEffect(client, item.id, candidates, imageSize) {
         val loaded = loadHomeHeroImage(candidates) { candidate ->
             (context.imageLoader.execute(ImageRequest.Builder(context).data(candidate.url).size(imageSize.width, imageSize.height)
@@ -2589,6 +2596,7 @@ private fun RowSection(
     val listState = registry.rowState(sectionKey)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
     val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)
+    val requestHeight = if (aspectRatio < 1f) ImageSizes.THUMB_HEIGHT else ImageSizes.POSTER_HEIGHT
     Column(Modifier.padding(top = topPadding).homeRowFocusLift(onRowFocusChanged)) {
         Text(
             title,
@@ -2610,7 +2618,7 @@ private fun RowSection(
         ) {
             itemsIndexed(items, key = { _, it -> it.id }) { index, media ->
                 PosterCard(
-                    item = media, imageUrl = client?.imageUrl(media), width = width,
+                    item = media, imageUrl = client?.imageUrl(media, maxHeight = requestHeight, maxWidth = ImageSizes.widthForHeight(requestHeight, 1f / aspectRatio)), width = width,
                     aspectRatio = aspectRatio, titleOverlay = titleOverlay, titleAlwaysVisible = true,
                     focusScale = FocusScale.POSTER_MEDIUM,
                     modifier = Modifier.homeRowNavigation(registry, rows, sectionKey, index, selectedHero, selectedThumbnail),
