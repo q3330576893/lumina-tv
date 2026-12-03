@@ -352,7 +352,7 @@ object T10TrackMemoryChecks {
         check("audio_identity" !in trackReaders && "subtitle_identity" !in trackReaders && "itemKey(" !in trackReaders)
         check("sp.contains(keys.payload)" in trackReaders && "sp.contains(keys.seen)" in trackReaders)
         check("edit.commit()" in prefs && "putBoolean(keys.seen, true)" in prefs)
-        val player = source("ui/screens/PlayerScreen.kt")
+        val player = com.lumina.tv.playerScreenSource()
         check("Pair<String, Int>" !in player && "pendingManualAudio?.first" !in player)
         listOf("pendingManualSubtitle", "manualTrackInstance", "matchesCurrentManual", "sameTrackMemoryIdentity",
             "audioForPreparation, subtitleForPreparation", "rememberConfirmedSubtitle(owner.currentSubtitleEmbyIndex())",

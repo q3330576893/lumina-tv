@@ -49,7 +49,7 @@ internal object B1InputChecks {
             check(!trickplayCanPresent(visible, false, 900_000, false))
             check(!trickplayCanPresent(visible, true, 0, false))
         }
-        val source = java.io.File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val source = com.lumina.tv.playerScreenSource()
         check(!source.contains("if ((!controlsVisible || seekHoldDirection"))
         check(source.contains("visible = controlsOverlayVisible"))
         check(source.contains("pointerInput(item.id)"))

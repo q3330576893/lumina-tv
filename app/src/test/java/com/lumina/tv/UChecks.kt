@@ -83,7 +83,7 @@ object UChecks {
         check(release.indexOf("worker.post") in 0 until release.indexOf("oldPlayer.release()"))
         check("output !== rendered.surface" in preview && "viewOutput === rendered" in preview)
         check("if (!closed) action()" in preview)
-        val player = source("ui/screens/PlayerScreen.kt")
+        val player = com.lumina.tv.playerScreenSource()
         check(player.indexOf("DetailPreviewPlayer.awaitRelease()") in 0 until player.lastIndexOf("loadSource(forceTranscode = reloadForceTranscode)"))
         println("B14 PASS U5/U6: off-main preview teardown, cancellable probing and current-surface first frame")
     }
@@ -104,7 +104,7 @@ object UChecks {
         check(pickerNeighbor(0, -1, 1) == null && pickerNeighbor(0, 1, 1) == null)
         check(pickerNeighbor(10, 1, 12) == 11 && pickerNeighbor(11, 1, 12) == null)
 
-        val player = source("ui/screens/PlayerScreen.kt")
+        val player = com.lumina.tv.playerScreenSource()
         val speed = player.substringAfter("val panelWidth =").substringBefore("if (seasons.isNotEmpty())")
         check("else if (quickContentHasFocus) dismissSpeedPanel()" in speed && ".focusGroup()" in speed)
         check("left = playFocus" in speed && "episodeFocus else menuFocus" in speed)
@@ -139,7 +139,7 @@ object UChecks {
         val mpv = source("player/MpvPlayerController.kt")
         check("postForLoad(load, 100L)" in mpv)
         check("diagnosticLogBuffer.add(line)" in mpv.substringAfter("private fun appendMpvLog").substringBefore("private fun recordPreviousAbnormalSession"))
-        val player = source("ui/screens/PlayerScreen.kt")
+        val player = com.lumina.tv.playerScreenSource()
         check("remember(menuMpv, mpvMenuTrackRevision, subtitlePreference)" in player)
         check("preferMpvForUnsupportedHdr" !in player && "\"soft\" -> enginePinned" !in player)
         check("mpvWasExplicitlyRequested(AppRuntime.prefs?.playerEngine, enginePinned)" in player)

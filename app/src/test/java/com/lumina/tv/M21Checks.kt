@@ -127,7 +127,7 @@ object M21Checks {
         check("cacheDir.resolve(\"img_cache\")" in app && ".maxSizeBytes(512L * 1024 * 1024)" in app)
         val emby = source("data/EmbyClient")
         check(emby.indexOf(".addInterceptor(luminaUserAgentInterceptor(LuminaUserAgent.VALUE))") < emby.indexOf("NetLog.add("))
-        val screen = source("ui/screens/PlayerScreen")
+        val screen = com.lumina.tv.playerScreenSource()
         check(".setUserAgent(LuminaUserAgent.VALUE.takeIf { target.headers.sourceUserAgent() == null })" in screen)
         check(".setDefaultRequestProperties(target.headers)" in screen)
         check(screen.substringAfter("val subtitleHttpFactory =").substringBefore("val optionalFactory =")

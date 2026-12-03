@@ -400,7 +400,7 @@ object T11Checks {
     }
 
     private fun wiring() {
-        val player = source("ui/screens/PlayerScreen.kt")
+        val player = com.lumina.tv.playerScreenSource()
         val diagnostics = source("ui/screens/PlayerDiagnostics.kt")
         check("check(Looper.myLooper() == Looper.getMainLooper())" in diagnostics)
         check("check(exo.applicationLooper == Looper.getMainLooper())" in diagnostics)

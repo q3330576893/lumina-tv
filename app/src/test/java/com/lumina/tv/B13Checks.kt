@@ -67,7 +67,7 @@ object B13Checks {
             }
         }
 
-        val player = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val player = com.lumina.tv.playerScreenSource()
         val selectionRecovery = player.substringAfter("if (shouldRecoverAudioWithoutSelection(")
             .substringBefore("if (subtitleSelectionApplied)")
         check("delay(3_000)" in selectionRecovery)
@@ -122,7 +122,7 @@ object B13Checks {
     }
 
     private suspend fun backgroundDuringLoad() {
-        val player = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val player = com.lumina.tv.playerScreenSource()
         val stop = player.substringAfter("if (event == Lifecycle.Event.ON_STOP) {")
             .substringBefore("val transition =")
         // JVM checks cannot dispatch Android lifecycle callbacks: pin the real Compose input too.

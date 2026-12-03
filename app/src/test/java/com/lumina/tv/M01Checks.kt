@@ -54,7 +54,7 @@ object M01Checks {
         notice = "subtitle-track-unresolved"
         check(!timelineNoticeMayClear(notice, audioNotice))
 
-        val player = source("ui/screens/PlayerScreen.kt")
+        val player = com.lumina.tv.playerScreenSource()
         check("delay(4_000L)" in player)
         check("timelineNoticeMayClear(playbackStatusNotice, message)" in player)
         check("showTimelineNotice(AUDIO_TRACK_UNRESOLVED_NOTICE)" in player)

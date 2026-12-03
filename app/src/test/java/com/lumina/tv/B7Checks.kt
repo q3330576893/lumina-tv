@@ -596,7 +596,7 @@ object B7Checks {
         check(hero.contains("onOpenDetail(media.seriesId ?: media.id)"))
         check(!hero.contains("focusRequester = playFocus") && !hero.contains("focusRequester = detailFocus"))
 
-        val player = root.resolve("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText().replace("\r\n", "\n")
+        val player = com.lumina.tv.playerScreenSource().replace("\r\n", "\n")
         val diagnostics = root.resolve("src/main/java/com/lumina/tv/ui/screens/PlayerDiagnostics.kt").readText()
         val engines = root.resolve("src/main/java/com/lumina/tv/player/PlaybackPathFailures.kt").readText()
         check(player.contains("val isDolbyVision = rangeType.contains(\"DOVI\") || videoStreamForDv?.dvProfile != null"))

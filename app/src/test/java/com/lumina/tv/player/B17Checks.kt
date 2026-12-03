@@ -143,7 +143,7 @@ object B17Checks {
         val neutral = endFile.substringAfter("MpvEndKind.STOP, MpvEndKind.UNKNOWN ->")
         check("emit(load)" in neutral && "load.terminal = true" in neutral)
         check("onLoadTimeout" !in neutral && "error =" !in neutral)
-        val screen = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val screen = com.lumina.tv.playerScreenSource()
         check("if (state.ended) {\n                            reportStopInAppScope()\n                            startAutoNext()" in screen.replace("\r\n", "\n"))
         check(screen.split("mpvEndAllowsRecovery(mpvState.endKind)").size - 1 == 3)
     }
@@ -246,7 +246,7 @@ object B17Checks {
         val seek = controller.substringAfter("fun seekTo(ms: Long)").substringBefore("fun setSpeed")
         check("check(mpvLoadAcceptsSeek(load.terminal, load.ended, load.endKind))" in seek)
         check("load.ended = false" !in seek)
-        val screen = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val screen = com.lumina.tv.playerScreenSource()
         val restore = screen.substringAfter("fun seekPlayerTo(").substringBefore("val playerPosition =")
         check("mpvState.endKind == com.lumina.tv.player.MpvEndKind.EOF" in restore)
         check("requestPlaybackReload(sessionGeneration, PlaybackStartIntent.Restore(displayTarget))" in restore)
@@ -271,7 +271,7 @@ object B17Checks {
     }
 
     private fun retirementPermitWiring() {
-        val screen = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val screen = com.lumina.tv.playerScreenSource()
         check("mpvRetirementFence timeout, continue load" !in screen)
         check("withTimeoutOrNull(3_000L) { MpvRetirementFence.await() }" !in screen)
         val loadSource = screen.substringAfter("fun loadSource(").substringBefore("loadJob = instanceScope.launch")

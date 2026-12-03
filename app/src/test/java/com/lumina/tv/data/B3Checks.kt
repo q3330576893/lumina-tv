@@ -80,7 +80,7 @@ object B3Checks {
         check("item.type == \"Series\" && directory.status != SeasonDirectoryStatus.SUCCESS" in detail)
         check("seasonResult.getOrNull()?.isEmpty() == true" in detail && "empty-season-directory" in detail)
         check("episodesStaleOf" in detail && "episodeReloadTick" in detail)
-        val player = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val player = com.lumina.tv.playerScreenSource()
         check("LibraryCache.putEpisodes(sid, item.seasonId, episodes)" !in player)
     }
 
@@ -103,12 +103,12 @@ object B3Checks {
         check(selectNextPlayableEpisode(listOf(missing, unavailable)) { EpisodeSourceAvailability.NO_SOURCE } == null)
         check(selectNextPlayableEpisode(listOf(available)) { error("known sources do not need a probe") } == available)
 
-        val player = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val player = com.lumina.tv.playerScreenSource()
         check(Regex("getNextEpisode\\(item\\)").findAll(player).count() >= 2)
     }
 
     private fun sourceInventoryReuse() {
-        val player = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val player = com.lumina.tv.playerScreenSource()
         check("LaunchedEffect(item.id) {\n        mediaSources = catchingRequest" !in player)
         check("preparedTracks.availableSources" in player)
         check("if (client === c && AppRuntime.client === c" in player)

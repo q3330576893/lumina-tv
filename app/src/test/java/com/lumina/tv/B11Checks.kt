@@ -109,7 +109,7 @@ object B11Checks {
         val mainActivity = sourceRoot("MainActivity.kt")
         check("val showMain = bootReady && bootDone" in mainActivity)
         check("AuroraBackground(active = !showMain)" in mainActivity)
-        val player = source("ui/screens/PlayerScreen.kt")
+        val player = com.lumina.tv.playerScreenSource()
         check("Build.VERSION.SDK_INT >= 31" in player)
         check("surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)" in player)
         check("shouldSyncMpvAudioTrack(" in player && "hasPendingManualAudio" in player)

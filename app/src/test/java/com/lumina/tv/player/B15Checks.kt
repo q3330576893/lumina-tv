@@ -79,7 +79,7 @@ object B15Checks {
         val source = File("src/main/java/com/lumina/tv/player/MpvPlayerController.kt").readText()
         assertMpvHeadersBeforeLoad(source)
         check("state.httpHeadersNotice?.let { playbackStatusNotice = it }" in
-            File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText())
+            com.lumina.tv.playerScreenSource())
         println("B15 PASS V2: base http-header-fields set, escape-aware list, no -append suffix, visible failure notice")
     }
 
@@ -114,7 +114,7 @@ object B15Checks {
         val audioFailures = PlaybackPathFailures()
         audioFailures.record(PlaybackPathFailure(base.copy(engine = "mpv"), PlaybackFailureReason.AUDIO_OUTPUT, 2, "silent"))
         check(!audioFailures.excludes(base.copy(engine = "mpv", audioMode = "soft")))
-        val player = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val player = com.lumina.tv.playerScreenSource()
         check("enginePinned = \"media3\"" in player && "已切回内置内核 Media3" in player)
         println("B15 PASS V3: initialization/decoding/HTTP/load/audio exclusions stay path-scoped; manual retry clears availability, retaining history")
     }

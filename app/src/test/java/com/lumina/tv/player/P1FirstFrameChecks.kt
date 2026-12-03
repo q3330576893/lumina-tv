@@ -97,7 +97,7 @@ object P1FirstFrameChecks {
         val deadline = FirstFrameRecovery().apply { beginLoad(1, 0) }
         deadline.tick(0, 1, true, true, true, true, PlaybackRecoveryBudget())
         check(deadline.tick(150_000, 1, false, true, false, true, PlaybackRecoveryBudget()) == FirstFrameAction.TERMINAL)
-        val screen = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val screen = com.lumina.tv.playerScreenSource()
         check("firstFrameRecoveryTried" !in screen)
         check("firstFrameRecovery.videoFailure(sessionGeneration)" in screen)
         check("firstFrameRecovery.ownsRecovery || recovering" in screen)

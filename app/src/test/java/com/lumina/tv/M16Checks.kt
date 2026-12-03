@@ -38,9 +38,9 @@ object M16Checks {
         for (section in listOf("Hero", "NavBar", "MediaLibrary", "RowSection", "HomeLibraryRow")) {
             check("TvSafeArea." in home.substringAfter("private fun $section(").substringBefore("\nprivate fun ")) { "$section missing root inset" }
         }
-        check("TvSafeArea" !in source("screens/PlayerScreen.kt"))
-        check("applyTvSubtitleInsets(subtitlePosition)" in source("screens/PlayerScreen.kt"))
-        check("playerControlsPadding(horizontal = 36.dp, vertical = 18.dp)" in source("screens/PlayerScreen.kt"))
+        check("TvSafeArea" !in com.lumina.tv.playerScreenSource())
+        check("applyTvSubtitleInsets(subtitlePosition)" in com.lumina.tv.playerScreenSource())
+        check("playerControlsPadding(horizontal = 36.dp, vertical = 18.dp)" in com.lumina.tv.playerScreenSource())
         val doubleInset = Regex("(?:\\d+\\.dp\\s*\\+\\s*TvSafeArea|TvSafeArea\\.(?:Horizontal|Vertical)\\s*\\+\\s*\\d+\\.dp)")
         for (file in ui.walkTopDown().filter { it.extension == "kt" }) check(!doubleInset.containsMatchIn(file.readText())) { file.path }
         println("M16-1 PASS pages=Home/Hero/Nav/Resume/Posters/MediaLibrary/Search/Favorites/Detail/Settings; H=48 V=27; max merge 7 cases; Player video excluded")
@@ -184,7 +184,7 @@ object M16Checks {
             check("import androidx.compose.material3.AlertDialog" !in code && "import androidx.compose.ui.window.Dialog\n" !in code) { "Unguarded dialog: $file" }
         }
         for (page in listOf("HomeScreen", "SearchScreen", "FavoritesScreen", "DetailScreen", "LoginScreen", "PlayerScreen", "settings/SettingsScreen"))
-            check("TvFocusBoundary(" in source("screens/$page.kt")) { "Missing page guard: $page" }
+            check("TvFocusBoundary(" in (if (page == "PlayerScreen") com.lumina.tv.playerScreenSource() else source("screens/$page.kt"))) { "Missing page guard: $page" }
         val guard = source("components/TvFocusGuard.kt")
         check("requester.requestFocus()\n        observedFocus[requester] == true" in guard)
         check("listOfNotNull(trigger, parent.entry, parent.navigation)" in guard)

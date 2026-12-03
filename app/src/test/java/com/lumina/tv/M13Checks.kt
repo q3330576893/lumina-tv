@@ -86,7 +86,7 @@ object M13Checks {
         check(budget.tryAcquire(0, PlaybackRecoveryKind.FIRST_FRAME_RECREATE))
         val screen = screen()
         check(screen.split("resetForNewItem()").size == 2)
-        check("remember(item.id) { PlaybackRecoveryBudget().apply { resetForNewItem() } }" in screen)
+        check("val recoveryBudget = PlaybackRecoveryBudget().apply { resetForNewItem() }" in screen)
         check("if (waitMs > 0L) {\n                playbackStatusNotice = \"播放恢复需要稍候，将自动继续尝试\"" in screen)
         check("recoverAutomatically(\"watchdog:${'$'}{reason.name}\", generation,\n" in screen)
         println("M13.recoveryBudget PASS: first wait=0; next wait<=8000; same-item ceiling=3; new item clears all permits")
@@ -264,7 +264,7 @@ object M13Checks {
         println("M13.exportAndListenerWiring PASS: PlaybackStatsListener absent; remove before reload; MediaStore.Downloads primary + legacy permission + actual-path message + secondary SAF")
     }
 
-    private fun screen() = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText().replace("\r\n", "\n")
+    private fun screen() = com.lumina.tv.playerScreenSource().replace("\r\n", "\n")
     private fun inDirectory(action: (File) -> Unit) {
         val directory = Files.createTempDirectory("m13-check-").toFile()
         try { action(directory) } finally { directory.deleteRecursively() }

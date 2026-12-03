@@ -22,7 +22,7 @@ internal object T07PlaybackChecks {
     suspend fun run() {
         originsAndRedirects()
         retryAndTls()
-        val source = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val source = com.lumina.tv.playerScreenSource()
         check("classifyPlaybackError(err, client?.baseUrl.orEmpty())" in source)
         val permission = source.substringAfter("} else if (errorRoute == PlaybackErrorRoute.PERMISSION_DENIED) {")
             .substringBefore("} else if (")

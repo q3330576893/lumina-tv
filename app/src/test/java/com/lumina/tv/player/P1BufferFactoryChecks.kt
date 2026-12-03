@@ -94,7 +94,7 @@ object P1BufferFactoryChecks {
         }
         check(cbrSeekable(mp3(wiring.extractors)))
         check(!cbrSeekable(mp3(DefaultExtractorsFactory()))) // Negative control for lost factory wiring.
-        val screen = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val screen = com.lumina.tv.playerScreenSource()
         check(".setMediaSourceFactory(sourceWiring.factory)" in screen)
         check("val videoSource = sourceWiring.factory.createMediaSource(videoItem)" in screen)
         check("DefaultMediaSourceFactory(optionalFactory)" !in screen)

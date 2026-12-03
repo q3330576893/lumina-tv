@@ -120,7 +120,7 @@ object B6Checks {
         check(runCatching { resolveTmdbMetadataItem(episode) { throw CancellationException("left page") } }
             .exceptionOrNull() is CancellationException)
         val detail = source("ui/screens/DetailScreen.kt")
-        val player = source("ui/screens/PlayerScreen.kt")
+        val player = com.lumina.tv.playerScreenSource()
         check(detail.contains("resolveTmdbMetadataItem(current)") && player.contains("resolveTmdbMetadataItem(item)"))
         check(detail.contains("val providerIds = metadataItem?.providerIds.orEmpty()"))
         check(detail.contains("metadataItem?.type?.let(::tmdbMediaPath)"))

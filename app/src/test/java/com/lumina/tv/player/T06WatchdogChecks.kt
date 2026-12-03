@@ -164,7 +164,7 @@ internal object T06WatchdogChecks {
     }
 
     private fun productionWiring() {
-        val source = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val source = com.lumina.tv.playerScreenSource()
         val loop = source.substringAfter("val watchdogEngine = activeEngine").substringBefore("val creditsSkipSeconds =")
         check("val nativeTimeline = sampleWatchdogTimeline(" in loop)
         check("position = { observedPlayerPositionMs() }" in loop)
@@ -173,7 +173,7 @@ internal object T06WatchdogChecks {
             "Watchdog duration is disconnected from current native sampling"
         }
         check("timeline = nativeTimeline" in loop && "expectedLoad = WatchdogLoadIdentity(sessionGeneration, watchdogMpvLoad?.physicalId)" in loop)
-        check("!loadCoordinator.accepts(playbackLoadPermit)" in loop && "isCurrentMedia3()" in loop)
+        check("!loadCoordinator.accepts(playbackLoadPermit)" in loop && "isCurrentMedia3(exo)" in loop)
         check("watchdogBackend?.diagnosticLoadIdentity()?.let { WatchdogLoadIdentity(it.generation, it.physicalId) }" in loop)
         check("positionMs = playerPosition ?: 0L" !in loop && "durationMs = duration" !in loop)
         val stop = source.substringAfter("fun reportStopInAppScope()").substringBefore("fun confirmSeek(")

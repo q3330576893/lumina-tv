@@ -286,7 +286,7 @@ internal object T06NextEpisodeChecks {
     }
 
     private fun productionWiring() {
-        val source = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+        val source = com.lumina.tv.playerScreenSource()
         val start = source.substringAfter("fun startAutoNext(").substringBefore("fun updateStalled(")
         check("creditsCountdown.startForLoad(" in start && "next = { client?.getNextEpisode(item)" in start)
         check("loadCoordinator = loadCoordinator, generation = generation, permit = permit" in start)

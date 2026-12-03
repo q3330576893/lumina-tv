@@ -63,7 +63,7 @@ internal object B1ResumeChecks {
             check(ticks.last() == 1_200_000_000L)
             denied(PlaybackStartIntent.FromStart)
             check(ticks.last() == 0L)
-            val player = java.io.File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+            val player = com.lumina.tv.playerScreenSource()
             check(!player.contains("PlaybackStartIntent.Restore(position"))
             println("B1 Q-004 PASS: real PlaybackInfo bodies retain 600s after 401/timeout, observed 120s restores, observed zero and explicit FromStart remain distinct")
         } finally {

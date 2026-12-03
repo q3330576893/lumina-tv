@@ -75,7 +75,7 @@ object M03Checks {
             paths.clearForManualRetry()
             check(!paths.excludes(path) && paths.snapshot().size == history) { "Manual Retry must retain diagnostic history" }
             check(retryAvailablePath(path, paths, ::reload) && prepares == 2)
-            val screen = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+            val screen = com.lumina.tv.playerScreenSource()
             val watchdog = screen.substringAfter("fun requestWatchdogRecovery(").substringBefore("LaunchedEffect(exo, item.id)")
             check("retryAvailablePath(retryPath, pathFailures)" in watchdog && "requestPlaybackReload(generation)" in watchdog)
             val reloadBody = screen.substringAfter("fun requestPlaybackReload(").substringBefore("fun checkStrmResume")
@@ -85,12 +85,12 @@ object M03Checks {
             check(screen.indexOf("exo.setMediaSource(videoSource)") < screen.indexOf("exo.prepare()", screen.indexOf("exo.setMediaSource(videoSource)")))
         }
         verify("S3 renderer routing wiring") {
-            val screen = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+            val screen = com.lumina.tv.playerScreenSource()
             check("classifyRendererFailure(err" in screen) { "No renderer evidence router at the production error entry" }
             check("audioDecodeMode == \"passthrough\" && decodingUnsupported" !in screen)
         }
         verify("S4 software retry permit wiring") {
-            val screen = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+            val screen = com.lumina.tv.playerScreenSource()
             val controller = File("src/main/java/com/lumina/tv/player/MpvPlayerController.kt").readText()
             check("renewSoftwareRetryPermit(" in screen && "onSoftwareRetryRetired" in controller) {
                 "Software retry bypasses coordinator permit renewal"

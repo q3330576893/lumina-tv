@@ -97,7 +97,7 @@ object B1Checks {
             }
             check(!isSameOrigin("https://emby.invalid", "http://emby.invalid"))
             check(nativePlaybackHeaders(mapOf("x-emby-authorization" to "secret", "Referer" to "business")) == mapOf("Referer" to "business"))
-            val player = File("src/main/java/com/lumina/tv/ui/screens/PlayerScreen.kt").readText()
+            val player = com.lumina.tv.playerScreenSource()
             check(!player.contains("DefaultHttpDataSource.Factory"))
             // The actual source transport derives from the authenticated playback client,
             // adding diagnostics without replacing its interceptors/account policy.
