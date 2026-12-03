@@ -1,5 +1,6 @@
-﻿package com.lumina.tv.ui.screens
+﻿package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.screens.*
 import com.lumina.tv.ui.components.TvFocusBoundary
 import com.lumina.tv.ui.components.requestTvFocus
 
@@ -70,47 +71,49 @@ import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import kotlinx.coroutines.delay
 
+internal class PlayerMenuState(
+    val exo: ExoPlayer?,
+    val item: MediaItem,
+    val resizeMode: Int,
+    val currentSourceId: String?,
+    val subScale: Float,
+    val audioDecodeMode: String,
+    val audioSupport: AudioSupport,
+    val seekStepSeconds: Int,
+    val subtitleOffsetMs: Long,
+    val activeEngine: String,
+    val audioCaps: com.lumina.tv.player.AudioCaps,
+    val subtitleStreams: List<MediaStream>,
+    val subtitlePreference: String?,
+    val currentMpvSubtitleIndex: Int?,
+    val currentMpvSubtitleDisabled: Boolean,
+    val audioStreams: List<MediaStream>,
+    val selectedAudioStreamIndex: Int?,
+    val audioMapping: TrackMapping<Media3TrackKey>,
+    val subtitleMapping: TrackMapping<Media3TrackKey>,
+    val mpvUncertainAudio: List<Pair<Int, String>>,
+    val currentMpvAudioId: Int?,
+    val onPlayerAudioSelected: (Media3TrackKey?, Int?) -> Unit,
+    val onServerSubtitleSelected: (Int) -> Unit,
+    val onAudioStreamSelected: (Int, TrackSelectionOverride?, Boolean) -> Unit,
+    val onlyMedia3Available: Boolean,
+    val onSubtitleSelected: (String?) -> Unit,
+    val onSubtitleOffset: (Long) -> Unit,
+    val onSubScale: (Float) -> Unit,
+    val onAudioDecodeMode: (String) -> Unit,
+    val onSeekStepChanged: (Int) -> Unit,
+    val onSwitchEngine: () -> Unit,
+    val onResizeMode: (Int) -> Unit,
+    val onSwitchSource: (String) -> Unit,
+    val onRememberIntro: () -> Unit,
+    val onClose: () -> Unit,
+)
+
 internal val SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
-internal fun OptionMenu(
-    exo: ExoPlayer?,
-    item: MediaItem,
-    resizeMode: Int,
-    currentSourceId: String?,
-    subScale: Float,
-    audioDecodeMode: String,
-    audioSupport: AudioSupport,
-    seekStepSeconds: Int,
-    subtitleOffsetMs: Long,
-    activeEngine: String,
-    audioCaps: com.lumina.tv.player.AudioCaps,
-    subtitleStreams: List<MediaStream>,
-    subtitlePreference: String?,
-    currentMpvSubtitleIndex: Int?,
-    currentMpvSubtitleDisabled: Boolean,
-    audioStreams: List<MediaStream>,
-    selectedAudioStreamIndex: Int?,
-    audioMapping: TrackMapping<Media3TrackKey>,
-    subtitleMapping: TrackMapping<Media3TrackKey>,
-    mpvUncertainAudio: List<Pair<Int, String>>,
-    currentMpvAudioId: Int?,
-    onPlayerAudioSelected: (Media3TrackKey?, Int?) -> Unit,
-    onServerSubtitleSelected: (Int) -> Unit,
-    onAudioStreamSelected: (Int, TrackSelectionOverride?, Boolean) -> Unit,
-    onlyMedia3Available: Boolean,
-    onSubtitleSelected: (String?) -> Unit,
-    onSubtitleOffset: (Long) -> Unit,
-    onSubScale: (Float) -> Unit,
-    onAudioDecodeMode: (String) -> Unit,
-    onSeekStepChanged: (Int) -> Unit,
-    onSwitchEngine: () -> Unit,
-    onResizeMode: (Int) -> Unit,
-    onSwitchSource: (String) -> Unit,
-    onRememberIntro: () -> Unit,
-    onClose: () -> Unit,
-) {
+internal fun OptionMenu(state: PlayerMenuState) = with(state) {
     BackHandler { onClose() }
 
     val client = AppRuntime.client

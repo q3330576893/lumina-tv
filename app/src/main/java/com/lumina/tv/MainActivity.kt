@@ -52,7 +52,7 @@ import com.lumina.tv.ui.components.AuroraBackground
 import com.lumina.tv.ui.screens.DetailScreen
 import com.lumina.tv.ui.screens.HomeScreen
 import com.lumina.tv.ui.screens.LoginScreen
-import com.lumina.tv.ui.screens.PlayerScreen
+import com.lumina.tv.ui.screens.player.PlayerScreen
 import com.lumina.tv.ui.screens.SearchScreen
 import com.lumina.tv.ui.screens.SplashScreen
 import com.lumina.tv.ui.theme.LuminaTheme

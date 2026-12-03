@@ -87,7 +87,7 @@ object M13Checks {
         val screen = screen()
         check(screen.split("resetForNewItem()").size == 2)
         check("val recoveryBudget = PlaybackRecoveryBudget().apply { resetForNewItem() }" in screen)
-        check("if (waitMs > 0L) {\n                playbackStatusNotice = \"播放恢复需要稍候，将自动继续尝试\"" in screen)
+        check("if (waitMs > 0L) {\n            playbackStatusNotice = \"播放恢复需要稍候，将自动继续尝试\"" in screen)
         check("recoverAutomatically(\"watchdog:${'$'}{reason.name}\", generation,\n" in screen)
         println("M13.recoveryBudget PASS: first wait=0; next wait<=8000; same-item ceiling=3; new item clears all permits")
     }
@@ -238,11 +238,11 @@ object M13Checks {
     private fun exportAndListenerWiring() {
         val screen = screen()
         check("PlaybackStatsListener" !in screen)
-        val detach = screen.substringAfter("fun detachPlaybackAnalytics(").substringBefore("val media3Owner")
+        val detach = screen.substringAfter("fun PlayerController.detachPlaybackAnalytics(").substringBefore("internal fun PlayerController.createMedia3Player")
         check("removeAnalyticsListener(listener)" in detach)
-        val reload = screen.substringAfter("fun requestPlaybackReload(").substringBefore("fun ", "")
+        val reload = screen.substringAfter("fun PlayerController.requestPlaybackReload(").substringBefore("fun ", "")
         check(reload.indexOf("detachPlaybackAnalytics(media3Player)") in 0 until reload.indexOf("reloadPending = true"))
-        val load = screen.substringAfter("fun loadSource(").substringBefore("fun buildDiagPayload")
+        val load = screen.substringAfter("fun PlayerController.loadSource(").substringBefore("fun PlayerController.buildDiagPayload")
         check(load.indexOf("detachPlaybackAnalytics(retiringPlayer)") in 0 until load.indexOf("createMedia3Player(resourcePlan"))
         check("exo.addAnalyticsListener(loadAnalytics)" in load)
         val exporter = File("src/main/java/com/lumina/tv/diag/DiagExporter.kt").readText()

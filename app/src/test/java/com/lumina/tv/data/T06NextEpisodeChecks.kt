@@ -287,7 +287,7 @@ internal object T06NextEpisodeChecks {
 
     private fun productionWiring() {
         val source = com.lumina.tv.playerScreenSource()
-        val start = source.substringAfter("fun startAutoNext(").substringBefore("fun updateStalled(")
+        val start = source.substringAfter("fun PlayerController.startAutoNext(").substringBefore("fun PlayerController.updateStalled(")
         check("creditsCountdown.startForLoad(" in start && "next = { client?.getNextEpisode(item)" in start)
         check("loadCoordinator = loadCoordinator, generation = generation, permit = permit" in start)
         check("isCurrentLoad(generation) && !reloadPending && error == null && autoNextForeground && !playbackPaused()" in start)

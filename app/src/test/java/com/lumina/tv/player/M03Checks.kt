@@ -76,9 +76,9 @@ object M03Checks {
             check(!paths.excludes(path) && paths.snapshot().size == history) { "Manual Retry must retain diagnostic history" }
             check(retryAvailablePath(path, paths, ::reload) && prepares == 2)
             val screen = com.lumina.tv.playerScreenSource()
-            val watchdog = screen.substringAfter("fun requestWatchdogRecovery(").substringBefore("LaunchedEffect(exo, item.id)")
+            val watchdog = screen.substringAfter("fun PlayerController.requestWatchdogRecovery(").substringBefore("LaunchedEffect(exo, item.id)")
             check("retryAvailablePath(retryPath, pathFailures)" in watchdog && "requestPlaybackReload(generation)" in watchdog)
-            val reloadBody = screen.substringAfter("fun requestPlaybackReload(").substringBefore("fun checkStrmResume")
+            val reloadBody = screen.substringAfter("fun PlayerController.requestPlaybackReload(").substringBefore("fun PlayerController.checkStrmResume")
             check("reloadKey++" in reloadBody)
             check("LaunchedEffect(item.id, reloadKey)" in screen && "loadCoordinator.commit(loadPermit)" in screen)
             check("listenersReady.await()" in screen) // Metadata creates the player; its appearance cannot recursively reload.

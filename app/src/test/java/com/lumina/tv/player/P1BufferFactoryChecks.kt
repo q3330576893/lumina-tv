@@ -98,7 +98,7 @@ object P1BufferFactoryChecks {
         check(".setMediaSourceFactory(sourceWiring.factory)" in screen)
         check("val videoSource = sourceWiring.factory.createMediaSource(videoItem)" in screen)
         check("DefaultMediaSourceFactory(optionalFactory)" !in screen)
-        val load = screen.substringAfter("fun loadSource(")
+        val load = screen.substringAfter("fun PlayerController.loadSource(")
         check(load.indexOf("Media3DecoderRetirements.finish(exo, exoRetirement)") < load.indexOf("MpvRetirementFence.awaitPermit()"))
         check(load.indexOf("MpvRetirementFence.awaitPermit()") < load.indexOf("retireMedia3Player(retiringPlayer"))
         check(load.indexOf("retireMedia3Player(retiringPlayer") < load.indexOf("Media3ResourcePlan.resolve(target.source"))

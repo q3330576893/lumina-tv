@@ -176,7 +176,7 @@ internal object T06WatchdogChecks {
         check("!loadCoordinator.accepts(playbackLoadPermit)" in loop && "isCurrentMedia3(exo)" in loop)
         check("watchdogBackend?.diagnosticLoadIdentity()?.let { WatchdogLoadIdentity(it.generation, it.physicalId) }" in loop)
         check("positionMs = playerPosition ?: 0L" !in loop && "durationMs = duration" !in loop)
-        val stop = source.substringAfter("fun reportStopInAppScope()").substringBefore("fun confirmSeek(")
+        val stop = source.substringAfter("fun PlayerController.reportStopInAppScope()").substringBefore("fun PlayerController.confirmSeek(")
         check("val sample = timelinePosition(playerMs)" in stop && "stopClient.reportStop(session, sample.reportPositionMs" in stop)
         val progress = source.substringAfter("val reportSession = progressSession").substringBefore("LaunchedEffect(controlsVisible")
         check("val sample = timelinePosition(lastPlayerPositionMs)" in progress && "client?.reportProgress(reportSession, sample.reportPositionMs" in progress)

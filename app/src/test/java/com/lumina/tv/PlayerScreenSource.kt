@@ -8,6 +8,13 @@ internal fun playerScreenSource(): String {
         else File("app/src/main/java/com/lumina/tv/ui/screens")
     val units = listOf(
         "player/PlayerController.kt",
+        "player/PlayerControllerMedia3.kt",
+        "player/PlayerControllerDiagnostics.kt",
+        "player/PlayerControllerTimeline.kt",
+        "player/PlayerControllerRecovery.kt",
+        "player/PlayerControllerFirstFrame.kt",
+        "player/PlayerControllerSource.kt",
+        "player/PlayerControllerInput.kt",
         "player/RememberPlayerController.kt",
         "player/PlayerPreparationEffects.kt",
         "player/PlayerSourceEffects.kt",
@@ -15,9 +22,17 @@ internal fun playerScreenSource(): String {
         "player/PlayerMedia3AnalyticsEffects.kt",
         "player/PlayerPlaybackEffects.kt",
         "player/PlayerOverlayEffects.kt",
-        "PlayerScreen.kt",
+        "player/PlayerScreen.kt",
+        "player/PlayerSurface.kt",
+        "player/PlayerLoadingState.kt",
+        "player/PlayerOsd.kt",
+        "player/PlayerErrorState.kt",
+        "player/PlayerEpisodePrompts.kt",
+        "player/PlayerControlsOverlay.kt",
+        "player/PlayerQuickPanel.kt",
+        "player/PlayerTrackMenus.kt",
+        "player/PlayerProgressBar.kt",
         "PlayerSupport.kt",
-        "PlayerOsdSupport.kt",
     )
     return units.joinToString("\n") { root.resolve(it).readText().replace("\r\n", "\n") }
 }
