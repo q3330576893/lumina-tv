@@ -51,8 +51,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 180
-        versionName = "1.24.36"
+        versionCode = 181
+        versionName = "1.24.37"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         buildConfigField("String", "TMDB_API_KEY", "\"${localProps.getProperty("TMDB_API_KEY", "")}\"")
         buildConfigField("String", "MDBLIST_API_KEY", "\"${localProps.getProperty("MDBLIST_API_KEY", "")}\"")
@@ -207,6 +207,15 @@ val p5Checks = tasks.register<JavaExec>("p5Checks") {
     mainClass.set("com.lumina.tv.data.P5Checks")
 }
 verifyOffline.configure { dependsOn(p5Checks) }
+
+val m30Checks = tasks.register<JavaExec>("m30Checks") {
+    group = "verification"
+    description = "M30 glass selection, jank ceiling, contrast and application scope."
+    dependsOn(samples)
+    classpath = samples.get().classpath
+    mainClass.set("com.lumina.tv.M30Checks")
+}
+verifyOffline.configure { dependsOn(m30Checks) }
 
 val p6Checks = tasks.register<JavaExec>("p6Checks") {
     group = "verification"
