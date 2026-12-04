@@ -92,6 +92,7 @@ internal class LoadScopedIo<I>(
                     } catch (cleanupFailure: Throwable) {
                         if (failure == null) failure = cleanupFailure else failure?.addSuppressed(cleanupFailure)
                     } finally {
+                        // Safe: failure is confined to this worker and the else branch excludes null.
                         if (failure == null) retired.succeed() else retired.fail(failure!!)
                     }
                 }

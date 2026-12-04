@@ -1154,7 +1154,7 @@ fun DetailScreen(
                     }
                 }
             }
-        } else if (item == null) {
+        } else if (it0 == null) {
             LoadingView(text = "未找到该内容")
         } else {
             Column(Modifier.fillMaxSize().padding(top = TvSafeArea.vertical(40.dp))) {
@@ -1171,7 +1171,8 @@ fun DetailScreen(
                             .focusGroup()
                             .onFocusChanged { topRegionFocused = it.hasFocus }
                     ) {
-                    Poster(it0!!, client?.imageUrl(it0, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = 149.dp)
+                    // The outer branch checks this immutable item snapshot for all detail content.
+                    Poster(it0, client?.imageUrl(it0, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = 149.dp)
                     Spacer(Modifier.width(30.dp))
                     Column(Modifier.weight(1f).padding(top = 30.dp)) {
                         Text(
@@ -1552,7 +1553,8 @@ fun DetailScreen(
                 } else if (!episodeLoading && episodes.isEmpty() && selectedSeason != null) {
                     Text("本季暂无剧集", color = TextSub, fontSize = TypeScale.sp12, modifier = Modifier.padding(top = 12.dp))
                 }
-                val cast = detailCastEntries(it0!!.people)
+                // Uses the same non-null snapshot as the poster.
+                val cast = detailCastEntries(it0.people)
                 if (cast.isNotEmpty()) {
                     Spacer(Modifier.height(22.dp))
                     Text("演职人员", color = TextMain, fontSize = TypeScale.sp18, fontWeight = FontWeight.Medium)
@@ -1613,7 +1615,8 @@ fun DetailScreen(
 
                 val providerIds = metadataItem?.providerIds.orEmpty()
                 val resolvedLinks = resolvedExternalLinks
-                val searchTitle = (metadataItem?.name ?: it0!!.seriesName?.takeIf(String::isNotBlank) ?: it0!!.name)
+                // Both title fallbacks use the item snapshot guarded by the outer branch.
+                val searchTitle = (metadataItem?.name ?: it0.seriesName?.takeIf(String::isNotBlank) ?: it0.name)
                     .takeIf(String::isNotBlank)
                     ?: sources.firstOrNull()?.name.orEmpty()
                 val encodedTitle = URLEncoder.encode(searchTitle.ifBlank { "文件名" }, "UTF-8")
@@ -1682,7 +1685,8 @@ fun DetailScreen(
         }
 
         if (showTrackSheet && it0 != null) {
-            val currentItem = it0!!
+            // it0 is immutable and smart-cast by the sheet guard.
+            val currentItem = it0
             val activeSource = sources.firstOrNull { it.id == selectedSourceId } ?: sources.firstOrNull()
             TrackSheet(onDismiss = { showTrackSheet = false }) {
                 GlassPanel(Modifier.fillMaxWidth(), corner = 12.dp) {
@@ -1738,7 +1742,9 @@ fun DetailScreen(
 
         // 单集版本选择
         if (showEpisodeSourceMenu && episodeTarget != null && episodeSourceTicket != null) {
+            // Safe: this synchronous composition reads one snapshot; the guard checked both values.
             val ep = episodeTarget!!
+            // The same snapshot/guard also guarantees the ticket until it is captured here.
             val ticket = episodeSourceTicket!!
             SourceMenu(
                 sources = episodeSources,

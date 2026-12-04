@@ -145,6 +145,7 @@ class ProgressQueue internal constructor(
             if (attempt > 1) {
                 // Stay on FIFO IO: delayed recovery must not overwrite a replacement client's outbox.
                 // Only this background writer waits; admissions and the flush deadline remain bounded.
+                // Blocking is safe here: init submits load() to SerialProgressIo's Dispatchers.IO worker.
                 try {
                     Thread.sleep(LOAD_RETRY_DELAY_MS * (attempt - 1))
                 } catch (_: InterruptedException) {

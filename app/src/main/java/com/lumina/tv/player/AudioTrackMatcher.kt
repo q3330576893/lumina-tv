@@ -37,6 +37,7 @@ fun media3TrackMapping(streams: List<MediaStream>, candidates: List<AudioTrackCa
             setOf("video/x-matroska", "audio/x-matroska", "video/webm", "audio/webm") } &&
         queues.size == candidates.size && queues.map { it.first }.distinct().size == 1 &&
         queues.map { it.second }.distinct().size == candidates.size
+    // Safe: verifiedOrder proves every immutable group ID parses; this parser is deterministic.
     val ordered = if (verifiedOrder) candidates.sortedBy { progressiveQueueIdentity(it.group.id)!!.second } else candidates
     return buildTrackMapping(streams, ordered.map {
         val externalIndex = externalSubtitleSourceIndex(it.format.id)

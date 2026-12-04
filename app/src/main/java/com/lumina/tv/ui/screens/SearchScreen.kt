@@ -465,6 +465,7 @@ fun SearchScreen(
             keyword.isNotBlank() && searched && errorPresentation.primary != null -> {
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Safe: the branch checked primary on the immutable presentation value.
                     Text(errorPresentation.primary!!, color = TextSub, fontSize = 14.sp)
                     FocusSurface(Modifier.padding(top = 8.dp).height(42.dp).width(112.dp), corner = 12.dp,
                         onClick = { if (appendError != null) retryAppend() else submitSearch() }) { focused ->

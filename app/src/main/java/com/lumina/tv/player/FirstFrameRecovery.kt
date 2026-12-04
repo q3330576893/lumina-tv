@@ -1,5 +1,7 @@
 package com.lumina.tv.player
 
+import com.lumina.tv.diag.PageLog
+
 internal enum class FirstFrameStage { WaitingSurface, RebindSurface, RecreateOnce, AlternatePath, Terminal }
 internal enum class FirstFrameAction { REBIND, RECREATE, ALTERNATE, TERMINAL }
 internal data class FrameObservation(val generation: Int, val epoch: Long, val sinceMs: Long)
@@ -16,6 +18,7 @@ internal class FirstFrameRecovery {
     private var stageAt = 0L
     private var rendered = false
     private var decoderFailed = false
+    private var inconsistentStateLogged = false
     val ownsRecovery: Boolean get() = startedAt != null && !rendered
 
     fun beginLoad(generation: Int, now: Long) {
@@ -71,11 +74,14 @@ internal class FirstFrameRecovery {
         if (eligibleAt == null) eligibleAt = now
         if (!surfaceValid) {
             surfaceAt = null
-            return if (now - eligibleAt!! >= SURFACE_LIMIT_MS) terminate() else null
+            // A cleared deadline skips this poll without spending recovery budget.
+            val eligible = eligibleAt ?: return inconsistentState()
+            return if (now - eligible >= SURFACE_LIMIT_MS) terminate() else null
         }
         if (surfaceAt == null) surfaceAt = now
         // A late Surface gets its own full frame grace period, without spending a retry.
-        if (now - surfaceAt!! < FRAME_GRACE_MS && !decoderFailed) return null
+        val surface = surfaceAt ?: return inconsistentState()
+        if (now - surface < FRAME_GRACE_MS && !decoderFailed) return null
         return when (stage) {
             FirstFrameStage.WaitingSurface -> {
                 stage = FirstFrameStage.RebindSurface
@@ -92,6 +98,15 @@ internal class FirstFrameRecovery {
             FirstFrameStage.AlternatePath -> terminate()
             FirstFrameStage.Terminal -> null
         }
+    }
+
+    private fun inconsistentState(): FirstFrameAction? {
+        // Log only once per state machine, including across replacement loads.
+        if (!inconsistentStateLogged) {
+            inconsistentStateLogged = true
+            PageLog.add("firstFrame state inconsistent: eligibleAt/surfaceAt null")
+        }
+        return null
     }
 
     private fun acquire(now: Long, budget: PlaybackRecoveryBudget, kind: PlaybackRecoveryKind,

@@ -56,6 +56,7 @@ object SamplesMain {
             "V8 M27 image cache and request sizes" to { M27Checks.run() },
             "V8 M30 liquid glass tiers and playback protection" to { M30Checks.run() },
             "V8 M31 color token ARGB preservation" to { M31ColorChecks.run() },
+            "V8 M32 null safety and IO retry context" to { M32Checks.run() },
         )
         allSuites.forEachIndexed { index, (name, run) ->
             println("[${index + 1}/${allSuites.size}] START $name")

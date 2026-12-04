@@ -712,6 +712,7 @@ class Prefs internal constructor(
     var audioDecodeMode: String
         get() {
             val stored = sp.getString("audio_decode_mode", null)
+            // Safe: membership in this non-null set excludes null from the immutable local value.
             if (stored in setOf("auto", "soft", "passthrough")) return stored!!
             val migrated = if (sp.getBoolean("force_audio_decode", false)) "soft" else "auto"
             sp.edit().putString("audio_decode_mode", migrated).remove("force_audio_decode").apply()

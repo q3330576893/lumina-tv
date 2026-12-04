@@ -173,7 +173,9 @@ internal fun PlayerController.retireMedia3Player(player: ExoPlayer?, reason: Str
         Media3DecoderRetirements.released(exo)
         PlayerLifecycle.registry.released(exo, reason)
     } else {
+        // Safe: synchronous cleanup has finished and this branch excludes null from the local failure.
         Media3DecoderRetirements.fail(exo, retirement, cleanupFailure!!)
+        // No callback can reassign cleanupFailure between the branch check and this log.
         PageLog.add("media3 retirement failed gen=$sessionGeneration cause=${cleanupFailure!!::class.java.simpleName}")
         if (released) PlayerLifecycle.registry.released(exo, "playback-disposed-after-cleanup-error")
     }

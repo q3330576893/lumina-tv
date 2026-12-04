@@ -100,6 +100,7 @@ fun <K> buildTrackMapping(streams: List<MediaStream>, tracks: List<PlayerTrack<K
                 (track.ffIndex == null || track.ffIndex == stream.index) &&
                 result.none { (it.embyIndex == stream.index) != (it.playerKey == track.key) } }
         if (canUseOrder) ordered.zip(internalTracks).forEach { (stream, track) ->
+            // Safe: canUseOrder checked orderEvidence, an immutable property of this context.
             if (stream in remainingStreams) bind(stream, track, TrackMatchBasis.VERIFIED_CONTAINER_ORDER, context.orderEvidence!!)
         }
         // Mutual unique best match: equal attributes stay uncertain, with no first-entry tie-break.

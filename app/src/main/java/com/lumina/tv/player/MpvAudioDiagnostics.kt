@@ -131,7 +131,11 @@ internal class MpvAudioDiagnostics(context: Context) {
 
     private fun append(file: File, text: String, limit: Int, identity: MpvPlayerController.LoadIdentity) = synchronized(fileLock) {
         if (closed || active !== identity || session != sessionIds.get()) return@synchronized
-        prepareSession(file.parentFile!!, session)
+        val parent = file.parentFile ?: run {
+            PageLog.add("mpv diag skipped: no parent dir for ${file.name}")
+            return@synchronized
+        }
+        prepareSession(parent, session)
         appendDiagnosticLog(file, text + "\n", limit)
     }
 
