@@ -37,6 +37,7 @@ fun PlayerScreen(
     onPlayNext: ((MediaItem) -> Unit)? = null,
 ) {
     val c = rememberPlayerController(item, initialSourceId, startIntent, onBack, onPlayNext)
+    com.lumina.tv.ui.theme.glass.PlayerGlassVisibility()
     with(c) {
     val exo = media3Player
     val pauseIndicatorAlpha by animateFloatAsState(

@@ -92,6 +92,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.lumina.tv.ui.theme.glass.GlassRuntime.initialize(this)
         // Lumina phone and TV clients intentionally share the 16:9 landscape layout.
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         com.lumina.tv.diag.PageLog.add("activity_created restored=${savedInstanceState != null}")
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
                         AppRuntime.prefs?.let {
                             com.lumina.tv.ui.theme.ThemeRuntime.applyTheme(it.themeColor)
                             com.lumina.tv.ui.theme.ThemeRuntime.applyGlass(it.glassStyle)
+                            com.lumina.tv.ui.theme.glass.GlassRuntime.select(it.glassEffect)
                             com.lumina.tv.ui.theme.ThemeRuntime.applyBase(it.baseTheme)
                         }
                         window.setBackgroundDrawable(

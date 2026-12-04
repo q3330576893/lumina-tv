@@ -1,5 +1,8 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.glass.GlassRuntime
+import com.lumina.tv.ui.theme.glass.liquidGlass
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -132,7 +135,7 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
 internal fun PlayerMpvConfirmation(c: PlayerController) = with(c) {
     if (showMpvConfirm) {
         Box(Modifier.fillMaxSize().background(Color(0xCC000000)), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(480.dp), corner = 18.dp, fillColor = Color(0xF018202B)) {
+            GlassPanel(Modifier.width(480.dp).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(18.dp)), corner = 18.dp, fillColor = Color.Transparent) {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("Media3 无法播放该片，是否尝试 mpv 内核？", color = TextMain, fontSize = TypeScale.sp17)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -751,6 +751,12 @@ class Prefs internal constructor(
         get() = sp.getString("glass_style", "frosted") ?: "frosted"
         set(v) = sp.edit().putString("glass_style", v).apply()
 
+    /** M30 effect tier is independent of the legacy tint style; absent values select Auto. */
+    var glassEffect: String
+        get() = sp.getString("glass_effect", "auto") ?: "auto"
+        set(v) = sp.edit().putString("glass_effect",
+            v.takeIf { it in setOf("auto", "extreme", "standard", "basic", "off") } ?: "auto").apply()
+
     var detailBackgroundVideo: String
         get() = sp.getString("detail_background_video", "auto") ?: "auto"
         set(v) = sp.edit().putString("detail_background_video", v.takeIf { it in setOf("off", "720p", "auto") } ?: "auto").apply()

@@ -182,10 +182,9 @@ import com.lumina.tv.ui.theme.Space
 import com.lumina.tv.ui.theme.ShapeScale
 import com.lumina.tv.ui.theme.TypeScale
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import com.lumina.tv.ui.theme.glass.LocalGlassBackdrop
+import com.lumina.tv.ui.theme.glass.liquidGlass
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -242,7 +241,7 @@ fun HomeScreen(
     val focusMemory = rememberSaveable(homeIdentity, saver = HomeFocusMemory.Saver) { HomeFocusMemory() }
     val homeFocus = remember(homeIdentity) { HomeFocusRegistry() }
     val prefetchSemaphore = remember { kotlinx.coroutines.sync.Semaphore(3) }
-    val hazeState = remember { HazeState() }
+    val hazeState = LocalGlassBackdrop.current
     LaunchedEffect(context) {
         ThemeRuntime.updateDeviceBlurSupported(
             context.getSystemService(ActivityManager::class.java)?.isLowRamDevice != true,
@@ -1084,7 +1083,7 @@ fun HomeScreen(
                 )
                 tab == HomeTab.Media && selectedLibrary != null -> Column(Modifier.fillMaxSize()) {
                     Row(
-                        Modifier.fillMaxWidth().height(96.dp).padding(start = TvSafeArea.horizontal(40.dp), end = TvSafeArea.horizontal(40.dp), top = TvSafeArea.vertical(24.dp)),
+                        Modifier.fillMaxWidth().height(96.dp).padding(start = TvSafeArea.horizontal(40.dp), end = TvSafeArea.horizontal(40.dp), top = TvSafeArea.vertical(24.dp)).liquidGlass(hazeState = hazeState),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FocusSurface(modifier = Modifier.size(40.dp).focusRequester(libraryBackFocus).observeHomeFocus(libraryBackFocus, homeFocus).focusProperties { right = librarySortFocus }, corner = 20.dp, onClick = { selectedLibraryId = null; gridItems = emptyList() }) { focused ->
@@ -1145,8 +1144,6 @@ fun HomeScreen(
                                         modifier = Modifier
                                             .width(180.dp)
                                             .clip(RoundedCornerShape(22.dp))
-                                            .background(Brush.verticalGradient(listOf(Color(0xF51C2638), Color(0xEA121A28))))
-                                            .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(22.dp))
                                             .padding(vertical = 8.dp),
                                     ) {
                                         SORT_LABELS.forEach { (key, label) ->
@@ -1569,8 +1566,6 @@ private fun ServerCapsule(
                     Column(
                         Modifier
                             .clip(menuShape)
-                            .background(Brush.verticalGradient(listOf(Color(0xF51C2638), Color(0xEA121A28))))
-                            .border(1.dp, Color(0x40FFFFFF), menuShape)
                             .padding(10.dp),
                     ) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1710,6 +1705,7 @@ private fun TopNavBar(
     Row(
         modifier
             .height(60.dp)
+            .liquidGlass(shape = RoundedCornerShape(24.dp), hazeState = hazeState)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

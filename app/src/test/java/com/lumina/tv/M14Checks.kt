@@ -139,7 +139,11 @@ object M14Checks {
         check("HomeNoAutomaticFocusScroll" in home && "heroFocus.update(it)" in home)
         check(home.split("LocalBringIntoViewSpec provides menuFocusScroll").size == 3)
         check("Key.DirectionRight -> listOfNotNull(row?.at(column + 1)) + HomeNavTarget" in home)
-        check("remember { HazeState() }" in home && ".hazeSource(hazeState)" in hero)
+        // M30 shares the stable source with dialog windows through the theme provider.
+        val theme = source("ui/theme/Theme.kt")
+        check("val hazeState = LocalGlassBackdrop.current" in home &&
+            "val backdrop = remember { HazeState() }" in theme &&
+            "LocalGlassBackdrop provides backdrop" in theme && ".hazeSource(hazeState)" in hero)
         check("animateScrollToItem" !in home && "animateContentSize" !in home && "Modifier.scale(" !in home)
         check("var isFocused by remember(media.id)" in card && "Animatable(1f)" in card && ".graphicsLayer" in card)
         check("currentIndex" !in card && "focusedIndex" !in card && "selected:" !in card)

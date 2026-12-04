@@ -1,5 +1,8 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.glass.GlassRuntime
+import com.lumina.tv.ui.theme.glass.liquidGlass
+
 import com.lumina.tv.player.HiddenPlaybackEvent
 import com.lumina.tv.player.hiddenTouchEnabled
 import androidx.compose.foundation.background
@@ -52,7 +55,7 @@ import androidx.compose.foundation.layout.BoxScope
 internal fun BoxScope.PlayerChapterMenu(c: PlayerController) = with(c) {
     if (chapterPanel && chapters.isNotEmpty()) {
         Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(520.dp).heightIn(max = 560.dp), corner = 20.dp, fillColor = Color(0xD910141D)) {
+            GlassPanel(Modifier.width(520.dp).heightIn(max = 560.dp).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(20.dp)), corner = 20.dp, fillColor = Color.Transparent) {
                 Column(Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("章节与片段", color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)

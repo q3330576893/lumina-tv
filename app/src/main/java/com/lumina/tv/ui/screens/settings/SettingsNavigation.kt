@@ -44,6 +44,7 @@ import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
 import dev.chrisbanes.haze.HazeState
+import com.lumina.tv.ui.theme.glass.liquidGlass
 
 enum class SettingsCategory(val key: String, val label: String) {
     Account("account", "账号与服务器"),
@@ -66,11 +67,7 @@ fun SideRail(
     modifier: Modifier = Modifier,
 ) {
     val railShape = RoundedCornerShape(SettingsTokens.GroupCorner)
-    FrostPanel(
-        modifier = modifier.width(railWidth).fillMaxHeight(),
-        hazeState = hazeState,
-        corner = SettingsTokens.GroupCorner,
-    ) {
+    Box(modifier.width(railWidth).fillMaxHeight().liquidGlass(shape = railShape, hazeState = hazeState)) {
         Column(
             Modifier
                 .fillMaxSize()

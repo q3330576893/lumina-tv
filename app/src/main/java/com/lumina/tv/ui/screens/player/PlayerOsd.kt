@@ -1,5 +1,8 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.glass.GlassRuntime
+import com.lumina.tv.ui.theme.glass.liquidGlass
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -148,7 +151,7 @@ internal fun BoxScope.PlayerVolumeOsd(c: PlayerController) = with(c) {
     }
     if (passthroughPromptVisible) {
         Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(520.dp), corner = 8.dp, fillColor = Color(0xF018202B)) {
+            GlassPanel(Modifier.width(520.dp).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(8.dp)), corner = 8.dp, fillColor = Color.Transparent) {
                 Text(
                     "当前观测到编码直通路径，音量可能由电视/功放控制；按 OK 尝试其他输出策略",
                     Modifier.padding(horizontal = 24.dp, vertical = 22.dp),

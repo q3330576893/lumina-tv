@@ -11,7 +11,6 @@ import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.zIndex
 
 import android.graphics.Bitmap
-import android.app.ActivityManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -98,9 +97,6 @@ import com.lumina.tv.ui.theme.Radius
 import com.lumina.tv.ui.theme.ShapeScale
 import com.lumina.tv.ui.theme.TypeScale
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
 import com.lumina.tv.ui.theme.enterSpring
 import com.lumina.tv.ui.theme.exitTween
 import androidx.compose.runtime.mutableStateOf
@@ -185,14 +181,14 @@ fun GlassPanel(
         modifier
             .clip(corner?.let { RoundedCornerShape(it) } ?: ShapeScale.panel)
             .background(fillColor ?: ThemeRuntime.glassFill(focused))
-            .border(
+            .then(if (fillColor == Color.Transparent) Modifier else Modifier.border(
                 width = if (focused) 1.5.dp else 1.dp,
                 color = if (focused) ThemeRuntime.glassEdgeStrong else ThemeRuntime.glassEdge,
                 shape = corner?.let { RoundedCornerShape(it) } ?: ShapeScale.panel,
-            )
+            ))
     ) {
         content()
-        Box(
+        if (fillColor != Color.Transparent) Box(
             Modifier
                 .fillMaxWidth()
                 .height(60.dp)
@@ -214,29 +210,12 @@ fun FrostPanel(
     strong: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val context = LocalContext.current
-    val manager = remember(context) { context.getSystemService(ActivityManager::class.java) }
-    val supported = manager?.isLowRamDevice != true
-    LaunchedEffect(supported) { ThemeRuntime.updateDeviceBlurSupported(supported) }
+    // Legacy detail/list panels stay flat. Only M30's explicit navigation/control/modal
+    // surfaces allocate effects, so they cannot bypass the global three-layer budget.
     val shape = RoundedCornerShape(corner)
-    Box(modifier.clip(shape)) {
-        Box(
-            Modifier.fillMaxSize()
-                .then(if (ThemeRuntime.trueBlurEnabled) Modifier.hazeEffect(
-                    state = hazeState,
-                    style = HazeStyle(
-                        backgroundColor = if (strong) ThemeRuntime.frostStrongFallback else ThemeRuntime.frostFallback,
-                        tint = HazeTint(if (strong) ThemeRuntime.frostStrongTint else ThemeRuntime.frostTint),
-                        blurRadius = ThemeRuntime.glassBlurRadius,
-                        noiseFactor = 0f,
-                    ),
-                ) else Modifier.background(if (strong) ThemeRuntime.frostStrongFallback else ThemeRuntime.frostFallback))
-        )
-        Box(Modifier.fillMaxSize().border(
-            1.dp,
-            if (strong) ThemeRuntime.glassEdgeStrong else ThemeRuntime.glassEdgeNeutral,
-            shape,
-        ))
+    Box(modifier.clip(shape).background(
+        if (strong) ThemeRuntime.frostStrongFallback else ThemeRuntime.frostFallback,
+    ).border(1.dp, if (strong) ThemeRuntime.glassEdgeStrong else ThemeRuntime.glassEdgeNeutral, shape)) {
         content()
     }
 }

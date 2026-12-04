@@ -51,6 +51,8 @@ import com.lumina.tv.ui.screens.*
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.lumina.tv.ui.theme.glass.GlassRuntime
+import com.lumina.tv.ui.theme.glass.liquidGlass
 
 @Composable
 internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
@@ -64,8 +66,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
         Column(
             Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = 36.dp, bottom = 164.dp)
                 .width(panelWidth).heightIn(max = 300.dp)
-                .background(Color(0xF20B1018), RoundedCornerShape(16.dp))
-                .border(1.dp, Color(0x553B4655), RoundedCornerShape(16.dp))
+                .liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(16.dp))
                 .padding(14.dp),
         ) {
             Text(

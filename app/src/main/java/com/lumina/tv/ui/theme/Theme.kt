@@ -5,6 +5,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import com.lumina.tv.ui.theme.glass.LocalGlassBackdrop
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -117,7 +121,8 @@ object ThemeRuntime {
     fun updateDeviceBlurSupported(supported: Boolean) { deviceBlurSupported = supported }
 
     val trueBlurEnabled: Boolean
-        get() = glassEnabled && deviceBlurSupported && android.os.Build.VERSION.SDK_INT >= 31
+        // M30 separates user intent from capability; API 26–30 must reach the Basic path.
+        get() = glassEnabled
 
     val glassBlurRadius: Dp
         get() = if (glassStyle == "clear") 12.dp else 24.dp
@@ -182,7 +187,10 @@ fun LuminaTheme(content: @Composable () -> Unit) {
             bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Normal, fontSize = 14.sp, lineHeight = 22.sp),
             labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Medium, fontSize = 13.sp),
         ),
-        content = content,
+        content = {
+            val backdrop = remember { HazeState() }
+            CompositionLocalProvider(LocalGlassBackdrop provides backdrop, content = content)
+        },
     )
 }
 

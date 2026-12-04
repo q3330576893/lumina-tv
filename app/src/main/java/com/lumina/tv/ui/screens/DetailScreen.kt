@@ -1,5 +1,8 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.theme.glass.liquidGlass
+import com.lumina.tv.ui.theme.glass.LocalGlassBackdrop
+
 import com.lumina.tv.data.ImageSizes
 
 import com.lumina.tv.ui.components.tvFocusTarget
@@ -415,7 +418,7 @@ fun DetailScreen(
     val hlsUnsupportedItems = remember(id, client) { DetailHlsFailureCache() }
     val recommendationRevisions by DetailRecommendationCache.revisions.collectAsState()
     val recommendationRevision = recommendationRevisions[accountScope] ?: 0L
-    val detailHazeState = remember { HazeState() }
+    val detailHazeState = LocalGlassBackdrop.current
     val heroDrift = rememberDetailHeroDrift()
     val scope = rememberCoroutineScope()
     val detailRevision = LibraryCache.userDataRevision
@@ -1866,7 +1869,7 @@ private fun PickerDialog(
                 // The caller removes the Dialog immediately; preserve its existing focus-return timing.
                 exit = ExitTransition.None,
             ) {
-                GlassPanel(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }, corner = 22.dp) {
+                GlassPanel(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }.liquidGlass(shape = RoundedCornerShape(22.dp)), corner = 22.dp, fillColor = Color.Transparent) {
                     Column(Modifier.padding(22.dp)) {
                         Text(title, color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(14.dp))
@@ -2205,8 +2208,7 @@ private fun TrackSheet(
                 Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(24.dp)
                     .shadow(20.dp, RoundedCornerShape(20.dp))
                     .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xF20C0E16))
-                    .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
+                    .liquidGlass(shape = RoundedCornerShape(20.dp))
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

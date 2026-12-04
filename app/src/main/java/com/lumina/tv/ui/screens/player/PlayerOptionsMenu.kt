@@ -1,5 +1,8 @@
 ﻿package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.glass.GlassRuntime
+import com.lumina.tv.ui.theme.glass.liquidGlass
+
 import com.lumina.tv.ui.screens.*
 import com.lumina.tv.ui.components.TvFocusBoundary
 import com.lumina.tv.ui.components.requestTvFocus
@@ -188,7 +191,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
         modifier = Modifier.fillMaxSize().background(Color(0x66000000)).playerOverlayPadding(),
         contentAlignment = Alignment.Center,
     ) {
-        GlassPanel(Modifier.width(680.dp), corner = 22.dp, fillColor = Color(0x7510141D)) {
+        GlassPanel(Modifier.width(680.dp).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(22.dp)), corner = 22.dp, fillColor = Color.Transparent) {
             Column(Modifier.padding(22.dp)) {
                 TvHintBar("上下键切换轨道 · 返回键关闭面板")
                 Text("播放选项", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)

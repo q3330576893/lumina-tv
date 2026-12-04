@@ -18,6 +18,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.lumina.tv.diag.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.lumina.tv.ui.theme.glass.liquidGlass
 
 internal data class TvFocusNode<T>(val id: T, val x: Float, val y: Float)
 
@@ -247,9 +248,10 @@ fun TvFocusAlertDialog(
     CompositionLocalProvider(LocalTvFocusRegion provides region) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = onDismissRequest, confirmButton = confirmButton,
-            modifier = modifier.tvFocusRequester(entry),
+            modifier = modifier.tvFocusRequester(entry).liquidGlass(
+                shape = androidx.compose.material3.AlertDialogDefaults.shape, tint = containerColor),
             dismissButton = dismissButton, title = title, text = text,
-            containerColor = containerColor, titleContentColor = titleContentColor,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent, tonalElevation = androidx.compose.ui.unit.Dp(0f), titleContentColor = titleContentColor,
             textContentColor = textContentColor, properties = properties,
         )
     }
@@ -271,7 +273,8 @@ fun TvFocusDropdownMenu(
     region.scope = rememberCoroutineScope()
     CompositionLocalProvider(LocalTvFocusRegion provides region) {
         androidx.compose.material3.DropdownMenu(expanded, onDismissRequest,
-            modifier = modifier.tvFocusRequester(entry), offset = offset,
+            modifier = modifier.tvFocusRequester(entry).liquidGlass(), offset = offset,
+            containerColor = androidx.compose.ui.graphics.Color.Transparent, tonalElevation = androidx.compose.ui.unit.Dp(0f),
             properties = properties, content = content)
     }
 }

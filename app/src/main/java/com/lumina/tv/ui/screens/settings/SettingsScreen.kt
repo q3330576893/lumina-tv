@@ -66,6 +66,8 @@ import com.lumina.tv.AppRuntime
 import androidx.compose.foundation.shape.RoundedCornerShape
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
+import com.lumina.tv.ui.theme.glass.LocalGlassBackdrop
+import com.lumina.tv.ui.theme.glass.liquidGlass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -79,7 +81,7 @@ private object SettingsFocusMemory {
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
-    val hazeState = remember { HazeState() }
+    val hazeState = LocalGlassBackdrop.current
     val railRequester = remember { FocusRequester() }
     val contentFirstRequester = remember { FocusRequester() }
     var selectedCategory by remember { mutableStateOf(SettingsFocusMemory.category) }
@@ -268,7 +270,7 @@ private fun SettingsCategoryRail(
     onRailFocusChanged: (Boolean) -> Unit,
 ) {
     val shape = RoundedCornerShape(SettingsTokens.GroupCorner)
-    FrostPanel(Modifier.width(railWidth).fillMaxHeight(), hazeState, SettingsTokens.GroupCorner) {
+    Box(Modifier.width(railWidth).fillMaxHeight().liquidGlass(shape = shape, hazeState = hazeState)) {
         Column(Modifier.fillMaxSize().glassBorder(shape).focusGroup().padding(horizontal = 10.dp, vertical = 16.dp)) {
             Text("设置", color = TextMain, fontSize = TypeScale.sp18, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
             Spacer(Modifier.height(10.dp))

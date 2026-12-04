@@ -26,6 +26,8 @@ import com.lumina.tv.ui.theme.GLASS_PRESETS
 import com.lumina.tv.ui.theme.THEME_PRESETS
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
+import com.lumina.tv.ui.theme.glass.GlassLevel
+import com.lumina.tv.ui.theme.glass.GlassRuntime
 
 private data class AppearanceRowSpec(val key: String)
 
@@ -53,6 +55,7 @@ fun SettingsAppearance(
             AppearanceRowSpec("appearance:baseTheme"),
             AppearanceRowSpec("appearance:themeColor"),
             AppearanceRowSpec("appearance:glassStyle"),
+            AppearanceRowSpec("appearance:glassEffect"),
             AppearanceRowSpec("appearance:detailBackgroundVideo"),
             AppearanceRowSpec("appearance:showPosterRating"),
             AppearanceRowSpec("appearance:showPosterWatchState"),
@@ -68,7 +71,7 @@ fun SettingsAppearance(
     LazyColumn(state = settingsListState(SettingsCategory.Appearance), modifier = modifier) {
         item(key = "appearance:group-label") {
             Text(
-                text = "主题与展示",
+                text = "主题与展示 · 当前玻璃：${GlassRuntime.effectiveLevel.label}",
                 color = TextSub,
                 fontSize = SettingsTokens.GroupLabelSize,
                 fontWeight = FontWeight.Normal,
@@ -143,6 +146,29 @@ fun SettingsAppearance(
                                     glassKey = key
                                     ThemeRuntime.applyGlass(key)
                                     prefs?.glassStyle = key
+                                },
+                                focusRequester = requester,
+                                leftRequester = railRequester,
+                                onFocused = onFocused,
+                            )
+
+                            "appearance:glassEffect" -> ChoiceRow(
+                                focusKey = spec.key,
+                                title = "玻璃效果",
+                                description = "当前生效：${GlassRuntime.effectiveLevel.label} · 自动按设备选择，播放时优先流畅",
+                                options = listOf(SettingChoiceOption("auto", "自动")) +
+                                    listOf(GlassLevel.Extreme, GlassLevel.Standard, GlassLevel.Basic, GlassLevel.Off)
+                                        .map { SettingChoiceOption(it.key, it.label) },
+                                selectedKey = GlassRuntime.preference,
+                                onSelected = { key ->
+                                    // Selecting an enabled tier also clears the legacy master Off switch.
+                                    if (key != "off" && glassKey == "off") {
+                                        glassKey = "frosted"
+                                        ThemeRuntime.applyGlass("frosted")
+                                        prefs?.glassStyle = "frosted"
+                                    }
+                                    GlassRuntime.select(key)
+                                    prefs?.glassEffect = key
                                 },
                                 focusRequester = requester,
                                 leftRequester = railRequester,
