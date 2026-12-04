@@ -1,5 +1,6 @@
 ﻿package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.glass.GlassRuntime
 import com.lumina.tv.ui.theme.glass.liquidGlass
 
@@ -188,7 +189,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
     }
 
     TvFocusBoundary(entry = tabFocuses.first(), inheritNavigation = false,
-        modifier = Modifier.fillMaxSize().background(Color(0x66000000)).playerOverlayPadding(),
+        modifier = Modifier.fillMaxSize().background(LuminaColors.BackgroundScrimSubtle).playerOverlayPadding(),
         contentAlignment = Alignment.Center,
     ) {
         GlassPanel(Modifier.width(680.dp).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(22.dp)), corner = 22.dp, fillColor = Color.Transparent) {
@@ -223,7 +224,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                             Column(
                                 Modifier.fillMaxSize().background(
                                     when {
-                                        focused -> Color(0xE6FFFFFF)
+                                        focused -> LuminaColors.SurfacePlayerControlFocusedFill
                                         selected -> Accent.copy(alpha = 0.22f)
                                         else -> Color.Transparent
                                     },
@@ -235,7 +236,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                                 Text(
                                     tab,
                                     color = when {
-                                        focused -> Color(0xFF101722)
+                                        focused -> LuminaColors.TextPlayerOptionFocused
                                         selected -> Accent
                                         else -> TextSub
                                     },
@@ -432,7 +433,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                 Spacer(Modifier.height(16.dp))
                 MenuLabel("播放")
                 if (onlyMedia3Available) Box(
-                    Modifier.fillMaxWidth().height(38.dp).background(Color(0x14FFFFFF), RoundedCornerShape(10.dp)),
+                    Modifier.fillMaxWidth().height(38.dp).background(LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(10.dp)),
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("播放内核", color = TextSub, fontSize = 12.sp)
@@ -447,7 +448,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                 ) { focused ->
                     Row(
                         Modifier.fillMaxSize().background(
-                            if (focused) Color(0x55FFFFFF) else Color(0x14FFFFFF),
+                            if (focused) LuminaColors.SurfacePlayerControlFocused else LuminaColors.SurfaceControlBackgroundSubtle,
                             RoundedCornerShape(10.dp),
                         ).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -491,8 +492,8 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                                     Modifier.fillMaxSize().background(
                                         when {
                                             active -> Accent.copy(alpha = 0.9f)
-                                            focused -> Color(0x55FFFFFF)
-                                            else -> Color(0x14FFFFFF)
+                                            focused -> LuminaColors.SurfacePlayerControlFocused
+                                            else -> LuminaColors.SurfaceControlBackgroundSubtle
                                         }, RoundedCornerShape(12.dp)
                                     ).then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(12.dp)) else Modifier)
                                         .padding(horizontal = 12.dp),
@@ -500,7 +501,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                                 ) {
                                     Text(
                                         s.displayLabel + (hint.label?.let { "  ·  $it" } ?: "") + if (active) "  ✓" else "",
-                                        color = if (active) Color(0xFF06101F) else TextMain,
+                                        color = if (active) LuminaColors.TextOnAccent else TextMain,
                                         fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
@@ -578,17 +579,17 @@ private fun MenuChip(
         Box(
             Modifier.fillMaxSize().background(
                 when {
-                    focused -> Color(0xE6FFFFFF)
+                    focused -> LuminaColors.SurfacePlayerControlFocusedFill
                     active -> activeColor.copy(alpha = 0.9f)
-                    !enabled -> Color(0x0AFFFFFF)
-                    else -> Color(0x14FFFFFF)
+                    !enabled -> LuminaColors.SurfaceControlDisabled
+                    else -> LuminaColors.SurfaceControlBackgroundSubtle
                 }, RoundedCornerShape(12.dp)
             ).then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(12.dp)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 label,
-                color = if (focused || active) Color(0xFF06101F) else if (enabled) TextMain else TextSub.copy(alpha = 0.55f),
+                color = if (focused || active) LuminaColors.TextOnAccent else if (enabled) TextMain else TextSub.copy(alpha = 0.55f),
                 fontSize = 12.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 8.dp),

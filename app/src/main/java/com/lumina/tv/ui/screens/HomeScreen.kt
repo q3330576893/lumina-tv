@@ -8,6 +8,7 @@ import com.lumina.tv.ui.components.TvFocusBoundary
 
 import com.lumina.tv.ui.components.requestTvFocus
 
+import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.TvSafeArea
 
 import com.lumina.tv.data.catchingRequest
@@ -1019,7 +1020,7 @@ fun HomeScreen(
                             ) { focused ->
                                 Box(
                                     Modifier.fillMaxSize()
-                                        .background(if (focused) Color(0x24FFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(28.dp)),
+                                        .background(if (focused) LuminaColors.SurfaceControlFocusedSoft else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(28.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text("还没有观看记录 · 去媒体库逛逛", color = TextMain, fontSize = TypeScale.sp13)
@@ -1114,12 +1115,12 @@ fun HomeScreen(
                                 Box(
                                     Modifier.fillMaxSize()
                                         .background(
-                                            if (focused) Color(0x2EFFFFFF) else Color(0x14FFFFFF),
+                                            if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle,
                                             RoundedCornerShape(20.dp),
                                         )
                                         .then(
                                             if (focused) Modifier.border(1.dp, Accent.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
-                                            else Modifier.border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(20.dp))
+                                            else Modifier.border(1.dp, LuminaColors.BorderSubtle, RoundedCornerShape(20.dp))
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -1170,7 +1171,7 @@ fun HomeScreen(
                                                         restoreTargetId = RESTORE_FIRST
                                                         closeSortMenu()
                                                     }
-                                                    .background(if (itemFocused) Color(0x26FFFFFF) else if (selected) Accent.copy(alpha = 0.20f) else Color.Transparent, RoundedCornerShape(10.dp))
+                                                    .background(if (itemFocused) LuminaColors.SurfaceControlFocusedMedium else if (selected) Accent.copy(alpha = 0.20f) else Color.Transparent, RoundedCornerShape(10.dp))
                                                     .border(if (selected) 1.5.dp else 0.dp, if (selected) Accent else Color.Transparent, RoundedCornerShape(10.dp))
                                                     .padding(horizontal = 18.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -1179,7 +1180,7 @@ fun HomeScreen(
                                                 Text(label, color = if (itemFocused || selected) TextMain else TextSub, fontSize = TypeScale.sp14)
                                             }
                                         }
-                                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(Color(0x26FFFFFF)))
+                                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(LuminaColors.Divider))
                                         if (librarySort != "random") listOf("Descending" to "降序 ↓", "Ascending" to "升序 ↑").forEach { (order, label) ->
                                             val selected = librarySortOrder == order
                                             var orderFocused by remember(order) { mutableStateOf(false) }
@@ -1201,7 +1202,7 @@ fun HomeScreen(
                                                         restoreTargetId = RESTORE_FIRST
                                                         closeSortMenu()
                                                     }
-                                                    .background(if (orderFocused) Color(0x26FFFFFF) else if (selected) Accent.copy(alpha = 0.20f) else Color.Transparent, RoundedCornerShape(10.dp))
+                                                    .background(if (orderFocused) LuminaColors.SurfaceControlFocusedMedium else if (selected) Accent.copy(alpha = 0.20f) else Color.Transparent, RoundedCornerShape(10.dp))
                                                     .padding(horizontal = 18.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
@@ -1279,7 +1280,7 @@ fun HomeScreen(
                                     modifier = Modifier.fillMaxWidth().height(48.dp),
                                     onClick = { gridRetryRequested++ },
                                 ) { focused ->
-                                    Box(Modifier.fillMaxSize().background(if (focused) Color(0x22FFFFFF) else Color.Transparent), contentAlignment = Alignment.Center) {
+                                    Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlBackgroundRaised else Color.Transparent), contentAlignment = Alignment.Center) {
                                         Text("加载失败，按 OK 重试", color = TextMain, fontSize = TypeScale.sp13)
                                     }
                                 }
@@ -1348,7 +1349,7 @@ fun HomeScreen(
         if (offline && !loading && error == null) {
             Text(
                 "离线，显示上次内容",
-                color = Color(0xFF9AA4B2),
+                color = LuminaColors.TextOfflineNotice,
                 fontSize = TypeScale.sp11,
                 modifier = Modifier.align(Alignment.TopEnd).zIndex(3f).padding(top = TvSafeArea.vertical(18.dp), end = TvSafeArea.horizontal(34.dp)),
             )
@@ -1569,7 +1570,7 @@ private fun ServerCapsule(
                             .padding(10.dp),
                     ) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(17.dp)).background(Color(0x2E6EA8FF)), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(17.dp)).background(LuminaColors.SurfaceServerBadge), contentAlignment = Alignment.Center) {
                                 Text("L", color = Accent, fontSize = TypeScale.sp17, fontWeight = FontWeight.Black)
                             }
                             Spacer(Modifier.width(10.dp))
@@ -1619,7 +1620,7 @@ private fun ServerCapsule(
                                         Row(
                                             Modifier.fillMaxSize()
                                                 .clip(RoundedCornerShape(12.dp))
-                                                .background(if (focused) Color(0x26FFFFFF) else Color.Transparent)
+                                                .background(if (focused) LuminaColors.SurfaceControlFocusedMedium else Color.Transparent)
                                                 .padding(horizontal = 10.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
@@ -1645,7 +1646,7 @@ private fun ServerCapsule(
                             }
                         }
                         if (savedServers.isNotEmpty()) {
-                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(Color(0x30FFFFFF)))
+                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(LuminaColors.DividerMenu))
                             Spacer(Modifier.height(4.dp))
                         }
                         MenuRowGlass("切换服务器 / 账号", "重新扫码或输入地址登录") { serverMenuOpen = false; onSwitchServer() }
@@ -1665,8 +1666,8 @@ private fun MenuRowGlass(title: String, sub: String, danger: Boolean = false, on
             Modifier.fillMaxSize()
                 .background(
                     when {
-                        focused -> if (danger) Color(0x33FF6B81) else Color(0x2EFFFFFF)
-                        else -> Color(0x0FFFFFFF)
+                        focused -> if (danger) LuminaColors.StateDangerFocused else LuminaColors.SurfaceControlFocused
+                        else -> LuminaColors.SurfaceControlBackgroundFaint
                     },
                     RoundedCornerShape(16.dp),
                 )
@@ -1674,7 +1675,7 @@ private fun MenuRowGlass(title: String, sub: String, danger: Boolean = false, on
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = if (danger) Color(0xFFFF8A9A) else TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.SemiBold)
+                Text(title, color = if (danger) LuminaColors.StateError else TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.SemiBold)
                 Text(sub, color = TextSub, fontSize = TypeScale.sp10)
             }
             Text("›", color = TextSub, fontSize = TypeScale.sp15)
@@ -1752,12 +1753,12 @@ private fun TopNavBar(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(if (focused) Color(0x1FFFFFFF) else Color.Transparent, RoundedCornerShape(24.dp))
-                        .then(if (focused) Modifier.border(1.dp, Color(0x66FFFFFF), RoundedCornerShape(24.dp)) else Modifier),
+                        .background(if (focused) LuminaColors.SurfaceControlBackgroundEmphasis else Color.Transparent, RoundedCornerShape(24.dp))
+                        .then(if (focused) Modifier.border(1.dp, LuminaColors.BorderNavigationFocused, RoundedCornerShape(24.dp)) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(icon, contentDescription = label, tint = if (active || focused) Accent else Color(0xFFD6DEEB), modifier = Modifier.size(26.dp))
+                        Icon(icon, contentDescription = label, tint = if (active || focused) Accent else LuminaColors.TextNavigationIcon, modifier = Modifier.size(26.dp))
                         Spacer(Modifier.height(8.dp))
                         Box(Modifier.width(16.dp).height(3.dp).background(if (active) Accent.copy(alpha = 0.9f) else Color.Transparent, RoundedCornerShape(2.dp)))
                     }
@@ -1772,7 +1773,7 @@ private fun TopNavBar(
                     Text(
                         label,
                         modifier = Modifier.shadow(8.dp, RoundedCornerShape(8.dp))
-                            .background(Color(0xE610141D), RoundedCornerShape(8.dp))
+                            .background(LuminaColors.SurfaceNavigationTooltip, RoundedCornerShape(8.dp))
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         color = Color.White,
                         fontSize = TypeScale.sp14,
@@ -1783,7 +1784,7 @@ private fun TopNavBar(
             }
             if (index == 2) {
                 Spacer(Modifier.width(6.dp))
-                Spacer(Modifier.width(1.dp).height(16.dp).background(Color(0x26FFFFFF)))
+                Spacer(Modifier.width(1.dp).height(16.dp).background(LuminaColors.Divider))
                 Spacer(Modifier.width(6.dp))
             } else if (index < entries.lastIndex) Spacer(Modifier.width(8.dp))
         }
@@ -1826,7 +1827,7 @@ private fun TopAction(label: String, icon: androidx.compose.ui.graphics.vector.I
     ) { focused ->
         Row(
             Modifier.fillMaxSize().background(
-                if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF),
+                if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceControlBackgroundSubtle,
                 RoundedCornerShape(15.dp),
             ).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1856,8 +1857,8 @@ private fun TabChip(
             Modifier.fillMaxSize().background(
                 when {
                     active -> Accent.copy(alpha = 0.9f)
-                    focused -> Color(0x33FFFFFF)
-                    else -> Color(0x14FFFFFF)
+                    focused -> LuminaColors.SurfaceControlFocusedStrong
+                    else -> LuminaColors.SurfaceControlBackgroundSubtle
                 },
                 RoundedCornerShape((height / 2).coerceAtLeast(17.dp)),
             ),
@@ -1865,7 +1866,7 @@ private fun TabChip(
         ) {
             Text(
                 label,
-                color = if (active) Color(0xFF06101F) else TextMain,
+                color = if (active) LuminaColors.TextOnAccent else TextMain,
                 fontSize = TypeScale.sp12,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2046,7 +2047,7 @@ private fun MediaLibrary(
                         Box(
                             Modifier.fillMaxSize()
                                 .then(if (focused) Modifier.shadow(16.dp, shape, clip = false) else Modifier)
-                                .background(Color(0xFF141B2B), shape)
+                                .background(LuminaColors.SurfaceMediaCard, shape)
                                 .then(if (focused) Modifier.border(2.dp, Accent, shape) else Modifier)
                                 .clip(shape)
                         ) {
@@ -2075,18 +2076,18 @@ private fun MediaLibrary(
                                         }
                                     }
                                 }
-                                Box(Modifier.fillMaxSize().background(if (focused) Color(0x77000000) else Color(0x99000000)))
+                                Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.BackgroundLibraryFocusedScrim else LuminaColors.BackgroundScrimMedium))
                             }
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x22FFFFFF)).align(Alignment.TopCenter))
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(LuminaColors.BorderEdgeHighlightStrong).align(Alignment.TopCenter))
                             Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                                 Text(v.name, color = Color.White, fontSize = TypeScale.sp20, fontWeight = FontWeight.Bold)
                                 Text(
                                     libraryCategoryCountLabel(counts[v.id], libraryItems.size),
-                                    color = Color(0xCCFFFFFF),
+                                    color = LuminaColors.TextSecondary,
                                     fontSize = TypeScale.sp11,
                                 )
                             }
-                            Text("›", color = Color(0xCCFFFFFF), fontSize = TypeScale.sp24, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                            Text("›", color = LuminaColors.TextSecondary, fontSize = TypeScale.sp24, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
                         }
                     }
                 }
@@ -2109,7 +2110,7 @@ private fun TopButton(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
         onClick = onClick,
     ) { focused ->
         Box(
-            Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)),
+            Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription = label, tint = if (focused) Accent else TextMain, modifier = Modifier.size(19.dp))
@@ -2539,7 +2540,7 @@ private fun HeroDescription(item: MediaItem, client: EmbyClient?) {
         Text(metadata, color = TextSub, style = TextStyle(fontSize = TypeScale.sp15, lineHeight = 20.sp),
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.height(20.dp))
         Spacer(Modifier.height(8.dp))
-        Text(item.overview.orEmpty(), color = Color(0xFFC9D5E8), fontSize = TypeScale.sp14, lineHeight = 21.sp,
+        Text(item.overview.orEmpty(), color = LuminaColors.TextOverview, fontSize = TypeScale.sp14, lineHeight = 21.sp,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().height(42.dp))
     }
 }
@@ -2674,7 +2675,7 @@ private fun HomeRowSkeleton(title: String) {
                 Box(
                     Modifier.width(170.dp).aspectRatio(1f / 1.5f)
                         .clip(ShapeScale.card)
-                        .background(Color(0xFF18202D))
+                        .background(LuminaColors.SurfaceSkeleton)
                 )
             }
         }

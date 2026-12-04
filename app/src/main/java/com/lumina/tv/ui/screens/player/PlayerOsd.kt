@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.glass.GlassRuntime
 import com.lumina.tv.ui.theme.glass.liquidGlass
 
@@ -64,7 +65,7 @@ internal fun BoxScope.PlayerPauseIndicator(c: PlayerController) = with(c) {
         Icon(
             imageVector = if (desiredPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             contentDescription = if (desiredPlaying) "暂停" else "播放",
-            tint = Color(0xE6FFFFFF),
+            tint = LuminaColors.TextPlayerIconPrimary,
             modifier = Modifier.align(Alignment.Center).size(64.dp).alpha(pauseIndicatorAlpha),
         )
     }
@@ -81,7 +82,7 @@ internal fun BoxScope.PlayerSeekOsd(c: PlayerController) = with(c) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .padding(bottom = 132.dp)
-                .background(Color(0xCC000000), RoundedCornerShape(8.dp))
+                .background(LuminaColors.BackgroundScrimStrong, RoundedCornerShape(8.dp))
                 .padding(horizontal = 14.dp, vertical = 7.dp),
         )
     }
@@ -96,7 +97,7 @@ internal fun BoxScope.PlayerSeekOsd(c: PlayerController) = with(c) {
             color = TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.Bold,
             modifier = Modifier
                 .padding(top = 24.dp)
-                .background(Color(0x99000000), RoundedCornerShape(16.dp))
+                .background(LuminaColors.BackgroundScrimMedium, RoundedCornerShape(16.dp))
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }
@@ -110,7 +111,7 @@ internal fun BoxScope.PlayerExitPrompt(c: PlayerController) = with(c) {
         Text(
             "再按一次返回退出播放",
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp)
-                .background(Color(0xCC0B1018), RoundedCornerShape(18.dp))
+                .background(LuminaColors.SurfacePlayerResume, RoundedCornerShape(18.dp))
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             color = TextMain,
             fontSize = TypeScale.sp12,
@@ -129,7 +130,7 @@ internal fun BoxScope.PlayerVolumeOsd(c: PlayerController) = with(c) {
         modifier = Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = 32.dp, bottom = 156.dp),
     ) {
         Column(
-            Modifier.background(Color(0xE6070A12), RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+            Modifier.background(LuminaColors.SurfacePlayerOverlay, RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -141,7 +142,7 @@ internal fun BoxScope.PlayerVolumeOsd(c: PlayerController) = with(c) {
                 )
                 Text("$playerVolumePercent%", color = TextMain, fontSize = TypeScale.sp14, fontWeight = FontWeight.SemiBold)
             }
-            Box(Modifier.width(150.dp).height(4.dp).background(Color(0x44FFFFFF), RoundedCornerShape(2.dp))) {
+            Box(Modifier.width(150.dp).height(4.dp).background(LuminaColors.SurfacePlayerProgressTrack, RoundedCornerShape(2.dp))) {
                 Box(
                     Modifier.fillMaxWidth(playerVolumePercent / 100f).fillMaxHeight()
                         .background(Accent, RoundedCornerShape(2.dp)),
@@ -150,7 +151,7 @@ internal fun BoxScope.PlayerVolumeOsd(c: PlayerController) = with(c) {
         }
     }
     if (passthroughPromptVisible) {
-        Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(LuminaColors.BackgroundScrimMedium), contentAlignment = Alignment.Center) {
             GlassPanel(Modifier.width(520.dp).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(8.dp)), corner = 8.dp, fillColor = Color.Transparent) {
                 Text(
                     "当前观测到编码直通路径，音量可能由电视/功放控制；按 OK 尝试其他输出策略",
@@ -162,7 +163,7 @@ internal fun BoxScope.PlayerVolumeOsd(c: PlayerController) = with(c) {
         }
     }
     audioDecodeNotice?.let { notice ->
-        Text(notice, Modifier.align(Alignment.BottomEnd).playerOverlayPadding(bottom = 24.dp).background(Color(0xAA10141D), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), color = TextMain, fontSize = TypeScale.sp11)
+        Text(notice, Modifier.align(Alignment.BottomEnd).playerOverlayPadding(bottom = 24.dp).background(LuminaColors.SurfacePlayerNotice, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), color = TextMain, fontSize = TypeScale.sp11)
         LaunchedEffect(notice) { delay(3_000); audioDecodeNotice = null }
     }
 }
@@ -192,14 +193,14 @@ internal fun OsdIconButton(
     ) { focused ->
         Box(
             Modifier.fillMaxSize()
-                .background(if (focused) Color(0xFFE8ECF2) else Color(0x22FFFFFF), RoundedCornerShape(6.dp))
+                .background(if (focused) LuminaColors.SurfacePlayerFocusedFill else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(6.dp))
                 .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 icon,
                 contentDescription = description,
-                tint = if (focused) Color(0xFF0B1018) else TextMain,
+                tint = if (focused) LuminaColors.TextPlayerOnFocused else TextMain,
                 modifier = Modifier.size(22.dp),
             )
         }

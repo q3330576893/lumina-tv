@@ -3,6 +3,7 @@ package com.lumina.tv
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -11,6 +12,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.posterFocusGlow
+import com.lumina.tv.ui.theme.LuminaColors
 import java.io.File
 import java.lang.reflect.Proxy
 
@@ -100,7 +102,8 @@ object M15Checks {
         check(".widthIn(max = 560.dp).fillMaxWidth(0.9f).heightIn(max = maxHeight * 0.8f)" in picker)
         check("width(560.dp)" !in picker && "animateContentSize" !in picker && "delay(" !in picker)
         check(".weight(1f, fill = false).verticalScroll(rememberScrollState()).focusGroup()" in picker)
-        check("Color(0xB3000000)" in picker && "detectTapGestures { onClose() }" in picker)
+        check("LuminaColors.BackgroundDialogScrim" in picker && "detectTapGestures { onClose() }" in picker)
+        check(LuminaColors.BackgroundDialogScrim.toArgb() == 0xB3000000.toInt())
         check("Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }" in picker)
         check("fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.96f)" in picker)
         check("exit = ExitTransition.None" in picker && "expandVertically" !in picker && "shrinkVertically" !in picker)

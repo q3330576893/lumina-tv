@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.glass.GlassRuntime
 import com.lumina.tv.ui.theme.glass.liquidGlass
 
@@ -54,7 +55,7 @@ import androidx.compose.foundation.layout.BoxScope
 @Composable
 internal fun BoxScope.PlayerChapterMenu(c: PlayerController) = with(c) {
     if (chapterPanel && chapters.isNotEmpty()) {
-        Box(Modifier.fillMaxSize().background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(LuminaColors.BackgroundScrimSubtle), contentAlignment = Alignment.Center) {
             GlassPanel(Modifier.width(520.dp).heightIn(max = 560.dp).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(20.dp)), corner = 20.dp, fillColor = Color.Transparent) {
                 Column(Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -69,7 +70,7 @@ internal fun BoxScope.PlayerChapterMenu(c: PlayerController) = with(c) {
                                 chapterPanel = false
                                 controlsVisible = true
                             }) { focused ->
-                                Row(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x12FFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceSubtle, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(formatTime(chapter.startMs), color = Accent, fontSize = TypeScale.sp12)
                                     Spacer(Modifier.width(12.dp))
                                     Text(chapter.name, color = TextMain, fontSize = TypeScale.sp12, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -94,7 +95,7 @@ internal fun BoxScope.PlayerNextEpisodePrompt(c: PlayerController) = with(c) {
             Modifier
                 .align(Alignment.BottomEnd)
                 .playerOverlayPadding(end = 36.dp, bottom = 96.dp)
-                .background(Color(0xE6070A12), RoundedCornerShape(16.dp))
+                .background(LuminaColors.SurfacePlayerOverlay, RoundedCornerShape(16.dp))
                 .padding(horizontal = 18.dp, vertical = 14.dp),
         ) {
             Column {
@@ -121,7 +122,7 @@ internal fun BoxScope.PlayerNextEpisodePrompt(c: PlayerController) = with(c) {
                                 Accent.copy(alpha = if (focused) 1f else 0.9f), RoundedCornerShape(17.dp)
                             ),
                             contentAlignment = Alignment.Center,
-                        ) { Text("立即播放", color = Color(0xFF06101F), fontSize = TypeScale.sp12, fontWeight = FontWeight.Bold) }
+                        ) { Text("立即播放", color = LuminaColors.TextOnAccent, fontSize = TypeScale.sp12, fontWeight = FontWeight.Bold) }
                     }
                     FocusSurface(
                         modifier = Modifier.height(34.dp).width(80.dp),
@@ -130,7 +131,7 @@ internal fun BoxScope.PlayerNextEpisodePrompt(c: PlayerController) = with(c) {
                     ) { focused ->
                         Box(
                             Modifier.fillMaxSize().background(
-                                if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF), RoundedCornerShape(17.dp)
+                                if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised, RoundedCornerShape(17.dp)
                             ),
                             contentAlignment = Alignment.Center,
                         ) { Text("取消", color = TextMain, fontSize = TypeScale.sp12) }
@@ -218,7 +219,7 @@ internal fun BoxScope.PlayerIntroPrompt(c: PlayerController) = with(c) {
         ) { focused ->
             Box(
                 Modifier.fillMaxSize().background(
-                    if (focused) Color(0xCC070A12) else Color(0x99070A12), RoundedCornerShape(20.dp)
+                    if (focused) LuminaColors.SurfaceSkipPromptFocused else LuminaColors.SurfaceSkipPrompt, RoundedCornerShape(20.dp)
                 ),
                 contentAlignment = Alignment.Center,
             ) { Text("跳过片头 »", color = TextMain, fontSize = TypeScale.sp13) }

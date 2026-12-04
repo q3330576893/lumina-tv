@@ -107,7 +107,7 @@ internal fun BoxScope.PlayerLoadingState(c: PlayerController) = with(c) {
                 )
             }
             if (bufferingImage == null) {
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF263142), Color(0xFF10141D)))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF263142), Color(0xFF10141D))))) // 一次性缺图背景装饰，无复用价值，保留两个渐变端点原值。
                 Text(item.seriesName ?: item.name, color = TextMain, fontSize = TypeScale.sp24, maxLines = 2,
                     modifier = Modifier.align(Alignment.Center).padding(horizontal = 40.dp))
                 Text("暂无横版剧照", color = TextSub, fontSize = TypeScale.sp13,

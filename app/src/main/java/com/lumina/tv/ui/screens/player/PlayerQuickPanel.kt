@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.data.LibraryCache
 import com.lumina.tv.ui.components.FocusSurface
+import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
@@ -106,14 +107,14 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                         ) { focused ->
                             Box(
                                 Modifier.fillMaxSize().background(
-                                    if (active) Accent else if (focused) Color(0x55FFFFFF) else Color(0x18FFFFFF),
+                                    if (active) Accent else if (focused) LuminaColors.SurfacePlayerControlFocused else LuminaColors.SurfacePlayerControl,
                                     RoundedCornerShape(8.dp),
                                 ).then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     if (s == 1f) "1.0x" else "${s}x",
-                                    color = if (active) Color(0xFF06101F) else TextMain,
+                                    color = if (active) LuminaColors.TextOnAccent else TextMain,
                                     fontSize = TypeScale.sp13,
                                 )
                             }
@@ -138,13 +139,13 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                                     .background(
                                         when {
                                             active -> Accent
-                                            seasonFocused -> Color(0x33FFFFFF)
-                                            else -> Color(0x14FFFFFF)
+                                            seasonFocused -> LuminaColors.SurfaceControlFocusedStrong
+                                            else -> LuminaColors.SurfaceControlBackgroundSubtle
                                         }
                                     )
                                     .border(
                                         if (seasonFocused) 2.dp else 1.dp,
-                                        if (seasonFocused) Color.White else Color(0x22FFFFFF),
+                                        if (seasonFocused) Color.White else LuminaColors.BorderControl,
                                         RoundedCornerShape(8.dp),
                                     )
                                     .focusRequester(seasonFocus)
@@ -177,7 +178,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                             ) {
                                 Text(
                                     season.name,
-                                    color = if (active) Color(0xFF06101F) else TextMain,
+                                    color = if (active) LuminaColors.TextOnAccent else TextMain,
                                     fontSize = TypeScale.sp12,
                                     maxLines = 1,
                                     softWrap = false,
@@ -251,14 +252,14 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                                 ) { focused ->
                                     Box(
                                         Modifier.fillMaxSize().background(
-                                            if (active) Accent else if (focused) Color(0x55FFFFFF) else Color(0x18FFFFFF),
+                                            if (active) Accent else if (focused) LuminaColors.SurfacePlayerControlFocused else LuminaColors.SurfacePlayerControl,
                                             RoundedCornerShape(6.dp),
                                         ).then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
                                             ep.indexNumber?.toString() ?: "-",
-                                            color = if (active) Color(0xFF06101F) else TextMain,
+                                            color = if (active) LuminaColors.TextOnAccent else TextMain,
                                             fontSize = TypeScale.sp12,
                                             maxLines = 1,
                                             textAlign = TextAlign.Center,

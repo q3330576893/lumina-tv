@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.glass.liquidGlass
 import com.lumina.tv.ui.theme.glass.LocalGlassBackdrop
 
@@ -1123,15 +1124,15 @@ fun DetailScreen(
             )
             // 模糊海报 → 主色铺满：重模糊后叠深色渐层，页面颜色随封面走
             val videoPlaying = detailVideoPlaying
-            val v0 by animateColorAsState(if (videoPlaying) Color(0x00000000) else Color(0x4D000000), tween(500), label = "detailMaskTop")
-            val v1 by animateColorAsState(if (videoPlaying) Color(0x33000000) else Color(0x99000000), tween(500), label = "detailMaskUpper")
-            val v2 by animateColorAsState(Color(0x99000000), tween(500), label = "detailMaskLower")
-            val v3 by animateColorAsState(if (videoPlaying) Color(0xCC000000) else Color(0xF20B0A09), tween(500), label = "detailMaskBottom")
-            val h0 by animateColorAsState(if (videoPlaying) Color(0x99000000) else Color(0xCC000000), tween(500), label = "detailMaskLeft")
-            val h1 by animateColorAsState(if (videoPlaying) Color(0x33000000) else Color(0x4D000000), tween(500), label = "detailMaskCenter")
+            val v0 by animateColorAsState(if (videoPlaying) LuminaColors.BackgroundScrimTransparent else LuminaColors.BackgroundScrimSoft, tween(500), label = "detailMaskTop")
+            val v1 by animateColorAsState(if (videoPlaying) LuminaColors.BackgroundScrimLight else LuminaColors.BackgroundScrimMedium, tween(500), label = "detailMaskUpper")
+            val v2 by animateColorAsState(LuminaColors.BackgroundScrimMedium, tween(500), label = "detailMaskLower")
+            val v3 by animateColorAsState(if (videoPlaying) LuminaColors.BackgroundScrimStrong else LuminaColors.BackgroundDetailBackdropBottom, tween(500), label = "detailMaskBottom")
+            val h0 by animateColorAsState(if (videoPlaying) LuminaColors.BackgroundScrimMedium else LuminaColors.BackgroundScrimStrong, tween(500), label = "detailMaskLeft")
+            val h1 by animateColorAsState(if (videoPlaying) LuminaColors.BackgroundScrimLight else LuminaColors.BackgroundScrimSoft, tween(500), label = "detailMaskCenter")
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(v0, v1, v2, v3))))
             Box(Modifier.fillMaxWidth(if (videoPlaying) 0.7f else 1f).fillMaxSize().background(
-                Brush.horizontalGradient(listOf(h0, h1, Color(0x00000000)))
+                Brush.horizontalGradient(listOf(h0, h1, LuminaColors.BackgroundScrimTransparent))
             ))
         }
 
@@ -1148,7 +1149,7 @@ fun DetailScreen(
                     loadFailed = false
                     detailRetry++
                 }) { focused ->
-                    Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
                         Text("\u70b9\u51fb\u91cd\u8bd5", color = TextMain, fontSize = TypeScale.sp13)
                     }
                 }
@@ -1165,7 +1166,7 @@ fun DetailScreen(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .background(Color(0x14FFFFFF), RoundedCornerShape(26.dp))
+                            .background(LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(26.dp))
                             .padding(20.dp)
                             .focusGroup()
                             .onFocusChanged { topRegionFocused = it.hasFocus }
@@ -1177,7 +1178,7 @@ fun DetailScreen(
                             if (it0.type == "Episode" && it0.name.isNotBlank()) it0.name else it0.seriesName ?: it0.name,
                             color = TextMain, fontSize = TypeScale.sp32, fontWeight = FontWeight.Bold,
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
-                            style = androidx.compose.ui.text.TextStyle(shadow = Shadow(Color(0xE6000000), Offset(2f, 3f), 8f)),
+                            style = androidx.compose.ui.text.TextStyle(shadow = Shadow(LuminaColors.TextTitleShadow, Offset(2f, 3f), 8f)),
                         )
                         Spacer(Modifier.height(8.dp))
                         val ownRating = (it0.communityRating ?: it0.rating)?.takeIf { it > 0 }
@@ -1242,23 +1243,23 @@ fun DetailScreen(
                                     }
                                     .onFocusChanged { overviewFocused = it.isFocused }
                                     .background(
-                                        if (overviewFocused) Color(0x14FFFFFF) else Color.Transparent,
+                                        if (overviewFocused) LuminaColors.SurfaceControlBackgroundSubtle else Color.Transparent,
                                         RoundedCornerShape(12.dp),
                                     )
                                     .clickable { overviewExpanded = !overviewExpanded }
                                     .focusable(),
                             ) {
                                 Text(
-                                    it, color = Color(0xFFC9D5E8), fontSize = TypeScale.sp13, lineHeight = 21.sp,
+                                    it, color = LuminaColors.TextOverview, fontSize = TypeScale.sp13, lineHeight = 21.sp,
                                     maxLines = if (overviewExpanded) Int.MAX_VALUE else 4,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth().padding(end = 40.dp),
-                                    style = androidx.compose.ui.text.TextStyle(shadow = Shadow(Color(0xD9000000), Offset(1f, 2f), 6f)),
+                                    style = androidx.compose.ui.text.TextStyle(shadow = Shadow(LuminaColors.TextShadow, Offset(1f, 2f), 6f)),
                                 )
                                 if (overviewFocused) {
                                     Text(
                                         if (overviewExpanded) "收起" else "展开",
-                                        color = Color(0xFFC9D5E8),
+                                        color = LuminaColors.TextOverview,
                                         fontSize = TypeScale.sp11,
                                         modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
                                     )
@@ -1295,9 +1296,9 @@ fun DetailScreen(
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Icon(Icons.Rounded.PlayArrow, null, tint = Color(0xFF06101F), modifier = Modifier.size(22.dp))
+                                    Icon(Icons.Rounded.PlayArrow, null, tint = LuminaColors.TextOnAccent, modifier = Modifier.size(22.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (playAction.resolving) "解析单集…" else "播放", color = Color(0xFF06101F), fontSize = TypeScale.sp17, fontWeight = FontWeight.Bold)
+                                    Text(if (playAction.resolving) "解析单集…" else "播放", color = LuminaColors.TextOnAccent, fontSize = TypeScale.sp17, fontWeight = FontWeight.Bold)
                                 }
                             }
                             if (it0.positionTicks > 0L) {
@@ -1314,7 +1315,7 @@ fun DetailScreen(
                                 ) { focused ->
                                     Box(
                                         Modifier.fillMaxSize()
-                                            .background(if (focused) Color(0x33FFFFFF) else Color(0x1FFFFFFF))
+                                            .background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceControlBackgroundEmphasis)
                                             .border(
                                                 if (focused) 2.dp else 0.dp,
                                                 Color.White,
@@ -1349,7 +1350,7 @@ fun DetailScreen(
                                 ) { focused ->
                                     Row(
                                         Modifier.fillMaxSize().background(
-                                            if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)
+                                            if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised
                                         ).padding(horizontal = 12.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1367,7 +1368,7 @@ fun DetailScreen(
                             ) { focused ->
                                 Box(
                                     Modifier.fillMaxSize().background(
-                                        if (isFav) Accent.copy(alpha = 0.85f) else if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)
+                                        if (isFav) Accent.copy(alpha = 0.85f) else if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised
                                     ),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -1375,7 +1376,7 @@ fun DetailScreen(
                                     else Icon(
                                         if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                         contentDescription = "收藏",
-                                        tint = if (isFav) Color(0xFF06101F) else TextMain,
+                                        tint = if (isFav) LuminaColors.TextOnAccent else TextMain,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -1389,7 +1390,7 @@ fun DetailScreen(
                             ) { focused ->
                                 Box(
                                     Modifier.fillMaxSize().background(
-                                        if (isPlayed) Accent.copy(alpha = 0.85f) else if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)
+                                        if (isPlayed) Accent.copy(alpha = 0.85f) else if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised
                                     ),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -1397,7 +1398,7 @@ fun DetailScreen(
                                     else Icon(
                                         Icons.Rounded.CheckCircle,
                                         contentDescription = "已看",
-                                        tint = if (isPlayed) Color(0xFF06101F) else TextMain,
+                                        tint = if (isPlayed) LuminaColors.TextOnAccent else TextMain,
                                         modifier = Modifier.size(20.dp),
                                     )
                                 }
@@ -1410,7 +1411,7 @@ fun DetailScreen(
                             ) { focused ->
                                 Box(
                                     Modifier.fillMaxSize().background(
-                                        if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF),
+                                        if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised,
                                         RoundedCornerShape(23.dp),
                                     ),
                                     contentAlignment = Alignment.Center,
@@ -1426,7 +1427,7 @@ fun DetailScreen(
                             ) { focused ->
                                 Row(
                                     Modifier.fillMaxSize().background(
-                                        if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)
+                                        if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised
                                     ).padding(horizontal = 24.dp),
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1463,7 +1464,7 @@ fun DetailScreen(
                             ) { focused ->
                                 Box(
                                     Modifier.fillMaxSize().background(
-                                        if (active) Color(0x3D6EA8FF) else if (focused) Color(0x2AFFFFFF) else Color(0x14FFFFFF)
+                                        if (active) LuminaColors.SurfaceSeasonSelected else if (focused) LuminaColors.SurfaceSeasonFocused else LuminaColors.SurfaceControlBackgroundSubtle
                                     ).padding(horizontal = 16.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -1499,7 +1500,7 @@ fun DetailScreen(
                                 },
                             ) { focused ->
                                 Box(
-                                    Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)),
+                                    Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised),
                                     contentAlignment = Alignment.Center,
                                 ) { Text("重试", color = TextMain, fontSize = TypeScale.sp12) }
                             }
@@ -1543,7 +1544,7 @@ fun DetailScreen(
                             },
                         ) { focused ->
                             Box(
-                                Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)),
+                                Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised),
                                 contentAlignment = Alignment.Center,
                             ) { Text("重试", color = TextMain, fontSize = TypeScale.sp12) }
                         }
@@ -1569,7 +1570,7 @@ fun DetailScreen(
                 if (similarLoading) {
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         repeat(4) {
-                            Box(Modifier.width(138.dp).height(190.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x1AFFFFFF)))
+                            Box(Modifier.width(138.dp).height(190.dp).clip(RoundedCornerShape(6.dp)).background(LuminaColors.SurfaceRaised))
                         }
                     }
                 } else if (similar.isEmpty()) {
@@ -1650,7 +1651,7 @@ fun DetailScreen(
                                     else Modifier
                                 ),
                                 corner = 10.dp,
-                                normalFill = Color(0x14FFFFFF),
+                                normalFill = LuminaColors.SurfaceControlBackgroundSubtle,
                                 onClick = { catchingRequest { uriHandler.openUri(uri) } },
                             ) { focused ->
                                 Row(
@@ -1667,7 +1668,7 @@ fun DetailScreen(
                                             .then(if (index == 0) Modifier.aspectRatio(190.24f / 81.52f) else Modifier.aspectRatio(1f))
                                             .graphicsLayer { alpha = if (focused) 1f else 0.85f },
                                     )
-                                    Text(label, color = if (focused) Color.White else Color(0xD9FFFFFF), fontSize = TypeScale.sp12, fontWeight = FontWeight.Medium, letterSpacing = 0.96.sp)
+                                    Text(label, color = if (focused) Color.White else LuminaColors.TextEmphasis, fontSize = TypeScale.sp12, fontWeight = FontWeight.Medium, letterSpacing = 0.96.sp)
                                 }
                             }
                         }
@@ -1795,11 +1796,11 @@ private fun PersonCard(person: MediaPerson, imageUrl: String?) {
             .focusable(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      Box(Modifier.fillMaxWidth().background(if (focused) Color(0x20FFFFFF) else Color.Transparent, RoundedCornerShape(8.dp)).padding(6.dp)) {
+      Box(Modifier.fillMaxWidth().background(if (focused) LuminaColors.SurfaceCastFocused else Color.Transparent, RoundedCornerShape(8.dp)).padding(6.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 Modifier.size(personImageSize).clip(CircleShape)
-                    .background(Color(0x1AFFFFFF)).then(if (focused) Modifier.border(2.dp, Accent, CircleShape) else Modifier),
+                    .background(LuminaColors.SurfaceRaised).then(if (focused) Modifier.border(2.dp, Accent, CircleShape) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 if (imageUrl != null) {
@@ -1859,7 +1860,7 @@ private fun PickerDialog(
             initialKey?.let { requesters.getValue(it).requestTvFocus() }
         }
         BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Box(Modifier.matchParentSize().background(Color(0xB3000000))
+            Box(Modifier.matchParentSize().background(LuminaColors.BackgroundDialogScrim)
                 .pointerInput(onClose) { detectTapGestures { onClose() } })
             val panelVisible = remember { MutableTransitionState(false).apply { targetState = true } }
             AnimatedVisibility(
@@ -1892,7 +1893,7 @@ private fun PickerDialog(
                                             },
                                         corner = 12.dp, scaleTo = 1f, onClick = { onPick(id) },
                                     ) { focused ->
-                                        Row(Modifier.fillMaxSize().background(if (focused) Color(0x2EFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Row(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(12.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Icon(if (id == currentKey) Icons.Rounded.CheckCircle else Icons.Rounded.Layers, null, tint = if (id == currentKey) Accent else TextSub, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(10.dp))
                                             Text(label, color = TextMain, fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1911,7 +1912,7 @@ private fun PickerDialog(
 @Composable
 private fun SettingRow(label: String, value: String, enabled: Boolean = true, onClick: () -> Unit) {
     FocusSurface(Modifier.fillMaxWidth().height(52.dp), corner = 10.dp, scaleTo = 1f, enabled = enabled, onClick = onClick) { focused ->
-        Row(Modifier.fillMaxSize().background(if (focused) Color(0x2EFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(10.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("$label：$value", color = if (enabled) TextMain else TextSub.copy(alpha = 0.65f), fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("›", color = if (enabled) Accent else TextSub.copy(alpha = 0.5f), fontSize = TypeScale.sp20)
         }
@@ -2006,7 +2007,7 @@ private fun MediaInfoSection(source: MediaSource, expanded: Boolean, onToggle: (
 private fun FocusGlassSurface(
     modifier: Modifier,
     corner: androidx.compose.ui.unit.Dp,
-    normalFill: Color = Color(0x12FFFFFF),
+    normalFill: Color = LuminaColors.SurfaceSubtle,
     onClick: () -> Unit,
     content: @Composable (Boolean) -> Unit,
 ) {
@@ -2022,7 +2023,7 @@ private fun FocusGlassSurface(
     Box(
         modifier.tvFocusTarget().graphicsLayer { scaleX = scale.value; scaleY = scale.value }
             .clip(RoundedCornerShape(corner))
-            .background(if (showHighlight) Color(0x0AFFFFFF) else normalFill)
+            .background(if (showHighlight) LuminaColors.SurfaceControlHighlightSubtle else normalFill)
             .border(if (showHighlight) 1.5.dp else 1.dp, if (showHighlight) ThemeRuntime.glassEdgeStrong else ThemeRuntime.glassEdge, RoundedCornerShape(corner))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -2031,16 +2032,16 @@ private fun FocusGlassSurface(
 
 @Composable
 private fun MediaGlassCard(title: String, icon: ImageVector, count: String?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Box(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0x12FFFFFF)).border(1.dp, Color(0x29FFFFFF), RoundedCornerShape(14.dp)).focusGroup()) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x0FFFFFFF)))
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(LuminaColors.SurfaceSubtle).border(1.dp, LuminaColors.BorderMediaCard, RoundedCornerShape(14.dp)).focusGroup()) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(LuminaColors.BorderEdgeHighlight))
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x14FFFFFF)), contentAlignment = Alignment.Center) {
-                    Icon(icon, null, tint = Color(0xD9FFFFFF), modifier = Modifier.size(13.dp))
+                Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(LuminaColors.SurfaceControlBackgroundSubtle), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = LuminaColors.TextEmphasis, modifier = Modifier.size(13.dp))
                 }
                 Spacer(Modifier.width(8.dp))
-                Text(title, color = Color(0xEBFFFFFF), fontSize = TypeScale.sp13, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                count?.let { Text(it, color = Color(0x73FFFFFF), fontSize = TypeScale.sp11) }
+                Text(title, color = LuminaColors.TextPrimary, fontSize = TypeScale.sp13, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                count?.let { Text(it, color = LuminaColors.TextMuted, fontSize = TypeScale.sp11) }
             }
             Spacer(Modifier.height(10.dp))
             content()
@@ -2053,8 +2054,8 @@ private fun DetailRows(rows: List<Pair<String, String>>) {
     Column {
         rows.forEachIndexed { index, (label, value) ->
             Row(Modifier.fillMaxWidth().height(26.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = Color(0x80FFFFFF), fontSize = TypeScale.sp14, modifier = Modifier.width(72.dp))
-                Text(value, color = Color(0xEBFFFFFF), fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(label, color = LuminaColors.TextTertiary, fontSize = TypeScale.sp14, modifier = Modifier.width(72.dp))
+                Text(value, color = LuminaColors.TextPrimary, fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
             if (index < rows.lastIndex) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(0.5.dp).background(GlassLine))
@@ -2203,7 +2204,7 @@ private fun TrackSheet(
     content: @Composable () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0xB3000000)), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(LuminaColors.BackgroundDialogScrim), contentAlignment = Alignment.Center) {
             Column(
                 Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(24.dp)
                     .shadow(20.dp, RoundedCornerShape(20.dp))
@@ -2216,7 +2217,7 @@ private fun TrackSheet(
                 content()
                 Spacer(Modifier.height(2.dp))
                 FocusSurface(Modifier.fillMaxWidth().height(44.dp), corner = 22.dp, requestFocus = true, onClick = onDismiss) { focused ->
-                    Box(Modifier.fillMaxSize().background(if (focused) Color(0x2EFFFFFF) else Color(0x14FFFFFF), RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(22.dp)), contentAlignment = Alignment.Center) {
                         Text("完成", color = TextMain, fontSize = TypeScale.sp13)
                     }
                 }
@@ -2232,7 +2233,7 @@ private fun Poster(item: MediaItem, url: String?, width: Dp) {
             .width(width)
             .height(width * 1.5f)
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0x1AFFFFFF))
+            .background(LuminaColors.SurfaceRaised)
     ) {
         AsyncImage(
             model = rememberSizedMediaImage(url, width, width * 1.5f, requestHeight = ImageSizes.POSTER_HEIGHT), placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
@@ -2253,7 +2254,7 @@ private fun EpisodeCard(ep: MediaItem, url: String?, onClick: () -> Unit) {
                     .fillMaxWidth()
                     .height(imageHeight)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x1AFFFFFF))
+                    .background(LuminaColors.SurfaceRaised)
             ) {
                 AsyncImage(
                     model = rememberSizedMediaImage(url, imageWidth, imageHeight, requestHeight = ImageSizes.THUMB_HEIGHT), placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),

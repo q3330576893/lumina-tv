@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.mediaImagePlaceholder
 import coil.compose.AsyncImage
+import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.TypeScale
@@ -44,7 +45,7 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
                 .coerceIn(0.dp, (maxWidth - previewWidth).coerceAtLeast(0.dp))
             Box(
                 Modifier.offset(x = x).width(previewWidth).height(90.dp)
-                    .background(Color(0xE6070A12), RoundedCornerShape(6.dp)),
+                    .background(LuminaColors.SurfacePlayerOverlay, RoundedCornerShape(6.dp)),
             ) {
                 AsyncImage(
                     model = frame,
@@ -63,7 +64,7 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
                     fontSize = TypeScale.sp11,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(Color(0xAA070A12)).padding(vertical = 3.dp),
+                        .background(LuminaColors.SurfacePlayerTimeLabel).padding(vertical = 3.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
