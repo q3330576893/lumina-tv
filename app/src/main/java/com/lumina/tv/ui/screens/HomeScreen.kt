@@ -1060,16 +1060,16 @@ fun HomeScreen(
                     val enabledViews = views.filter { v -> !(AppRuntime.prefs?.isViewHidden(v.id) ?: false) }
                     enabledViews.forEach { v ->
                         val items = viewContents[v.id]
-                        if (items == null) {
-                            item(key = "home-view-skeleton-${v.id}") {
-                                HomeRowSkeleton(v.name)
-                            }
-                        } else if (items.isNotEmpty()) {
+                        if (items == null || items.isNotEmpty()) {
                             item(key = "home-view-${v.id}") {
-                                RowSection(v.name, items, sectionKey = "view-${v.id}",
-                                    registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
-                                    onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("view-${v.id}", it); focusMemory.mediaId = it; focusMemory.mediaSection = "view-${v.id}" },
-                                ) { onOpenDetail(it.id) }
+                                if (items == null) {
+                                    HomeRowSkeleton(v.name)
+                                } else {
+                                    RowSection(v.name, items, sectionKey = "view-${v.id}",
+                                        registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
+                                        onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("view-${v.id}", it); focusMemory.mediaId = it; focusMemory.mediaSection = "view-${v.id}" },
+                                    ) { onOpenDetail(it.id) }
+                                }
                             }
                         }
                     }
