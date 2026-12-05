@@ -124,6 +124,11 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -1373,7 +1378,17 @@ fun DetailScreen(
                             Spacer(Modifier.width(LuminaSpacing.Md))
                             // 收藏
                             FocusSurface(
-                                modifier = Modifier.size(LuminaSize.DetailActionSize),
+                                modifier = Modifier
+                                    .size(LuminaSize.DetailActionSize)
+                                    .semantics {
+                                        contentDescription = "收藏"
+                                        stateDescription = when {
+                                            favoriteAction.pending -> "正在更新收藏"
+                                            isFav -> "已收藏"
+                                            else -> "未收藏"
+                                        }
+                                        role = Role.Button
+                                    },
                                 corner = LuminaRadius.DetailAction,
                                 onClick = { toggleUserFlag(favoriteAction, favorite = true) },
                             ) { focused ->
@@ -1386,7 +1401,7 @@ fun DetailScreen(
                                     if (favoriteAction.pending) CircularProgressIndicator(Modifier.size(LuminaSize.SpinnerMd), color = TextMain, strokeWidth = LuminaStroke.Thick)
                                     else Icon(
                                         if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        contentDescription = "收藏",
+                                        contentDescription = null,
                                         tint = if (isFav) LuminaColors.TextOnAccent else TextMain,
                                         modifier = Modifier.size(LuminaSize.IconMd),
                                     )
@@ -1395,7 +1410,17 @@ fun DetailScreen(
                             Spacer(Modifier.width(LuminaSpacing.Sm))
                             // 标记已看
                             FocusSurface(
-                                modifier = Modifier.size(LuminaSize.DetailActionSize),
+                                modifier = Modifier
+                                    .size(LuminaSize.DetailActionSize)
+                                    .semantics {
+                                        contentDescription = "标记已看"
+                                        stateDescription = when {
+                                            playedAction.pending -> "正在更新观看状态"
+                                            isPlayed -> "已看"
+                                            else -> "未看"
+                                        }
+                                        role = Role.Button
+                                    },
                                 corner = LuminaRadius.DetailAction,
                                 onClick = { toggleUserFlag(playedAction, favorite = false) },
                             ) { focused ->
@@ -1408,7 +1433,7 @@ fun DetailScreen(
                                     if (playedAction.pending) CircularProgressIndicator(Modifier.size(LuminaSize.SpinnerMd), color = TextMain, strokeWidth = LuminaStroke.Thick)
                                     else Icon(
                                         Icons.Rounded.CheckCircle,
-                                        contentDescription = "已看",
+                                        contentDescription = null,
                                         tint = if (isPlayed) LuminaColors.TextOnAccent else TextMain,
                                         modifier = Modifier.size(LuminaSize.IconMd),
                                     )
