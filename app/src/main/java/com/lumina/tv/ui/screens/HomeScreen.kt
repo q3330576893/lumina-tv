@@ -139,6 +139,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -955,7 +958,8 @@ fun HomeScreen(
                 ) {
                     Text("点击任意位置重试", color = Accent, fontSize = LuminaType.BodySmall.fontSize)
                     Spacer(Modifier.height(LuminaSpacing.Inline))
-                    Text("加载失败：$error", color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
+                    Text("加载失败：$error", color = TextSub, fontSize = LuminaType.BodySmall.fontSize,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     Spacer(Modifier.height(LuminaSpacing.Inline))
                     Text("服务器：${AppRuntime.session?.baseUrl}", color = TextSub.copy(alpha = 0.6f), fontSize = LuminaType.Label.fontSize)
                     AppRuntime.client?.lastApiFailure?.let { failure ->
