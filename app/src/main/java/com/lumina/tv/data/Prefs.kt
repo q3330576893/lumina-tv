@@ -492,6 +492,7 @@ class Prefs internal constructor(
     // All Prefs instances serialize read/migrate/invalidate/write through this lock. Account scope
     // is frozen before any editor is created. Failed writes remain fail-closed in this process.
     companion object {
+        private const val SHOW_HOME_HERO = "show_home_hero"
         private val trackMemoryLock = Any()
         private val failedTrackWrites = java.util.IdentityHashMap<SharedPreferences, MutableMap<String, TrackMemoryRecord>>()
     }
@@ -782,6 +783,11 @@ class Prefs internal constructor(
     var showPosterRating: Boolean
         get() = sp.getBoolean("show_poster_rating", true)
         set(v) = sp.edit().putBoolean("show_poster_rating", v).apply()
+
+    /** 首页显示推荐主图区（Hero） */
+    var showHomeHero: Boolean
+        get() = sp.getBoolean(SHOW_HOME_HERO, true)
+        set(v) = sp.edit().putBoolean(SHOW_HOME_HERO, v).apply()
 
     var autoNextEpisode: Boolean
         get() = sp.getBoolean("auto_next", false)

@@ -69,14 +69,16 @@ fun SettingsHome(
     val revision = LibraryCache.userDataRevision
     val accountScope = client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }
     var hiddenIds by remember(accountScope) { mutableStateOf(prefs?.hiddenViewIds.orEmpty()) }
+    var showHero by remember { mutableStateOf(AppRuntime.prefs?.showHomeHero ?: true) }
     var itemCounts by remember(client, accountScope, revision, views) { mutableStateOf<Map<String, Int?>>(emptyMap()) }
     var countLoadComplete by remember(client, accountScope, revision, views) { mutableStateOf(false) }
     val requesters = remember(views.map(LibraryView::id)) {
         buildMap {
-            views.forEachIndexed { index, view ->
-                put(view.id, if (index == 0) firstFocusRequester else FocusRequester())
+            put("home:hero", firstFocusRequester)
+            views.forEach { view ->
+                put(view.id, FocusRequester())
             }
-            put("home:show-all", if (views.isEmpty()) firstFocusRequester else FocusRequester())
+            put("home:show-all", FocusRequester())
             put("home:hide-all", FocusRequester())
         }
     }
@@ -96,6 +98,23 @@ fun SettingsHome(
     LazyColumn(state = settingsListState(SettingsCategory.Home), modifier = modifier) {
         item(key = "home:group-label") {
             Text("首页媒体库", color = TextSub, fontSize = SettingsTokens.GroupLabelSize, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
+        }
+        item(key = "home:hero-toggle") {
+            ToggleRow(
+                focusKey = "home:hero",
+                title = "显示首页推荐主图",
+                description = "关闭后首页直接从继续观看与媒体库开始",
+                checked = showHero,
+                onCheckedChange = {
+                    AppRuntime.prefs?.showHomeHero = it
+                    showHero = it
+                },
+                focusRequester = requireNotNull(requesters["home:hero"]),
+                leftRequester = railRequester,
+                onFocused = onFocused,
+                modifier = Modifier.background(ThemeRuntime.frostTint, groupShape).glassBorder(groupShape),
+                showDivider = false,
+            )
         }
         if (views.isEmpty()) {
             item(key = "home:not-synced") {
@@ -122,7 +141,7 @@ fun SettingsHome(
                     },
                     focusRequester = requester,
                     leftRequester = railRequester,
-                    upRequester = if (view.id == views.firstOrNull()?.id) requester else null,
+                    upRequester = if (view.id == views.firstOrNull()?.id) requesters["home:hero"] else null,
                     onFocused = onFocused,
                     modifier = Modifier.background(ThemeRuntime.frostTint, groupShape).glassBorder(groupShape),
                 )
@@ -138,7 +157,7 @@ fun SettingsHome(
                     onClick = { prefs?.hiddenViewIds = emptySet(); hiddenIds = emptySet() },
                     focusRequester = requireNotNull(requesters["home:show-all"]),
                     leftRequester = railRequester,
-                    upRequester = if (views.isEmpty()) requireNotNull(requesters["home:show-all"]) else null,
+                    upRequester = if (views.isEmpty()) requireNotNull(requesters["home:hero"]) else null,
                     onFocused = onFocused,
                 )
                 ActionRow(

@@ -236,6 +236,7 @@ internal enum class HomeRowKind { Empty, Resume, Libraries, Favorites, View }
 
 internal data class HomeRowUi(
     val key: String,
+    /** 行标题元数据；当前 UI 仍使用 RowSection 的字面标题（受 M12Checks 源码断言约束），此字段待后续统一。 */
     val title: String,
     val kind: HomeRowKind,
     val loading: Boolean,
@@ -253,6 +254,7 @@ fun HomeScreen(
     active: Boolean = true,
 ) {
     val client = AppRuntime.client
+    val showHomeHero = AppRuntime.prefs?.showHomeHero ?: true
     val userDataRevision = LibraryCache.userDataRevision
     val context = LocalContext.current
     val homeIdentity = client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }
@@ -492,9 +494,9 @@ fun HomeScreen(
                 selectedLibraryId = null
                 gridItems = emptyList()
                 restoreTargetId = null
-                if (!loading && error == null) resetToHero()
+                if (showHomeHero && !loading && error == null) resetToHero()
             }
-            !loading && error == null && homeNeedsHeroReset(
+            showHomeHero && !loading && error == null && homeNeedsHeroReset(
                 recListState.firstVisibleItemIndex,
                 recListState.firstVisibleItemScrollOffset,
                 inputModeManager.inputMode == InputMode.Keyboard,
@@ -833,9 +835,9 @@ fun HomeScreen(
             }
         }
     }
-    // The hero occupies item 0; every UI row, including a skeleton, occupies one item.
-    val homeRows: List<HomeFocusRow> = remember(homeRowsUi) {
-        homeRowsUi.mapIndexed { index, row -> HomeFocusRow(row.key, row.ids, index + 1) }
+    // A visible hero occupies item 0; every UI row, including a skeleton, occupies one item.
+    val homeRows: List<HomeFocusRow> = remember(homeRowsUi, showHomeHero) {
+        homeRowsUi.mapIndexed { index, row -> HomeFocusRow(row.key, row.ids, index + (if (showHomeHero) 1 else 0)) }
     }
     val heroIds = remember(heroItems) { heroItems.map { it.id } }
     val thumbnailFocus = remember(heroIds, homeFocus) { heroIds.map { homeFocus.requester(HomeFocusTarget("hero", it)) } }
@@ -860,8 +862,12 @@ fun HomeScreen(
     val favoritesContentFocus = remember { FocusRequester() }
     val mediaLibraryContentFocus = remember { FocusRequester() }
     val heroArtworkFocus = homeFocus.requester(HomeFocusTarget("hero", ""))
-    fun selectedHeroTarget() = HomeFocusTarget("hero", heroIds.getOrNull(homeHeroSelectedIndex(heroSelection.intValue, heroIds.size)).orEmpty())
-    fun selectedThumbnailFocus() = thumbnailFocus.getOrNull(homeHeroSelectedIndex(heroSelection.intValue, heroIds.size)) ?: heroArtworkFocus
+    fun selectedHeroTarget() = if (showHomeHero)
+        HomeFocusTarget("hero", heroIds.getOrNull(homeHeroSelectedIndex(heroSelection.intValue, heroIds.size)).orEmpty())
+    else HomeNavTarget
+    fun selectedThumbnailFocus() = if (showHomeHero)
+        thumbnailFocus.getOrNull(homeHeroSelectedIndex(heroSelection.intValue, heroIds.size)) ?: heroArtworkFocus
+    else homeFocus.requester(HomeNavTarget)
     val firstContentFocus = homeFocus.requester(homeDownTargets(homeRows).first())
     val contentTopInset = with(LocalDensity.current) { LuminaSpacing.HomeContentTop.roundToPx() }
     val latestRows by rememberUpdatedState(homeRows)
@@ -927,7 +933,7 @@ fun HomeScreen(
         return true
     }
     val navContentFocus = when (tab) {
-        HomeTab.Recommend -> heroArtworkFocus
+        HomeTab.Recommend -> if (showHomeHero) heroArtworkFocus else firstContentFocus
         HomeTab.Favorites -> if (hasContentTarget) favoritesContentFocus else navFocus
         HomeTab.Media -> if (hasContentTarget) mediaLibraryContentFocus else navFocus
         else -> navFocus
@@ -937,12 +943,17 @@ fun HomeScreen(
             homeFocus.entryRestored = false
         } else if (!loading && error == null && !homeFocus.entryRestored) {
             homeFocus.entryRestored = true
-            // The initial target is thumbnailFocus[0]; later entries use the saved region/item.
-            if (!heroResetPending) homeFocus.navigate(homeInitialTargets(focusMemory, heroIds, homeRows))
+            // With the hero visible, first entry targets thumbnailFocus[0]; later entries restore the saved region/item.
+            if (!heroResetPending) {
+                val initialTargets = homeInitialTargets(focusMemory, heroIds, homeRows)
+                val firstContent = homeRowsUi.firstOrNull { it.ids.isNotEmpty() }
+                    ?.let { HomeFocusTarget(it.key, it.ids.first()) }
+                homeFocus.navigate(if (showHomeHero) initialTargets else listOfNotNull(firstContent, HomeNavTarget))
+            }
         }
     }
     LaunchedEffect(heroResetPending, active, tab) {
-        if (heroResetPending && active && tab == HomeTab.Recommend) {
+        if (showHomeHero && heroResetPending && active && tab == HomeTab.Recommend) {
             homeFocus.navigate(listOf(selectedHeroTarget(), HomeNavTarget))
         }
     }
@@ -999,7 +1010,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(bottom = TvSafeArea.Vertical),
                         modifier = Modifier.fillMaxSize().background(Ink),
                     ) {
-                    item(key = "home-hero") {
+                    if (showHomeHero) item(key = "home-hero") {
                         Hero(
                             items = heroItems,
                             active = active,
@@ -1426,7 +1437,7 @@ fun HomeScreen(
                 onNavFocused = { focusMemory.lastTarget = HomeFocusTarget("nav", it) },
                 contentFocus = navContentFocus,
                 onNavigateDown = {
-                    if (tab == HomeTab.Recommend && !loading && error == null) {
+                    if (showHomeHero && tab == HomeTab.Recommend && !loading && error == null) {
                         resetToHero()
                         true
                     } else navigateToFirstContent()
@@ -1464,8 +1475,9 @@ fun HomeScreen(
                             resumeFilterVersion++
                             scope.launch {
                                 withFrameNanos { }
-                                if (nextFocus == null) resetToHero()
-                                else homeFocus.navigate(listOf(HomeFocusTarget("resume", nextFocus.id), selectedHeroTarget(), HomeNavTarget))
+                                if (nextFocus == null) {
+                                    if (showHomeHero) resetToHero() else homeFocus.navigate(listOf(HomeNavTarget))
+                                } else homeFocus.navigate(listOf(HomeFocusTarget("resume", nextFocus.id), selectedHeroTarget(), HomeNavTarget))
                             }
                         }
                     )
