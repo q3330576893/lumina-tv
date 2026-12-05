@@ -8,6 +8,8 @@ import com.lumina.tv.ui.components.TvFocusBoundary
 
 import com.lumina.tv.ui.components.requestTvFocus
 
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
 import com.lumina.tv.ui.theme.TvSafeArea
 
 import com.lumina.tv.ui.theme.TvTypeFloor
@@ -501,16 +503,16 @@ fun SearchScreen(
                 } else {
                     LazyVerticalGrid(
                         state = gridState,
-                        columns = GridCells.Adaptive(150.dp),
+                        columns = GridCells.Adaptive(LuminaSize.SearchCardWidth),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().padding(horizontal = TvSafeArea.horizontal(LuminaSpacing.Md)),
                     ) {
                         itemsIndexed(visibleResults, key = { _, item -> item.id }) { index, item ->
                             val targetId = resultRestoreId?.takeIf { id -> visibleResults.any { it.id == id } }
                                 ?: visibleResults.firstOrNull()?.id
                             val requestFocus = resultFocusPending && item.id == targetId
-                            PosterCard(item = item, imageUrl = client?.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = 150.dp,
+                            PosterCard(item = item, imageUrl = client?.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = LuminaSize.SearchCardWidth,
                                 requestInitialFocus = requestFocus,
                                 onFocused = {
                                     searchGeneration.accept(searchTicket) { focusedItemId = item.id }
@@ -523,7 +525,7 @@ fun SearchScreen(
                             when {
                                 loadingMore -> LoadingView(text = "Loading more…")
                                 errorPresentation.append != null -> Column(
-                                    Modifier.width(150.dp),
+                                    Modifier.width(LuminaSize.SearchCardWidth),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Text(errorPresentation.append.orEmpty(), color = TextSub, fontSize = TvTypeFloor.Secondary)
@@ -543,10 +545,10 @@ fun SearchScreen(
             else -> {
                 LazyVerticalGrid(
                     state = latestGridState,
-                    columns = GridCells.Adaptive(150.dp),
+                    columns = GridCells.Adaptive(LuminaSize.SearchCardWidth),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = TvSafeArea.horizontal(LuminaSpacing.Md)),
                 ) {
                     if (history.isNotEmpty()) {
                         item(key = "search-history-heading", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
@@ -582,7 +584,7 @@ fun SearchScreen(
                         Text("最近添加", color = TextMain, fontSize = 16.sp, modifier = Modifier.padding(bottom = 2.dp))
                     }
                     itemsIndexed(latest, key = { _, it -> "latest:${it.id}" }) { index, item ->
-                        PosterCard(item = item, imageUrl = client?.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = 150.dp,
+                        PosterCard(item = item, imageUrl = client?.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = LuminaSize.SearchCardWidth,
                             requestInitialFocus = false,
                             onFocused = { searchGeneration.accept(searchTicket) { focusedLatestId = item.id; focusedHistoryEntry = null } }) {
                             searchGeneration.accept(searchTicket) { onOpenDetail(item.seriesId ?: item.id) }

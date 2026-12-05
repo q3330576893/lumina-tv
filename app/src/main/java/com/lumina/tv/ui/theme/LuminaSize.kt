@@ -256,6 +256,9 @@ internal object LuminaSize {
     /** 登录 HTTP/HTTPS 协议选项固定宽度 */
     val SchemeChipWidth = 74.dp
 
+    /** 搜索结果卡片最小宽度（Adaptive 网格 minSize） */
+    val SearchCardWidth = 150.dp
+
     /** 服务器头像圆形底座边长 */
     val ServerAvatarSize = 34.dp
 

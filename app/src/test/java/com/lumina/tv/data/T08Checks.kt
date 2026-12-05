@@ -30,6 +30,9 @@ import com.lumina.tv.ui.screens.rankSearchItems
 import com.lumina.tv.ui.screens.runSearchPageRequest
 import com.lumina.tv.ui.screens.searchErrorPresentation
 import com.lumina.tv.ui.screens.searchHistoryItemKey
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
+import com.lumina.tv.ui.theme.TvSafeArea
 import java.io.File
 import java.io.IOException
 import java.util.Base64
@@ -146,15 +149,19 @@ object T08Checks {
     }
 
     private fun adaptiveHistoryWidths() {
+        check(LuminaSize.SearchCardWidth == 150.dp)
+        val gridInset = TvSafeArea.horizontal(LuminaSpacing.Md)
+        check(gridInset >= 48.dp)
+        val horizontalInset = TvSafeArea.horizontal(40.dp) + gridInset
         var cases = 0
         for (widthDp in listOf(360, 640, 960, 1280, 1920)) {
             for (densityScale in listOf(1f, 1.5f, 2f)) {
                 var previousSizes: List<Int>? = null
                 for (fontScale in listOf(0.85f, 1f, 1.3f, 1.5f, 2f)) {
                     val density = Density(densityScale, fontScale)
-                    val available = with(density) { (widthDp - 80).dp.roundToPx() }
+                    val available = with(density) { (widthDp.dp - horizontalInset * 2).roundToPx() }
                     val spacing = with(density) { 14.dp.roundToPx() }
-                    val sizes = with(GridCells.Adaptive(150.dp)) { density.calculateCrossAxisCellSizes(available, spacing) }
+                    val sizes = with(GridCells.Adaptive(LuminaSize.SearchCardWidth)) { density.calculateCrossAxisCellSizes(available, spacing) }
                     check(sizes.isNotEmpty() && sizes.all { it > 0 })
                     check(sizes.sum() + spacing * (sizes.size - 1) == available)
                     check(sizes.max() - sizes.min() <= 1)
@@ -427,7 +434,7 @@ object T08Checks {
         val search = source("ui/screens/SearchScreen.kt")
         check(search.contains("items(history, key = { searchHistoryItemKey(it) })"))
         check(search.contains("latestGridState.scrollToItem") && search.contains("historyRequesters.getValue(entry)"))
-        check(search.contains("GridCells.Adaptive(150.dp)") && search.contains("heightIn(min = 40.dp)"))
+        check(search.contains("GridCells.Adaptive(LuminaSize.SearchCardWidth)") && search.contains("heightIn(min = 40.dp)"))
         check(search.contains("尚未搜完，可手动继续搜索") && search.contains("继续搜索"))
         check(!search.contains("EmptyView(errorPresentation.primary!!)") && search.contains("searchGeneration.accept(searchTicket) { focusedItemId = item.id }"))
         val account = source("ui/screens/settings/SettingsAccount.kt")
