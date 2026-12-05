@@ -232,6 +232,16 @@ internal fun collectionTypeToItemTypes(type: String?): String = when (type?.lowe
     else -> "Movie,Series,Video"
 }
 
+internal enum class HomeRowKind { Empty, Resume, Libraries, Favorites, View }
+
+internal data class HomeRowUi(
+    val key: String,
+    val title: String,
+    val kind: HomeRowKind,
+    val loading: Boolean,
+    val ids: List<String>,
+)
+
 @Composable
 fun HomeScreen(
     onOpenDetail: (String) -> Unit,
@@ -799,20 +809,33 @@ fun HomeScreen(
     val homeLibraries = remember(views, hiddenHomeViewIds) {
         views.filterNot { it.id in hiddenHomeViewIds }
     }
-    // The indices mirror the LazyColumn, including non-focusable skeleton rows.
-    val homeRows = remember(resume, favorites, homeLibraries, viewContents) {
+    // Single source of truth for row visibility, order, and loading state.
+    val homeRowsUi: List<HomeRowUi> = remember(resume, favorites, homeLibraries, viewContents) {
         buildList {
-            var index = 1
-            if (resume.isEmpty() && favorites.isEmpty()) add(HomeFocusRow("empty", listOf("browse"), index++))
-            if (resume.isNotEmpty()) add(HomeFocusRow("resume", resume.map { it.id }, index++))
-            if (homeLibraries.isNotEmpty()) add(HomeFocusRow("libraries", homeLibraries.map { it.id }, index++))
-            if (favorites.isNotEmpty()) add(HomeFocusRow("favorites", favorites.map { it.id }, index++))
+            if (resume.isEmpty() && favorites.isEmpty()) {
+                add(HomeRowUi("empty", "", HomeRowKind.Empty, loading = false, ids = listOf("browse")))
+            }
+            if (resume.isNotEmpty()) {
+                add(HomeRowUi("resume", "继续观看", HomeRowKind.Resume, loading = false, ids = resume.map { it.id }))
+            }
+            if (homeLibraries.isNotEmpty()) {
+                add(HomeRowUi("libraries", "", HomeRowKind.Libraries, loading = false, ids = homeLibraries.map { it.id }))
+            }
+            if (favorites.isNotEmpty()) {
+                add(HomeRowUi("favorites", "我的收藏", HomeRowKind.Favorites, loading = false, ids = favorites.map { it.id }))
+            }
             homeLibraries.forEach { view ->
                 val content = viewContents[view.id]
-                if (content == null) index++
-                else if (content.isNotEmpty()) add(HomeFocusRow("view-${view.id}", content.map { it.id }, index++))
+                when {
+                    content == null -> add(HomeRowUi("view-${view.id}", view.name, HomeRowKind.View, loading = true, ids = emptyList()))
+                    content.isNotEmpty() -> add(HomeRowUi("view-${view.id}", view.name, HomeRowKind.View, loading = false, ids = content.map { it.id }))
+                }
             }
         }
+    }
+    // The hero occupies item 0; every UI row, including a skeleton, occupies one item.
+    val homeRows: List<HomeFocusRow> = remember(homeRowsUi) {
+        homeRowsUi.mapIndexed { index, row -> HomeFocusRow(row.key, row.ids, index + 1) }
     }
     val heroIds = remember(heroItems) { heroItems.map { it.id } }
     val thumbnailFocus = remember(heroIds, homeFocus) { heroIds.map { homeFocus.requester(HomeFocusTarget("hero", it)) } }
@@ -1007,72 +1030,71 @@ fun HomeScreen(
                             hazeState = hazeState,
                         )
                     }
-                    if (!loading && resume.isEmpty() && favorites.isEmpty()) {
-                        item {
-                            FocusSurface(
-                                modifier = Modifier.padding(horizontal = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), vertical = LuminaSpacing.Md)
-                                    .fillMaxWidth().height(LuminaSize.LargeMenuRowHeight)
-                                    .observeHomeFocus(homeFocus.requester(HomeFocusTarget("empty", "browse")), homeFocus)
-                                    .focusProperties { up = selectedThumbnailFocus() }
-                                    .onPreviewKeyEvent { event ->
-                                        if (event.type != KeyEventType.KeyDown) false
-                                        else when (event.key) {
-                                            Key.DirectionUp -> { homeFocus.navigate(listOf(selectedHeroTarget(), HomeNavTarget)); true }
-                                            Key.DirectionDown -> { homeFocus.navigate(homeDownTargets(homeRows, "empty")); true }
-                                            else -> false
+                    homeRowsUi.forEach { row ->
+                        item(key = "home-row-${row.key}") {
+                            when (row.kind) {
+                                HomeRowKind.Empty -> {
+                                    FocusSurface(
+                                        modifier = Modifier.padding(horizontal = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), vertical = LuminaSpacing.Md)
+                                            .fillMaxWidth().height(LuminaSize.LargeMenuRowHeight)
+                                            .observeHomeFocus(homeFocus.requester(HomeFocusTarget("empty", "browse")), homeFocus)
+                                            .focusProperties { up = selectedThumbnailFocus() }
+                                            .onPreviewKeyEvent { event ->
+                                                if (event.type != KeyEventType.KeyDown) false
+                                                else when (event.key) {
+                                                    Key.DirectionUp -> { homeFocus.navigate(listOf(selectedHeroTarget(), HomeNavTarget)); true }
+                                                    Key.DirectionDown -> { homeFocus.navigate(homeDownTargets(homeRows, "empty")); true }
+                                                    else -> false
+                                                }
+                                            },
+                                        focusRequester = homeFocus.requester(HomeFocusTarget("empty", "browse")),
+                                        onFocused = { focusMemory.lastTarget = HomeFocusTarget("empty", "browse") },
+                                        corner = LuminaRadius.PanelLarge,
+                                        scaleTo = 1.02f,
+                                        onClick = { tab = HomeTab.Media; selectedLibraryId = null },
+                                    ) { focused ->
+                                        Box(
+                                            Modifier.fillMaxSize()
+                                                .background(if (focused) LuminaColors.SurfaceControlFocusedSoft else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.PanelLarge)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text("还没有观看记录 · 去媒体库逛逛", color = TextMain, fontSize = LuminaType.BodySmall.fontSize)
                                         }
-                                    },
-                                focusRequester = homeFocus.requester(HomeFocusTarget("empty", "browse")),
-                                onFocused = { focusMemory.lastTarget = HomeFocusTarget("empty", "browse") },
-                                corner = LuminaRadius.PanelLarge,
-                                scaleTo = 1.02f,
-                                onClick = { tab = HomeTab.Media; selectedLibraryId = null },
-                            ) { focused ->
-                                Box(
-                                    Modifier.fillMaxSize()
-                                        .background(if (focused) LuminaColors.SurfaceControlFocusedSoft else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.PanelLarge)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("还没有观看记录 · 去媒体库逛逛", color = TextMain, fontSize = LuminaType.BodySmall.fontSize)
+                                    }
                                 }
-                            }
-                        }
-                    }
-                    if (resume.isNotEmpty()) item(key = "home-resume") {
-                        RowSection("继续观看", homeLists.continueWatching, baseWidth = LuminaSize.PosterRowWidth, topPadding = LuminaSpacing.Md,
-                            sectionKey = "resume", registry = homeFocus, rows = homeRows,
-                            selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
-                            onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("resume", it); focusMemory.mediaId = it; focusMemory.mediaSection = "resume" },
-                            onRowFocusChanged = { resumeRowFocused = it }, onItemMenu = { pendingResumeRemoval = it },
-                        ) { onOpenDetail(it.seriesId ?: it.id) }
-                    }
-                    if (homeLibraries.isNotEmpty()) item(key = "home-libraries") {
-                        HomeLibraryRow(
-                            views = homeLibraries, contents = viewContents, counts = libraryCounts,
-                            registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget,
-                            onFocused = { focusMemory.lastTarget = HomeFocusTarget("libraries", it) },
-                            onOpenLibrary = { tab = HomeTab.Media; selectedLibraryId = it.id; focusMemory.libraryId = it.id; focusMemory.mediaId = null; restoreTargetId = RESTORE_FIRST; LibraryCache.clearGridPosition(libraryBrowseKey(it.id, librarySort, librarySortOrder)) },
-                        )
-                    }
-                    if (favorites.isNotEmpty()) item(key = "home-favorites") {
-                        RowSection("我的收藏", favorites, baseWidth = LuminaSize.FavoritePosterWidth, sectionKey = "favorites",
-                            registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
-                            onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("favorites", it); focusMemory.mediaId = it; focusMemory.mediaSection = "favorites" },
-                        ) { onOpenDetail(it.id) }
-                    }
-                    // 媒体库全分类直接融入首页推荐流，支持无限往下滑
-                    val enabledViews = views.filter { v -> !(AppRuntime.prefs?.isViewHidden(v.id) ?: false) }
-                    enabledViews.forEach { v ->
-                        val items = viewContents[v.id]
-                        if (items == null || items.isNotEmpty()) {
-                            item(key = "home-view-${v.id}") {
-                                if (items == null) {
-                                    HomeRowSkeleton(v.name)
-                                } else {
-                                    RowSection(v.name, items, sectionKey = "view-${v.id}",
+                                HomeRowKind.Resume -> {
+                                    RowSection("继续观看", homeLists.continueWatching, baseWidth = LuminaSize.PosterRowWidth, topPadding = LuminaSpacing.Md,
+                                        sectionKey = "resume", registry = homeFocus, rows = homeRows,
+                                        selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
+                                        onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("resume", it); focusMemory.mediaId = it; focusMemory.mediaSection = "resume" },
+                                        onRowFocusChanged = { resumeRowFocused = it }, onItemMenu = { pendingResumeRemoval = it },
+                                    ) { onOpenDetail(it.seriesId ?: it.id) }
+                                }
+                                HomeRowKind.Libraries -> {
+                                    HomeLibraryRow(
+                                        views = homeLibraries, contents = viewContents, counts = libraryCounts,
+                                        registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget,
+                                        onFocused = { focusMemory.lastTarget = HomeFocusTarget("libraries", it) },
+                                        onOpenLibrary = { tab = HomeTab.Media; selectedLibraryId = it.id; focusMemory.libraryId = it.id; focusMemory.mediaId = null; restoreTargetId = RESTORE_FIRST; LibraryCache.clearGridPosition(libraryBrowseKey(it.id, librarySort, librarySortOrder)) },
+                                    )
+                                }
+                                HomeRowKind.Favorites -> {
+                                    RowSection("我的收藏", favorites, baseWidth = LuminaSize.FavoritePosterWidth, sectionKey = "favorites",
                                         registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
-                                        onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("view-${v.id}", it); focusMemory.mediaId = it; focusMemory.mediaSection = "view-${v.id}" },
+                                        onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("favorites", it); focusMemory.mediaId = it; focusMemory.mediaSection = "favorites" },
                                     ) { onOpenDetail(it.id) }
+                                }
+                                HomeRowKind.View -> {
+                                    val v = homeLibraries.first { view -> "view-${view.id}" == row.key }
+                                    val items = viewContents[v.id].orEmpty()
+                                    if (row.loading) {
+                                        HomeRowSkeleton(v.name)
+                                    } else {
+                                        RowSection(v.name, items, sectionKey = "view-${v.id}",
+                                            registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
+                                            onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("view-${v.id}", it); focusMemory.mediaId = it; focusMemory.mediaSection = "view-${v.id}" },
+                                        ) { onOpenDetail(it.id) }
+                                    }
                                 }
                             }
                         }
