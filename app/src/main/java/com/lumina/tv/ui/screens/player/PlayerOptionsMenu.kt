@@ -1,5 +1,9 @@
-﻿package com.lumina.tv.ui.screens.player
+package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.LuminaRadius
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
+import com.lumina.tv.ui.theme.LuminaStroke
 import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.glass.GlassRuntime
 import com.lumina.tv.ui.theme.glass.liquidGlass
@@ -192,21 +196,22 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
         modifier = Modifier.fillMaxSize().background(LuminaColors.BackgroundScrimSubtle).playerOverlayPadding(),
         contentAlignment = Alignment.Center,
     ) {
-        GlassPanel(Modifier.width(680.dp).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(22.dp)), corner = 22.dp, fillColor = Color.Transparent) {
-            Column(Modifier.padding(22.dp)) {
+        // M33C 保留 22.dp：保留 M30 调用参数，包括其中的圆角字面量。
+        GlassPanel(Modifier.width(LuminaSize.PlayerMenuWidth).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(22.dp)), corner = LuminaRadius.Dialog, fillColor = Color.Transparent) {
+            Column(Modifier.padding(LuminaSpacing.PanelLarge)) {
                 TvHintBar("上下键切换轨道 · 返回键关闭面板")
                 Text("播放选项", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(LuminaSpacing.Content))
 
                 Row(
-                    Modifier.fillMaxWidth().height(48.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    Modifier.fillMaxWidth().height(LuminaSize.ControlRowHeight),
+                    horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     tabs.forEachIndexed { index, tab ->
                         val selected = selectedTab == tab
                         FocusSurface(
-                            modifier = Modifier.width(96.dp).height(44.dp)
+                            modifier = Modifier.width(LuminaSize.ButtonWidth).height(LuminaSize.MenuRowHeight)
                                 .focusRequester(tabFocuses[index])
                                 .focusProperties {
                                     left = tabFocuses[(index - 1).coerceAtLeast(0)]
@@ -214,7 +219,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                                     up = tabFocuses[index]
                                     down = if (hasContentFocusTarget) contentFocus else FocusRequester.Cancel
                                 },
-                            corner = 8.dp,
+                            corner = LuminaRadius.Sm,
                             scaleTo = 1.06f,
                             onClick = {
                                 selectedTab = tab
@@ -228,7 +233,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                                         selected -> Accent.copy(alpha = 0.22f)
                                         else -> Color.Transparent
                                     },
-                                    RoundedCornerShape(8.dp),
+                                    RoundedCornerShape(LuminaRadius.Sm),
                                 ),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
@@ -243,9 +248,9 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                                     fontSize = 14.sp,
                                     fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
                                 )
-                                Spacer(Modifier.height(5.dp))
+                                Spacer(Modifier.height(LuminaSpacing.InlineTight))
                                 Box(
-                                    Modifier.width(28.dp).height(2.dp).background(
+                                    Modifier.width(LuminaSize.PlayerTabIndicatorWidth).height(LuminaSize.PlayerTabIndicatorHeight).background(
                                         if (selected) Accent else Color.Transparent,
                                     ),
                                 )
@@ -255,14 +260,16 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                 }
 
                 Column(
+                    // M33C 保留 430.dp：播放设置面板的一次性内容高度上限。
                     Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())
-                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                        .padding(horizontal = LuminaSpacing.Xs, vertical = LuminaSpacing.Sm)
                         .onFocusChanged { if (it.hasFocus) contentHasFocus = true },
                 ) {
                 if (selectedTab == "字幕") {
                 MenuLabel("字幕")
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                     MenuChip(
+                        // M33C 保留 142.dp：自动字幕选项的专用文案宽度。
                         label = "自动（跟随片源）", width = 142.dp,
                         active = subtitlePreference == null || subtitlePreference == "auto",
                         activeColor = Accent,
@@ -274,6 +281,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         },
                     )
                     MenuChip(
+                        // M33C 保留 104.dp：关闭字幕选项的专用文案宽度。
                         label = "关闭字幕", width = 104.dp,
                         active = subtitlePreference == "off" || (subtitlePreference == null &&
                             if (activeEngine == "mpv") currentMpvSubtitleDisabled else textDisabled),
@@ -287,7 +295,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         val key = "emby:${stream.index}"
                         val label = listOfNotNull(stream.displayTitle ?: stream.title ?: "字幕 ${stream.index}", stream.language, stream.codec?.uppercase()).distinct().joinToString(" · ")
                         MenuChip(
-                            label = label, width = 148.dp,
+                            label = label, width = LuminaSize.TrackChipWidth,
                             active = subtitlePreference == "track:$key" ||
                                 (subtitlePreference != "off" && if (activeEngine == "mpv") currentMpvSubtitleIndex == stream.index
                                  else subtitleMapping.playerFor(stream.index)?.let { selectedText == (it.group.id to it.index) } == true),
@@ -305,7 +313,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                             if (f0.language != null) append(" (${f0.language})")
                         }
                         MenuChip(
-                            label = label, width = 148.dp,
+                            label = label, width = LuminaSize.TrackChipWidth,
                             active = subtitlePreference == "track:$key:$trackIndex" ||
                                 (subtitlePreference == null && !textDisabled && selectedText == (key to trackIndex)),
                             activeColor = Accent,
@@ -318,15 +326,16 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     }
                 }
                 if (textGroups.isEmpty() && (activeEngine == "media3" || subtitleStreams.isEmpty())) {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(LuminaSpacing.Inline))
                     Text("没有检测到内嵌字幕轨道（外挂字幕会自动加载）", color = TextSub.copy(alpha = 0.7f), fontSize = TvTypeFloor.Secondary)
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(LuminaSpacing.Compact))
                 MenuLabel("字幕字号")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                     listOf(0.85f to "小", 1.0f to "标准", 1.25f to "大", 1.5f to "特大").forEach { (s, label) ->
                         MenuChip(
+                            // M33C 保留 84.dp：字幕样式预设标签的专用文案宽度。
                             label = label, width = 84.dp,
                             active = kotlin.math.abs(subScale - s) < 0.01f,
                             activeColor = Accent,
@@ -337,7 +346,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
 
                 }
                 if (selectedTab == "音轨") {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(LuminaSpacing.Lg))
                 MenuLabel("音轨")
                 val audioStatus = when (audioSupport) {
                     AudioSupport.PASSTHROUGH -> "设备报告：可直通"
@@ -345,12 +354,12 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     AudioSupport.UNSUPPORTED -> "可能无法解码"
                 }
                 Text("音频输出：$audioStatus", color = TextSub, fontSize = TvTypeFloor.Secondary)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                     audioStreams.forEachIndexed { index, stream ->
                         val label = listOfNotNull(stream.displayTitle ?: stream.title, stream.language, stream.codec?.uppercase()).distinct().joinToString(" · ").ifBlank { "音轨 ${stream.index}" }
                         val decodedTrack = audioMapping.playerFor(stream.index)
                         MenuChip(
-                            label = label, width = 148.dp,
+                            label = label, width = LuminaSize.TrackChipWidth,
                             active = selectedAudioStreamIndex == stream.index,
                             activeColor = Accent,
                             focusRequester = if (index == 0) contentFocus else null,
@@ -371,7 +380,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         val key = Media3TrackKey(group.mediaTrackGroup, index)
                         val format = group.getTrackFormat(index)
                         val firstControl = audioStreams.isEmpty() && position == 0
-                        MenuChip(label = "播放器音轨 ${format.label ?: format.language ?: (index + 1)}（对应不确定）", width = 210.dp,
+                        MenuChip(label = "播放器音轨 ${format.label ?: format.language ?: (index + 1)}（对应不确定）", width = LuminaSize.FallbackTrackChipWidth,
                             active = group.isTrackSelected(index), activeColor = Accent,
                             focusRequester = if (firstControl) contentFocus else null,
                             onFocusChanged = if (firstControl) ({ contentHasFocus = it }) else null,
@@ -379,13 +388,13 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     }
                     if (activeEngine == "mpv") mpvUncertainAudio.forEachIndexed { index, (id, label) ->
                         val firstControl = audioStreams.isEmpty() && index == 0
-                        MenuChip(label = "播放器音轨 $label（对应不确定）", width = 210.dp, active = currentMpvAudioId == id, activeColor = Accent,
+                        MenuChip(label = "播放器音轨 $label（对应不确定）", width = LuminaSize.FallbackTrackChipWidth, active = currentMpvAudioId == id, activeColor = Accent,
                             focusRequester = if (firstControl) contentFocus else null,
                             onFocusChanged = if (firstControl) ({ contentHasFocus = it }) else null,
                             onClick = { onPlayerAudioSelected(null, id) })
                     }
                     if (!hasAudioControls) {
-                        Box(Modifier.height(38.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.height(LuminaSize.MenuChipHeight), contentAlignment = Alignment.Center) {
                             Text("单音轨", color = TextSub.copy(alpha = 0.7f), fontSize = TvTypeFloor.Secondary)
                         }
                     }
@@ -393,14 +402,15 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
 
                 }
                 if (selectedTab == "更多") {
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(LuminaSpacing.Lg))
 
                 MenuLabel("常用")
                 MenuLabel("音频解码")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Inline)) {
                     listOf("auto" to "自动", "soft" to "避免直通", "passthrough" to "优先直通").forEachIndexed { index, (mode, label) ->
                         MenuChip(
                             label = label,
+                            // M33C 保留 112.dp：字幕字号标签的专用文案宽度。
                             width = 112.dp,
                             active = audioDecodeMode == mode,
                             activeColor = Accent,
@@ -410,47 +420,47 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         )
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(LuminaSpacing.Sm))
                 MenuLabel("字幕同步 ${if (subtitleOffsetMs >= 0) "+" else ""}${subtitleOffsetMs}ms")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                     listOf(-100L, 0L, 100L).forEach { step ->
                         MenuChip(
                             label = if (step == 0L) "重置" else if (step > 0) "+${step}ms" else "${step}ms",
-                            width = 90.dp,
+                            width = LuminaSize.SubtitleTimingChipWidth,
                             active = step == 0L && subtitleOffsetMs == 0L,
                             activeColor = Accent,
                             onClick = { onSubtitleOffset(if (step == 0L) 0L else subtitleOffsetMs + step) },
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MenuChip(label = "-0.5s", width = 90.dp, active = false, activeColor = Accent,
+                Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
+                    MenuChip(label = "-0.5s", width = LuminaSize.SubtitleTimingChipWidth, active = false, activeColor = Accent,
                         onClick = { onSubtitleOffset(subtitleOffsetMs - 500L) })
-                    MenuChip(label = "+0.5s", width = 90.dp, active = false, activeColor = Accent,
+                    MenuChip(label = "+0.5s", width = LuminaSize.SubtitleTimingChipWidth, active = false, activeColor = Accent,
                         onClick = { onSubtitleOffset(subtitleOffsetMs + 500L) })
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(LuminaSpacing.Lg))
                 MenuLabel("播放")
                 if (onlyMedia3Available) Box(
-                    Modifier.fillMaxWidth().height(38.dp).background(LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(10.dp)),
+                    Modifier.fillMaxWidth().height(LuminaSize.MenuChipHeight).background(LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.Control)),
                 ) {
-                    Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = LuminaSpacing.Md), verticalAlignment = Alignment.CenterVertically) {
                         Text("播放内核", color = TextSub, fontSize = 12.sp)
                         Spacer(Modifier.weight(1f))
                         Text("M3（当前设备仅支持此内核）", color = TextSub, fontSize = TvTypeFloor.Secondary)
                     }
                 } else FocusSurface(
-                    modifier = Modifier.fillMaxWidth().height(38.dp)
+                    modifier = Modifier.fillMaxWidth().height(LuminaSize.MenuChipHeight)
                         .onFocusChanged { if (it.isFocused) contentHasFocus = true },
-                    corner = 10.dp, scaleTo = 1.08f,
+                    corner = LuminaRadius.Control, scaleTo = 1.08f,
                     onClick = onSwitchEngine,
                 ) { focused ->
                     Row(
                         Modifier.fillMaxSize().background(
                             if (focused) LuminaColors.SurfacePlayerControlFocused else LuminaColors.SurfaceControlBackgroundSubtle,
-                            RoundedCornerShape(10.dp),
-                        ).padding(horizontal = 12.dp),
+                            RoundedCornerShape(LuminaRadius.Control),
+                        ).padding(horizontal = LuminaSpacing.Md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("播放内核", color = if (focused) Accent else TextMain, fontSize = 12.sp)
@@ -458,15 +468,16 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         Text(if (activeEngine == "mpv") "mpv" else "M3", color = TextSub, fontSize = 12.sp)
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(LuminaSpacing.Compact))
                 MenuLabel("画面比例")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                     listOf(
                         AspectRatioFrameLayout.RESIZE_MODE_FIT to "适应",
                         AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "裁剪填充",
                         AspectRatioFrameLayout.RESIZE_MODE_FILL to "拉伸",
                     ).forEach { (mode, label) ->
                         MenuChip(
+                            // M33C 保留 108.dp：播放模式标签的专用文案宽度。
                             label = label, width = 108.dp,
                             active = resizeMode == mode, activeColor = Accent,
                             onClick = { onResizeMode(mode) },
@@ -474,18 +485,18 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(LuminaSpacing.Lg))
 
                 MenuLabel("其它")
                 if (sources.size > 1) {
                     MenuLabel("版本（${sources.size} 个源）")
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Inline)) {
                         sources.withIndex().sortedWith(compareBy<IndexedValue<MediaSource>> { sourceHint(it.value, activeEngine, audioCaps).priority }.thenBy { it.index }).forEach { (_, s) ->
                             val active = s.id == currentSourceId
                             val hint = sourceHint(s, activeEngine, audioCaps)
                             FocusSurface(
-                                modifier = Modifier.fillMaxWidth().height(40.dp),
-                                corner = 12.dp, scaleTo = 1.08f,
+                                modifier = Modifier.fillMaxWidth().height(LuminaSize.ButtonHeight),
+                                corner = LuminaRadius.Md, scaleTo = 1.08f,
                                 onClick = { onSwitchSource(s.id) },
                             ) { focused ->
                                 Row(
@@ -494,9 +505,9 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                                             active -> Accent.copy(alpha = 0.9f)
                                             focused -> LuminaColors.SurfacePlayerControlFocused
                                             else -> LuminaColors.SurfaceControlBackgroundSubtle
-                                        }, RoundedCornerShape(12.dp)
-                                    ).then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(12.dp)) else Modifier)
-                                        .padding(horizontal = 12.dp),
+                                        }, RoundedCornerShape(LuminaRadius.Md)
+                                    ).then(if (focused) Modifier.border(LuminaStroke.Thick, Color.White, RoundedCornerShape(LuminaRadius.Md)) else Modifier)
+                                        .padding(horizontal = LuminaSpacing.Md),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
@@ -508,12 +519,13 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                             }
                         }
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(LuminaSpacing.Lg))
                 }
 
                 MenuLabel("片头")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm), verticalAlignment = Alignment.CenterVertically) {
                     MenuChip(
+                        // M33C 保留 176.dp：记住片头操作的专用长文案宽度。
                         label = "记住片头到此为止", width = 176.dp, active = false,
                         activeColor = Accent,
                         onClick = onRememberIntro,
@@ -521,13 +533,13 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     Text("之后播放本集自动出现跳过按钮", color = TextSub.copy(alpha = 0.7f), fontSize = TvTypeFloor.Secondary)
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(LuminaSpacing.Lg))
                 MenuLabel("快进步长")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Inline)) {
                     listOf(5, 10, 15, 30).forEach { seconds ->
                         MenuChip(
                             label = "${seconds}s",
-                            width = 64.dp,
+                            width = LuminaSize.PlayerOptionMinWidth,
                             active = seekStepSeconds == seconds,
                             activeColor = Accent,
                             onClick = { onSeekStepChanged(seconds) },
@@ -535,10 +547,10 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     }
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(LuminaSpacing.Lg))
                 MenuChip(
-                    label = "关闭", width = 120.dp, active = false,
-                    activeColor = Accent, height = 42.dp,
+                    label = "关闭", width = LuminaSize.WideButtonWidth, active = false,
+                    activeColor = Accent, height = LuminaSize.DialogButtonHeight,
                     onClick = onClose,
                 )
                 }
@@ -551,7 +563,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
 @Composable
 private fun MenuLabel(text: String) {
     Text(text, color = TextSub, fontSize = TvTypeFloor.Secondary)
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(LuminaSpacing.Sm))
 }
 
 @Composable
@@ -560,7 +572,7 @@ private fun MenuChip(
     width: Dp,
     active: Boolean,
     activeColor: Color,
-    height: Dp = 38.dp,
+    height: Dp = LuminaSize.MenuChipHeight,
     focusRequester: FocusRequester? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
     enabled: Boolean = true,
@@ -583,8 +595,8 @@ private fun MenuChip(
                     active -> activeColor.copy(alpha = 0.9f)
                     !enabled -> LuminaColors.SurfaceControlDisabled
                     else -> LuminaColors.SurfaceControlBackgroundSubtle
-                }, RoundedCornerShape(12.dp)
-            ).then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(12.dp)) else Modifier),
+                }, RoundedCornerShape(LuminaRadius.Md)
+            ).then(if (focused) Modifier.border(LuminaStroke.Thick, Color.White, RoundedCornerShape(LuminaRadius.Md)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -592,13 +604,13 @@ private fun MenuChip(
                 color = if (focused || active) LuminaColors.TextOnAccent else if (enabled) TextMain else TextSub.copy(alpha = 0.55f),
                 fontSize = 12.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp),
+                modifier = Modifier.padding(horizontal = LuminaSpacing.Sm),
             )
         }
     }
     if (enabled) FocusSurface(
         modifier = m,
-        corner = 12.dp, scaleTo = 1.08f,
+        corner = LuminaRadius.Md, scaleTo = 1.08f,
         onFocusChanged = onFocusChanged,
         onClick = onClick,
     ) { focused -> content(focused) } else Box(m) { content(false) }

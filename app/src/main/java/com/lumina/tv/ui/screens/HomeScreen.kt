@@ -8,6 +8,10 @@ import com.lumina.tv.ui.components.TvFocusBoundary
 
 import com.lumina.tv.ui.components.requestTvFocus
 
+import com.lumina.tv.ui.theme.LuminaRadius
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
+import com.lumina.tv.ui.theme.LuminaStroke
 import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.TvSafeArea
 
@@ -833,7 +837,7 @@ fun HomeScreen(
     fun selectedHeroTarget() = HomeFocusTarget("hero", heroIds.getOrNull(homeHeroSelectedIndex(heroSelection.intValue, heroIds.size)).orEmpty())
     fun selectedThumbnailFocus() = thumbnailFocus.getOrNull(homeHeroSelectedIndex(heroSelection.intValue, heroIds.size)) ?: heroArtworkFocus
     val firstContentFocus = homeFocus.requester(homeDownTargets(homeRows).first())
-    val contentTopInset = with(LocalDensity.current) { 76.dp.roundToPx() }
+    val contentTopInset = with(LocalDensity.current) { LuminaSpacing.HomeContentTop.roundToPx() }
     val latestRows by rememberUpdatedState(homeRows)
     val latestHeroIds by rememberUpdatedState(heroIds)
     LaunchedEffect(active, tab, homeFocus) {
@@ -950,9 +954,9 @@ fun HomeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("点击任意位置重试", color = Accent, fontSize = TypeScale.sp13)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(LuminaSpacing.Inline))
                     Text("加载失败：$error", color = TextSub, fontSize = TypeScale.sp13)
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(LuminaSpacing.Inline))
                     Text("服务器：${AppRuntime.session?.baseUrl}", color = TextSub.copy(alpha = 0.6f), fontSize = TypeScale.sp11)
                     AppRuntime.client?.lastApiFailure?.let { failure ->
                         Text("诊断：$failure", color = TextSub.copy(alpha = 0.6f), fontSize = TypeScale.sp10, maxLines = 2)
@@ -960,6 +964,8 @@ fun HomeScreen(
                 }
                 tab == HomeTab.Recommend -> BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
                     val heroWidth = maxWidth
+                    // M33C 保留 80.dp：主图高度公式中的视口预留量；公式原样保留。
+                    // M33C 保留 400.dp：主图高度公式的下限；公式原样保留。
                     val heroHeight = minOf(maxHeight * 0.86f, maxHeight - 80.dp).coerceAtLeast(400.dp)
                     LazyColumn(
                         state = recListState,
@@ -1000,8 +1006,8 @@ fun HomeScreen(
                     if (!loading && resume.isEmpty() && favorites.isEmpty()) {
                         item {
                             FocusSurface(
-                                modifier = Modifier.padding(horizontal = TvSafeArea.horizontal(34.dp), vertical = 12.dp)
-                                    .fillMaxWidth().height(56.dp)
+                                modifier = Modifier.padding(horizontal = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), vertical = LuminaSpacing.Md)
+                                    .fillMaxWidth().height(LuminaSize.LargeMenuRowHeight)
                                     .observeHomeFocus(homeFocus.requester(HomeFocusTarget("empty", "browse")), homeFocus)
                                     .focusProperties { up = selectedThumbnailFocus() }
                                     .onPreviewKeyEvent { event ->
@@ -1014,13 +1020,13 @@ fun HomeScreen(
                                     },
                                 focusRequester = homeFocus.requester(HomeFocusTarget("empty", "browse")),
                                 onFocused = { focusMemory.lastTarget = HomeFocusTarget("empty", "browse") },
-                                corner = 28.dp,
+                                corner = LuminaRadius.PanelLarge,
                                 scaleTo = 1.02f,
                                 onClick = { tab = HomeTab.Media; selectedLibraryId = null },
                             ) { focused ->
                                 Box(
                                     Modifier.fillMaxSize()
-                                        .background(if (focused) LuminaColors.SurfaceControlFocusedSoft else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(28.dp)),
+                                        .background(if (focused) LuminaColors.SurfaceControlFocusedSoft else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.PanelLarge)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text("还没有观看记录 · 去媒体库逛逛", color = TextMain, fontSize = TypeScale.sp13)
@@ -1029,7 +1035,7 @@ fun HomeScreen(
                         }
                     }
                     if (resume.isNotEmpty()) item(key = "home-resume") {
-                        RowSection("继续观看", homeLists.continueWatching, baseWidth = 170.dp, topPadding = 12.dp,
+                        RowSection("继续观看", homeLists.continueWatching, baseWidth = LuminaSize.PosterRowWidth, topPadding = LuminaSpacing.Md,
                             sectionKey = "resume", registry = homeFocus, rows = homeRows,
                             selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
                             onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("resume", it); focusMemory.mediaId = it; focusMemory.mediaSection = "resume" },
@@ -1045,7 +1051,7 @@ fun HomeScreen(
                         )
                     }
                     if (favorites.isNotEmpty()) item(key = "home-favorites") {
-                        RowSection("我的收藏", favorites, baseWidth = 130.dp, sectionKey = "favorites",
+                        RowSection("我的收藏", favorites, baseWidth = LuminaSize.FavoritePosterWidth, sectionKey = "favorites",
                             registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
                             onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("favorites", it); focusMemory.mediaId = it; focusMemory.mediaSection = "favorites" },
                         ) { onOpenDetail(it.id) }
@@ -1067,7 +1073,7 @@ fun HomeScreen(
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(140.dp)) }
+                    item { Spacer(Modifier.height(LuminaSpacing.HomeScrollBottom)) }
                     }
                 }
                 tab == HomeTab.Media && selectedLibrary == null -> MediaLibrary(
@@ -1084,19 +1090,19 @@ fun HomeScreen(
                 )
                 tab == HomeTab.Media && selectedLibrary != null -> Column(Modifier.fillMaxSize()) {
                     Row(
-                        Modifier.fillMaxWidth().height(96.dp).padding(start = TvSafeArea.horizontal(40.dp), end = TvSafeArea.horizontal(40.dp), top = TvSafeArea.vertical(24.dp)).liquidGlass(hazeState = hazeState),
+                        Modifier.fillMaxWidth().height(LuminaSize.LibraryHeaderHeight).padding(start = TvSafeArea.horizontal(LuminaSpacing.PageInset), end = TvSafeArea.horizontal(LuminaSpacing.PageInset), top = TvSafeArea.vertical(LuminaSpacing.Xxl)).liquidGlass(hazeState = hazeState),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FocusSurface(modifier = Modifier.size(40.dp).focusRequester(libraryBackFocus).observeHomeFocus(libraryBackFocus, homeFocus).focusProperties { right = librarySortFocus }, corner = 20.dp, onClick = { selectedLibraryId = null; gridItems = emptyList() }) { focused ->
+                        FocusSurface(modifier = Modifier.size(LuminaSize.IconButtonMd).focusRequester(libraryBackFocus).observeHomeFocus(libraryBackFocus, homeFocus).focusProperties { right = librarySortFocus }, corner = LuminaRadius.Xl, onClick = { selectedLibraryId = null; gridItems = emptyList() }) { focused ->
                             Box(
-                                Modifier.fillMaxSize().then(if (focused) Modifier.border(1.dp, Accent, CircleShape) else Modifier),
+                                Modifier.fillMaxSize().then(if (focused) Modifier.border(LuminaStroke.Thin, Accent, CircleShape) else Modifier),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text("‹", color = if (focused) Accent else TextMain, fontSize = TypeScale.sp20, fontWeight = FontWeight.Medium)
                             }
                         }
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.widthIn(max = 260.dp)) {
+                        Spacer(Modifier.width(LuminaSpacing.Lg))
+                        Column(Modifier.widthIn(max = LuminaSize.LibraryTitleMaxWidth)) {
                             Text(
                                 selectedLibrary?.name.orEmpty(),
                                 color = TextMain, fontSize = TypeScale.sp24, fontWeight = FontWeight.Medium,
@@ -1108,19 +1114,19 @@ fun HomeScreen(
                         Spacer(Modifier.weight(1f))
                         Box {
                             FocusSurface(
-                                modifier = Modifier.heightIn(min = 40.dp, max = 40.dp).width(112.dp).focusRequester(librarySortFocus).observeHomeFocus(librarySortFocus, homeFocus).focusProperties { left = libraryBackFocus },
-                                corner = 20.dp, scaleTo = 1.03f,
+                                modifier = Modifier.heightIn(min = LuminaSize.ButtonHeight, max = LuminaSize.ButtonHeight).width(LuminaSize.LibrarySortButtonWidth).focusRequester(librarySortFocus).observeHomeFocus(librarySortFocus, homeFocus).focusProperties { left = libraryBackFocus },
+                                corner = LuminaRadius.Xl, scaleTo = 1.03f,
                                 onClick = { sortMenuOpen = true },
                             ) { focused ->
                                 Box(
                                     Modifier.fillMaxSize()
                                         .background(
                                             if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle,
-                                            RoundedCornerShape(20.dp),
+                                            RoundedCornerShape(LuminaRadius.Xl),
                                         )
                                         .then(
-                                            if (focused) Modifier.border(1.dp, Accent.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
-                                            else Modifier.border(1.dp, LuminaColors.BorderSubtle, RoundedCornerShape(20.dp))
+                                            if (focused) Modifier.border(LuminaStroke.Thin, Accent.copy(alpha = 0.7f), RoundedCornerShape(LuminaRadius.Xl))
+                                            else Modifier.border(LuminaStroke.Thin, LuminaColors.BorderSubtle, RoundedCornerShape(LuminaRadius.Xl))
                                         ),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -1131,7 +1137,7 @@ fun HomeScreen(
                                         color = if (focused) Accent else TextMain,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 8.dp),
+                                        modifier = Modifier.padding(horizontal = LuminaSpacing.Sm),
                                     )
                                 }
                             }
@@ -1139,13 +1145,15 @@ fun HomeScreen(
                             DropdownMenu(
                                 expanded = sortMenuOpen,
                                 onDismissRequest = { closeSortMenu() },
+                                // M33C 保留 0.dp：一次性定位或自绘图形坐标；不并入布局间距。
+                                // M33C 保留 6.dp：一次性定位或自绘图形坐标；不并入布局间距。
                                 offset = DpOffset(0.dp, 6.dp),
                             ) {
                                     Column(
                                         modifier = Modifier
-                                            .width(180.dp)
-                                            .clip(RoundedCornerShape(22.dp))
-                                            .padding(vertical = 8.dp),
+                                            .width(LuminaSize.SortMenuWidth)
+                                            .clip(RoundedCornerShape(LuminaRadius.Dialog))
+                                            .padding(vertical = LuminaSpacing.Sm),
                                     ) {
                                         SORT_LABELS.forEach { (key, label) ->
                                             val selected = librarySort == key
@@ -1153,7 +1161,7 @@ fun HomeScreen(
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(44.dp)
+                                                    .height(LuminaSize.MenuRowHeight)
                                                     .focusRequester(sortItemRequesters.getValue(key))
                                                     .observeHomeFocus(sortItemRequesters.getValue(key), homeFocus)
                                                     .onFocusChanged { itemFocused = it.isFocused }
@@ -1171,23 +1179,24 @@ fun HomeScreen(
                                                         restoreTargetId = RESTORE_FIRST
                                                         closeSortMenu()
                                                     }
-                                                    .background(if (itemFocused) LuminaColors.SurfaceControlFocusedMedium else if (selected) Accent.copy(alpha = 0.20f) else Color.Transparent, RoundedCornerShape(10.dp))
-                                                    .border(if (selected) 1.5.dp else 0.dp, if (selected) Accent else Color.Transparent, RoundedCornerShape(10.dp))
-                                                    .padding(horizontal = 18.dp),
+                                                    .background(if (itemFocused) LuminaColors.SurfaceControlFocusedMedium else if (selected) Accent.copy(alpha = 0.20f) else Color.Transparent, RoundedCornerShape(LuminaRadius.Control))
+                                                    // M33C 保留 0.dp：无描边/无位移或计算下限的零值；不建立装饰性零令牌。
+                                                    .border(if (selected) LuminaStroke.Medium else 0.dp, if (selected) Accent else Color.Transparent, RoundedCornerShape(LuminaRadius.Control))
+                                                    .padding(horizontal = LuminaSpacing.Panel),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text(if (selected) "✓" else "", color = Accent, fontSize = TypeScale.sp14, modifier = Modifier.width(22.dp))
+                                                Text(if (selected) "✓" else "", color = Accent, fontSize = TypeScale.sp14, modifier = Modifier.width(LuminaSize.MenuCheckWidth))
                                                 Text(label, color = if (itemFocused || selected) TextMain else TextSub, fontSize = TypeScale.sp14)
                                             }
                                         }
-                                        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(1.dp).background(LuminaColors.Divider))
+                                        Box(Modifier.fillMaxWidth().padding(horizontal = LuminaSpacing.Md, vertical = LuminaSpacing.Xs).height(LuminaStroke.Thin).background(LuminaColors.Divider))
                                         if (librarySort != "random") listOf("Descending" to "降序 ↓", "Ascending" to "升序 ↑").forEach { (order, label) ->
                                             val selected = librarySortOrder == order
                                             var orderFocused by remember(order) { mutableStateOf(false) }
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .height(44.dp)
+                                                    .height(LuminaSize.MenuRowHeight)
                                                     .onFocusChanged { orderFocused = it.isFocused }
                                                     .clickable(
                                                         interactionSource = remember { MutableInteractionSource() },
@@ -1202,11 +1211,11 @@ fun HomeScreen(
                                                         restoreTargetId = RESTORE_FIRST
                                                         closeSortMenu()
                                                     }
-                                                    .background(if (orderFocused) LuminaColors.SurfaceControlFocusedMedium else if (selected) Accent.copy(alpha = 0.20f) else Color.Transparent, RoundedCornerShape(10.dp))
-                                                    .padding(horizontal = 18.dp),
+                                                    .background(if (orderFocused) LuminaColors.SurfaceControlFocusedMedium else if (selected) Accent.copy(alpha = 0.20f) else Color.Transparent, RoundedCornerShape(LuminaRadius.Control))
+                                                    .padding(horizontal = LuminaSpacing.Panel),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text(if (selected) "✓" else "", color = Accent, fontSize = TypeScale.sp14, modifier = Modifier.width(22.dp))
+                                                Text(if (selected) "✓" else "", color = Accent, fontSize = TypeScale.sp14, modifier = Modifier.width(LuminaSize.MenuCheckWidth))
                                                 Text(label, color = if (orderFocused || selected) TextMain else TextSub, fontSize = TypeScale.sp14)
                                             }
                                         }
@@ -1224,22 +1233,24 @@ fun HomeScreen(
                     }
                     else BoxWithConstraints {
                         val libraryGridColumns = when {
+                            // M33C 保留 1400.dp：媒体网格列数响应式断点。
                             maxWidth < 1400.dp -> 5
+                            // M33C 保留 2400.dp：媒体网格列数响应式断点。
                             maxWidth < 2400.dp -> 7
                             else -> 9
                         }
-                        val horizontalInset = TvSafeArea.horizontal(32.dp)
-                        val cardWidth = mediaGridCardWidth(maxWidth, libraryGridColumns, horizontalInset, 12.dp)
+                        val horizontalInset = TvSafeArea.horizontal(LuminaSpacing.Xxxl)
+                        val cardWidth = mediaGridCardWidth(maxWidth, libraryGridColumns, horizontalInset, LuminaSpacing.Md)
                         val gutter = focusGutter(cardWidth, FocusScale.DENSE_GRID)
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(libraryGridColumns),
                             contentPadding = PaddingValues(
                                 start = horizontalInset + gutter, end = horizontalInset + gutter,
-                                top = 12.dp + gutter, bottom = 160.dp + gutter,
+                                top = LuminaSpacing.Md + gutter, bottom = LuminaSpacing.HomeGridBottom + gutter,
                             ),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md),
+                            verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Panel),
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             itemsIndexed(
@@ -1273,11 +1284,11 @@ fun HomeScreen(
                                 )
                             }
                             if (gridAppending) item(span = { GridItemSpan(maxLineSpan) }) {
-                                androidx.compose.material3.CircularProgressIndicator(Modifier.padding(20.dp).size(24.dp), color = Accent, strokeWidth = 2.dp)
+                                androidx.compose.material3.CircularProgressIndicator(Modifier.padding(LuminaSpacing.Xl).size(LuminaSize.SpinnerLg), color = Accent, strokeWidth = LuminaStroke.Thick)
                             }
                             if (gridAppendFailed && gridHasMore && !gridAppending) item(span = { GridItemSpan(maxLineSpan) }) {
                                 FocusSurface(
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    modifier = Modifier.fillMaxWidth().height(LuminaSize.ControlRowHeight),
                                     onClick = { gridRetryRequested++ },
                                 ) { focused ->
                                     Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlBackgroundRaised else Color.Transparent), contentAlignment = Alignment.Center) {
@@ -1294,22 +1305,24 @@ fun HomeScreen(
                 }
                 else -> BoxWithConstraints {
                     val gridColumns = when {
+                        // M33C 保留 1400.dp：媒体网格列数响应式断点。
                         maxWidth < 1400.dp -> 5
+                        // M33C 保留 2400.dp：媒体网格列数响应式断点。
                         maxWidth < 2400.dp -> 7
                         else -> 9
                     }
-                    val horizontalInset = TvSafeArea.horizontal(32.dp)
-                    val cardWidth = mediaGridCardWidth(maxWidth, gridColumns, horizontalInset, 12.dp)
+                    val horizontalInset = TvSafeArea.horizontal(LuminaSpacing.Xxxl)
+                    val cardWidth = mediaGridCardWidth(maxWidth, gridColumns, horizontalInset, LuminaSpacing.Md)
                     val gutter = focusGutter(cardWidth, FocusScale.DENSE_GRID)
                     LazyVerticalGrid(
                         state = gridState,
                         columns = GridCells.Fixed(gridColumns),
                         contentPadding = PaddingValues(
                             start = horizontalInset + gutter, end = horizontalInset + gutter,
-                            top = 76.dp + gutter, bottom = 160.dp + gutter,
+                            top = LuminaSpacing.HomeContentTop + gutter, bottom = LuminaSpacing.HomeGridBottom + gutter,
                         ),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md),
+                        verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Panel),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         itemsIndexed(
@@ -1351,7 +1364,7 @@ fun HomeScreen(
                 "离线，显示上次内容",
                 color = LuminaColors.TextOfflineNotice,
                 fontSize = TypeScale.sp11,
-                modifier = Modifier.align(Alignment.TopEnd).zIndex(3f).padding(top = TvSafeArea.vertical(18.dp), end = TvSafeArea.horizontal(34.dp)),
+                modifier = Modifier.align(Alignment.TopEnd).zIndex(3f).padding(top = TvSafeArea.vertical(LuminaSpacing.Panel), end = TvSafeArea.horizontal(LuminaSpacing.HomePageInset)),
             )
         }
         CompositionLocalProvider(LocalBringIntoViewSpec provides menuFocusScroll) {
@@ -1457,7 +1470,7 @@ private fun NavBar(
 ) {
     Box(modifier) {
         ServerCapsule(
-            modifier = Modifier.align(Alignment.TopStart).padding(start = TvSafeArea.horizontal(Space.l + Space.xs), top = TvSafeArea.vertical(16.dp)),
+            modifier = Modifier.align(Alignment.TopStart).padding(start = TvSafeArea.horizontal(Space.l + Space.xs), top = TvSafeArea.vertical(LuminaSpacing.Lg)),
             onSwitchServer = onSwitchServer,
             onLogout = onLogout,
             onServerSwitched = onServerSwitched,
@@ -1469,7 +1482,7 @@ private fun NavBar(
             onNavigateDown = onNavigateDown,
         )
         TopNavBar(
-            modifier = Modifier.align(Alignment.TopEnd).padding(top = TvSafeArea.vertical(16.dp), end = TvSafeArea.horizontal(Space.l)),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = TvSafeArea.vertical(LuminaSpacing.Lg), end = TvSafeArea.horizontal(Space.l)),
             tab = tab,
             onSelect = onSelect,
             onSettings = onSettings,
@@ -1501,13 +1514,13 @@ private fun ServerCapsule(
     var serverMenuOpen by remember { mutableStateOf(false) }
     val capsuleInteraction = remember { MutableInteractionSource() }
     val capsuleFocused by capsuleInteraction.collectIsFocusedAsState()
-    val glassShape = RoundedCornerShape(10.dp)
+    val glassShape = RoundedCornerShape(LuminaRadius.Control)
     val menuShape = ShapeScale.panel
     Box(modifier.wrapContentSize()) {
         Box(
             Modifier
-                .height(34.dp)
-                .widthIn(min = 92.dp, max = 204.dp)
+                .height(LuminaSize.ChipHeight)
+                .widthIn(min = LuminaSize.ServerCapsuleMinWidth, max = LuminaSize.ServerCapsuleMaxWidth)
                 .clip(glassShape)
                 .glassSurface(glassShape, tone = if (capsuleFocused) GlassTone.Accent else GlassTone.Normal)
                 .focusRequester(serverFocus).observeHomeFocus(serverFocus, homeFocus)
@@ -1531,12 +1544,12 @@ private fun ServerCapsule(
                     }
                 },
         ) {
-            Box(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+            Box(Modifier.fillMaxSize().padding(horizontal = LuminaSpacing.Md)) {
                 Text(
                     AppRuntime.serverDisplayName?.takeIf { it.isNotBlank() }
                         ?: AppRuntime.prefs?.serverName?.takeIf { it.isNotBlank() }
                         ?: AppRuntime.session?.serverName ?: "Emby",
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp).align(Alignment.Center),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = LuminaSpacing.Panel).align(Alignment.Center),
                     color = Color.White.copy(alpha = 0.94f),
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Medium,
@@ -1545,16 +1558,22 @@ private fun ServerCapsule(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Canvas(Modifier.size(8.dp).align(Alignment.CenterEnd)) {
+                Canvas(Modifier.size(LuminaSize.ServerChevronSize).align(Alignment.CenterEnd)) {
                     val chevron = Path().apply {
+                        // M33C 保留 1.4.dp：一次性定位或自绘图形坐标；不并入布局间距。
+                        // M33C 保留 2.9.dp：一次性定位或自绘图形坐标；不并入布局间距。
                         moveTo(1.4.dp.toPx(), 2.9.dp.toPx())
+                        // M33C 保留 4.dp：一次性定位或自绘图形坐标；不并入布局间距。
+                        // M33C 保留 5.2.dp：一次性定位或自绘图形坐标；不并入布局间距。
                         lineTo(4.dp.toPx(), 5.2.dp.toPx())
+                        // M33C 保留 6.6.dp：一次性定位或自绘图形坐标；不并入布局间距。
+                        // M33C 保留 2.9.dp：一次性定位或自绘图形坐标；不并入布局间距。
                         lineTo(6.6.dp.toPx(), 2.9.dp.toPx())
                     }
                     drawPath(
                         path = chevron,
                         color = Color.White.copy(alpha = if (capsuleFocused) 0.80f else 0.45f),
-                        style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round),
+                        style = Stroke(width = LuminaStroke.Fine.toPx(), cap = StrokeCap.Round),
                     )
                 }
             }
@@ -1562,18 +1581,18 @@ private fun ServerCapsule(
         DropdownMenu(
                     expanded = serverMenuOpen,
                     onDismissRequest = { serverMenuOpen = false },
-                    modifier = Modifier.width(260.dp),
+                    modifier = Modifier.width(LuminaSize.ServerMenuWidth),
                 ) {
                     Column(
                         Modifier
                             .clip(menuShape)
-                            .padding(10.dp),
+                            .padding(LuminaSpacing.Compact),
                     ) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(34.dp).clip(RoundedCornerShape(17.dp)).background(LuminaColors.SurfaceServerBadge), contentAlignment = Alignment.Center) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = LuminaSpacing.Compact, vertical = LuminaSpacing.Sm), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(LuminaSize.ServerAvatarSize).clip(RoundedCornerShape(LuminaRadius.CompactCapsule)).background(LuminaColors.SurfaceServerBadge), contentAlignment = Alignment.Center) {
                                 Text("L", color = Accent, fontSize = TypeScale.sp17, fontWeight = FontWeight.Black)
                             }
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(LuminaSpacing.Compact))
                             Column {
                                 Text("当前服务器", color = TextSub, fontSize = TypeScale.sp9)
                                 Text(
@@ -1583,11 +1602,11 @@ private fun ServerCapsule(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(LuminaSpacing.Xs))
                         val savedServers = AppRuntime.prefs?.savedServerList().orEmpty()
                         Column(
                             if (savedServers.size > 5) {
-                                Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())
+                                Modifier.heightIn(max = LuminaSize.ServerListMaxHeight).verticalScroll(rememberScrollState())
                             } else Modifier,
                         ) {
                             savedServers.forEach { server ->
@@ -1595,10 +1614,10 @@ private fun ServerCapsule(
                                     AppRuntime.session?.baseUrl?.trimEnd('/'),
                                     ignoreCase = true,
                                 )
-                                Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
+                                Box(Modifier.fillMaxWidth().height(LuminaSize.ControlRowHeight), contentAlignment = Alignment.CenterStart) {
                                     FocusSurface(
-                                        modifier = Modifier.fillMaxWidth().height(46.dp),
-                                        corner = 12.dp,
+                                        modifier = Modifier.fillMaxWidth().height(LuminaSize.ActionHeight),
+                                        corner = LuminaRadius.Md,
                                         scaleTo = 1f,
                                         onClick = {
                                             if (AppRuntime.switchToServer(server.url)) {
@@ -1619,9 +1638,9 @@ private fun ServerCapsule(
                                     ) { focused ->
                                         Row(
                                             Modifier.fillMaxSize()
-                                                .clip(RoundedCornerShape(12.dp))
+                                                .clip(RoundedCornerShape(LuminaRadius.Md))
                                                 .background(if (focused) LuminaColors.SurfaceControlFocusedMedium else Color.Transparent)
-                                                .padding(horizontal = 10.dp),
+                                                .padding(horizontal = LuminaSpacing.Compact),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
@@ -1632,7 +1651,7 @@ private fun ServerCapsule(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
-                                            Spacer(Modifier.width(8.dp))
+                                            Spacer(Modifier.width(LuminaSpacing.Sm))
                                             Text(
                                                 runCatching { android.net.Uri.parse(server.url).host }.getOrNull().orEmpty(),
                                                 color = TextSub,
@@ -1646,8 +1665,8 @@ private fun ServerCapsule(
                             }
                         }
                         if (savedServers.isNotEmpty()) {
-                            Spacer(Modifier.fillMaxWidth().height(1.dp).background(LuminaColors.DividerMenu))
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.fillMaxWidth().height(LuminaStroke.Thin).background(LuminaColors.DividerMenu))
+                            Spacer(Modifier.height(LuminaSpacing.Xs))
                         }
                         MenuRowGlass("切换服务器 / 账号", "重新扫码或输入地址登录") { serverMenuOpen = false; onSwitchServer() }
                         MenuRowGlass("退出当前服务器", "清除登录状态并返回登录页", danger = true) { serverMenuOpen = false; onLogout() }
@@ -1659,8 +1678,8 @@ private fun ServerCapsule(
 @Composable
 private fun MenuRowGlass(title: String, sub: String, danger: Boolean = false, onClick: () -> Unit) {
     FocusSurface(
-        modifier = Modifier.fillMaxWidth().height(56.dp),
-        corner = 16.dp, scaleTo = 1.0f, onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(LuminaSize.LargeMenuRowHeight),
+        corner = LuminaRadius.Lg, scaleTo = 1.0f, onClick = onClick,
     ) { focused ->
         Row(
             Modifier.fillMaxSize()
@@ -1669,9 +1688,9 @@ private fun MenuRowGlass(title: String, sub: String, danger: Boolean = false, on
                         focused -> if (danger) LuminaColors.StateDangerFocused else LuminaColors.SurfaceControlFocused
                         else -> LuminaColors.SurfaceControlBackgroundFaint
                     },
-                    RoundedCornerShape(16.dp),
+                    RoundedCornerShape(LuminaRadius.Lg),
                 )
-                .padding(horizontal = 12.dp),
+                .padding(horizontal = LuminaSpacing.Md),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -1705,15 +1724,16 @@ private fun TopNavBar(
     )
     Row(
         modifier
-            .height(60.dp)
+            .height(LuminaSize.NavigationHeight)
+            // M33C 保留 24.dp：保留 M30 调用参数，包括其中的圆角字面量。
             .liquidGlass(shape = RoundedCornerShape(24.dp), hazeState = hazeState)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = LuminaSpacing.Compact),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         entries.forEachIndexed { index, (label, icon, active) ->
             val navKeys = listOf("home", "favorites", "media", "search", "settings")
             val navTarget = HomeFocusTarget("nav", navKeys[index])
-            Box(Modifier.width(56.dp).height(48.dp)) {
+            Box(Modifier.width(LuminaSize.NavigationItemWidth).height(LuminaSize.ControlRowHeight)) {
             var focusedState by remember { mutableStateOf(false) }
             var labelVisible by remember { mutableStateOf(false) }
             LaunchedEffect(focusedState) {
@@ -1736,7 +1756,7 @@ private fun TopNavBar(
                             onNavigateDown()
                         } else false
                     },
-                corner = 24.dp,
+                corner = LuminaRadius.Navigation,
                 scaleTo = 1.08f,
                 onFocused = { onNavFocused(navTarget.id) },
                 onFocusChanged = { focusedState = it },
@@ -1753,28 +1773,30 @@ private fun TopNavBar(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(if (focused) LuminaColors.SurfaceControlBackgroundEmphasis else Color.Transparent, RoundedCornerShape(24.dp))
-                        .then(if (focused) Modifier.border(1.dp, LuminaColors.BorderNavigationFocused, RoundedCornerShape(24.dp)) else Modifier),
+                        .background(if (focused) LuminaColors.SurfaceControlBackgroundEmphasis else Color.Transparent, RoundedCornerShape(LuminaRadius.Navigation))
+                        .then(if (focused) Modifier.border(LuminaStroke.Thin, LuminaColors.BorderNavigationFocused, RoundedCornerShape(LuminaRadius.Navigation)) else Modifier),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Icon(icon, contentDescription = label, tint = if (active || focused) Accent else LuminaColors.TextNavigationIcon, modifier = Modifier.size(26.dp))
-                        Spacer(Modifier.height(8.dp))
-                        Box(Modifier.width(16.dp).height(3.dp).background(if (active) Accent.copy(alpha = 0.9f) else Color.Transparent, RoundedCornerShape(2.dp)))
+                        Icon(icon, contentDescription = label, tint = if (active || focused) Accent else LuminaColors.TextNavigationIcon, modifier = Modifier.size(LuminaSize.IconNavigation))
+                        Spacer(Modifier.height(LuminaSpacing.Sm))
+                        Box(Modifier.width(LuminaSize.NavigationIndicatorWidth).height(LuminaSize.NavigationIndicatorHeight).background(if (active) Accent.copy(alpha = 0.9f) else Color.Transparent, RoundedCornerShape(LuminaRadius.Indicator)))
                     }
                 }
             }
             if (labelVisible) {
                 Popup(
                     alignment = Alignment.TopCenter,
+                    // M33C 保留 84.dp：一次性定位或自绘图形坐标；不并入布局间距。
                     offset = IntOffset(0, with(LocalDensity.current) { 84.dp.roundToPx() }),
                     properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false),
                 ) {
                     Text(
                         label,
-                        modifier = Modifier.shadow(8.dp, RoundedCornerShape(8.dp))
-                            .background(LuminaColors.SurfaceNavigationTooltip, RoundedCornerShape(8.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        // M33C 保留 8.dp：阴影/模糊效果参数不属于本单四类；原样保留。
+                        modifier = Modifier.shadow(8.dp, RoundedCornerShape(LuminaRadius.Sm))
+                            .background(LuminaColors.SurfaceNavigationTooltip, RoundedCornerShape(LuminaRadius.Sm))
+                            .padding(horizontal = LuminaSpacing.Sm, vertical = LuminaSpacing.Xs),
                         color = Color.White,
                         fontSize = TypeScale.sp14,
                         maxLines = 1,
@@ -1783,10 +1805,10 @@ private fun TopNavBar(
             }
             }
             if (index == 2) {
-                Spacer(Modifier.width(6.dp))
-                Spacer(Modifier.width(1.dp).height(16.dp).background(LuminaColors.Divider))
-                Spacer(Modifier.width(6.dp))
-            } else if (index < entries.lastIndex) Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(LuminaSpacing.Inline))
+                Spacer(Modifier.width(LuminaStroke.Thin).height(LuminaSize.NavigationDividerHeight).background(LuminaColors.Divider))
+                Spacer(Modifier.width(LuminaSpacing.Inline))
+            } else if (index < entries.lastIndex) Spacer(Modifier.width(LuminaSpacing.Sm))
         }
     }
 }
@@ -1820,20 +1842,20 @@ private val SORT_LABELS = linkedMapOf(
 @Composable
 private fun TopAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
     FocusSurface(
-        modifier = Modifier.height(30.dp),
-        corner = 15.dp,
+        modifier = Modifier.height(LuminaSize.CompactActionHeight),
+        corner = LuminaRadius.SmallCapsule,
         scaleTo = 1.05f,
         onClick = onClick,
     ) { focused ->
         Row(
             Modifier.fillMaxSize().background(
                 if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceControlBackgroundSubtle,
-                RoundedCornerShape(15.dp),
-            ).padding(horizontal = 10.dp),
+                RoundedCornerShape(LuminaRadius.SmallCapsule),
+            ).padding(horizontal = LuminaSpacing.Compact),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(icon, contentDescription = label, tint = if (focused) Accent else TextMain, modifier = Modifier.size(15.dp))
-            Spacer(Modifier.width(5.dp))
+            Icon(icon, contentDescription = label, tint = if (focused) Accent else TextMain, modifier = Modifier.size(LuminaSize.IconCompact))
+            Spacer(Modifier.width(LuminaSpacing.InlineTight))
             Text(label, color = if (focused) Accent else TextMain, fontSize = TypeScale.sp14)
         }
     }
@@ -1844,11 +1866,12 @@ private fun TabChip(
     label: String,
     active: Boolean,
     width: androidx.compose.ui.unit.Dp,
-    height: androidx.compose.ui.unit.Dp = 34.dp,
+    height: androidx.compose.ui.unit.Dp = LuminaSize.ChipHeight,
     onClick: () -> Unit,
 ) {
     FocusSurface(
         modifier = Modifier.height(height).width(width),
+        // M33C 保留 17.dp：TabChip 随高度计算的最小半径；保留完整计算式。
         corner = (height / 2).coerceAtLeast(17.dp),
         scaleTo = 1.06f,
         onClick = onClick,
@@ -1860,6 +1883,7 @@ private fun TabChip(
                     focused -> LuminaColors.SurfaceControlFocusedStrong
                     else -> LuminaColors.SurfaceControlBackgroundSubtle
                 },
+                // M33C 保留 17.dp：TabChip 随高度计算的最小半径；保留完整计算式。
                 RoundedCornerShape((height / 2).coerceAtLeast(17.dp)),
             ),
             contentAlignment = Alignment.Center,
@@ -1870,7 +1894,7 @@ private fun TabChip(
                 fontSize = TypeScale.sp12,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 10.dp),
+                modifier = Modifier.padding(horizontal = LuminaSpacing.Compact),
             )
         }
     }
@@ -1897,21 +1921,21 @@ private fun HomeLibraryRow(
             fontSize = 18.sp,
             lineHeight = 24.sp,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp),
+            modifier = Modifier.padding(start = TvSafeArea.horizontal(LuminaSpacing.PageInset), bottom = LuminaSpacing.Compact),
         )
         LazyRow(
             state = registry.rowState("libraries"),
             modifier = Modifier.fillMaxWidth().homeRowLiftSpace().focusGroup(),
             contentPadding = PaddingValues(
-                start = TvSafeArea.horizontal(40.dp), end = TvSafeArea.horizontal(40.dp),
+                start = TvSafeArea.horizontal(LuminaSpacing.PageInset), end = TvSafeArea.horizontal(LuminaSpacing.PageInset),
                 top = HomeRowLiftSpec.Lift, bottom = HomeRowLiftSpec.Lift,
             ),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Xl),
         ) {
             itemsIndexed(views, key = { _, view -> "libcard-${view.id}" }) { index, view ->
-                val shape = RoundedCornerShape(10.dp)
-                val imageWidth = rowLayout.rowCardWidth(280.dp)
-                val imageHeight = rowLayout.rowCardWidth(150.dp)
+                val shape = RoundedCornerShape(LuminaRadius.Control)
+                val imageWidth = rowLayout.rowCardWidth(LuminaSize.LibraryRowImageWidth)
+                val imageHeight = rowLayout.rowCardWidth(LuminaSize.LibraryRowImageHeight)
                 val imageSize = rememberMediaImageSize(imageWidth, imageHeight, requestHeight = ImageSizes.LIBRARY_HEIGHT)
                 val ownImage = remember(view.id, view.imageTag, imageSize) {
                     view.imageTag?.let { AppRuntime.client?.libraryPrimaryImageUrl(view.id, maxHeight = ImageSizes.LIBRARY_HEIGHT, maxWidth = imageSize.width) }
@@ -1921,7 +1945,7 @@ private fun HomeLibraryRow(
                 FocusSurface(
                     modifier = Modifier.width(imageWidth).height(imageHeight)
                         .homeRowNavigation(registry, rows, "libraries", index, selectedHero),
-                    corner = 10.dp,
+                    corner = LuminaRadius.Control,
                     scaleTo = 1.04f,
                     focusRequester = registry.requester(HomeFocusTarget("libraries", view.id)),
                     onFocused = { onFocused(view.id) },
@@ -1947,7 +1971,7 @@ private fun HomeLibraryRow(
                                     ),
                                 ),
                         )
-                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp)) {
+                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(LuminaSpacing.Md)) {
                             Text(
                                 view.name,
                                 color = Color.White,
@@ -1962,7 +1986,7 @@ private fun HomeLibraryRow(
                                 fontSize = TypeScale.sp11,
                             )
                         }
-                        if (focused) Box(Modifier.fillMaxSize().border(1.5.dp, Accent, shape))
+                        if (focused) Box(Modifier.fillMaxSize().border(LuminaStroke.Medium, Accent, shape))
                     }
                 }
             }
@@ -2012,16 +2036,16 @@ private fun MediaLibrary(
         pendingRestoreId = null
     }
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(start = TvSafeArea.horizontal(34.dp), end = TvSafeArea.horizontal(34.dp), top = 76.dp, bottom = TvSafeArea.vertical(6.dp))) {
+        Column(Modifier.padding(start = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), end = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), top = LuminaSpacing.HomeContentTop, bottom = TvSafeArea.vertical(LuminaSpacing.Inline))) {
             Text("媒体库", color = TextMain, fontSize = TypeScale.sp22, fontWeight = FontWeight.Bold)
         }
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(300.dp),
+            columns = GridCells.Adaptive(LuminaSize.LibraryCardWidth),
             state = gridState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = TvSafeArea.horizontal(34.dp), vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(horizontal = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), vertical = LuminaSpacing.Lg),
+            verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Lg),
+            horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Lg),
         ) {
             itemsIndexed(views, key = { _, view -> view.id }) { index, v ->
                 val libraryItems = contents[v.id].orEmpty()
@@ -2032,9 +2056,9 @@ private fun MediaLibrary(
                 }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     FocusSurface(
-                        modifier = Modifier.width(300.dp).height(132.dp)
+                        modifier = Modifier.width(LuminaSize.LibraryCardWidth).height(LuminaSize.LibraryCardHeight)
                             .then(cardRequester?.let { Modifier.observeHomeFocus(it, homeFocus) } ?: Modifier),
-                        corner = 20.dp,
+                        corner = LuminaRadius.Xl,
                         scaleTo = 1.04f,
                         focusRequester = cardRequester,
                         onFocused = {
@@ -2043,12 +2067,13 @@ private fun MediaLibrary(
                         },
                         onClick = { onOpenLibrary(v) },
                     ) { focused ->
-                        val shape = RoundedCornerShape(20.dp)
+                        val shape = RoundedCornerShape(LuminaRadius.Xl)
                         Box(
                             Modifier.fillMaxSize()
+                                // M33C 保留 16.dp：阴影/模糊效果参数不属于本单四类；原样保留。
                                 .then(if (focused) Modifier.shadow(16.dp, shape, clip = false) else Modifier)
                                 .background(LuminaColors.SurfaceMediaCard, shape)
-                                .then(if (focused) Modifier.border(2.dp, Accent, shape) else Modifier)
+                                .then(if (focused) Modifier.border(LuminaStroke.Thick, Accent, shape) else Modifier)
                                 .clip(shape)
                         ) {
                             if (libraryItems.isNotEmpty()) {
@@ -2078,8 +2103,8 @@ private fun MediaLibrary(
                                 }
                                 Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.BackgroundLibraryFocusedScrim else LuminaColors.BackgroundScrimMedium))
                             }
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(LuminaColors.BorderEdgeHighlightStrong).align(Alignment.TopCenter))
-                            Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                            Box(Modifier.fillMaxWidth().height(LuminaStroke.Thin).background(LuminaColors.BorderEdgeHighlightStrong).align(Alignment.TopCenter))
+                            Column(Modifier.align(Alignment.BottomStart).padding(LuminaSpacing.Lg)) {
                                 Text(v.name, color = Color.White, fontSize = TypeScale.sp20, fontWeight = FontWeight.Bold)
                                 Text(
                                     libraryCategoryCountLabel(counts[v.id], libraryItems.size),
@@ -2087,7 +2112,7 @@ private fun MediaLibrary(
                                     fontSize = TypeScale.sp11,
                                 )
                             }
-                            Text("›", color = LuminaColors.TextSecondary, fontSize = TypeScale.sp24, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                            Text("›", color = LuminaColors.TextSecondary, fontSize = TypeScale.sp24, modifier = Modifier.align(Alignment.BottomEnd).padding(LuminaSpacing.Lg))
                         }
                     }
                 }
@@ -2104,8 +2129,8 @@ internal fun libraryCategoryCountLabel(totalCount: Int?, sampleCount: Int): Stri
 @Composable
 private fun TopButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     FocusSurface(
-        modifier = Modifier.size(40.dp),
-        corner = 20.dp,
+        modifier = Modifier.size(LuminaSize.IconButtonMd),
+        corner = LuminaRadius.Xl,
         scaleTo = 1.12f,
         onClick = onClick,
     ) { focused ->
@@ -2113,7 +2138,7 @@ private fun TopButton(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
             Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = label, tint = if (focused) Accent else TextMain, modifier = Modifier.size(19.dp))
+            Icon(icon, contentDescription = label, tint = if (focused) Accent else TextMain, modifier = Modifier.size(LuminaSize.IconToolbar))
         }
     }
 }
@@ -2279,8 +2304,8 @@ private fun Hero(
     val item = enrichedItems.getOrNull(homeHeroSelectedIndex(currentIndex, items.size))
     val rowLayout = HomeHeroSpec.forWidth(heroWidth - TvSafeArea.Horizontal * 2)
     val compact = rowLayout.visibleCount < HomeHeroSpec.VISIBLE_COUNT
-    val horizontalInset = TvSafeArea.horizontal(if (compact) 20.dp else 40.dp)
-    val bottomInset = TvSafeArea.vertical(if (compact) 20.dp else 28.dp)
+    val horizontalInset = TvSafeArea.horizontal(if (compact) LuminaSpacing.Xl else LuminaSpacing.PageInset)
+    val bottomInset = TvSafeArea.vertical(if (compact) LuminaSpacing.Xl else LuminaSpacing.Section)
     val titleWidth = if (compact) heroWidth - horizontalInset * 2 else heroWidth * 0.36f
     val removeAnimations = rememberHomeHeroRemoveAnimations()
     val lowMemory = !ThemeRuntime.deviceBlurSupported
@@ -2430,8 +2455,8 @@ private fun Hero(
                 targetState = item, animationSpec = tween(fadeMs), label = "home-hero-description",
                 modifier = Modifier.width(titleWidth),
             ) { media -> HeroDescription(media, client) }
-            Spacer(Modifier.height(14.dp))
-            val focusPadding = 4.dp
+            Spacer(Modifier.height(LuminaSpacing.Content))
+            val focusPadding = LuminaSpacing.Xs
             LazyRow(
                 state = rowState,
                 modifier = Modifier.width(minOf(rowLayout.rowWidth + focusPadding * 2, heroWidth - horizontalInset * 2 + focusPadding * 2))
@@ -2510,8 +2535,8 @@ private fun HeroThumbnail(
 
 @Composable
 private fun HeroDescription(item: MediaItem, client: EmbyClient?) {
-    val logoWidth = 345.dp
-    val logoHeight = 96.dp
+    val logoWidth = LuminaSize.HeroLogoWidth
+    val logoHeight = LuminaSize.HeroLogoHeight
     val logoSize = rememberMediaImageSize(logoWidth, logoHeight)
     val titleLogo = client?.logoUrl(item, maxWidth = logoSize.width, maxHeight = logoSize.height)
     var logoReady by remember(item.id, titleLogo) { mutableStateOf(false) }
@@ -2531,17 +2556,17 @@ private fun HeroDescription(item: MediaItem, client: EmbyClient?) {
                 modifier = Modifier.heightIn(max = logoHeight).widthIn(max = logoWidth),
             )
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(LuminaSpacing.Inline))
         val metadata = listOfNotNull(
             item.year?.toString(),
             item.genres.take(2).joinToString(" / ").takeIf(String::isNotBlank),
             (item.communityRating ?: item.rating)?.let { "★ %.1f".format(it) },
         ).joinToString("   ")
         Text(metadata, color = TextSub, style = TextStyle(fontSize = TypeScale.sp15, lineHeight = 20.sp),
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.height(20.dp))
-        Spacer(Modifier.height(8.dp))
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.height(LuminaSize.HeroMetadataHeight))
+        Spacer(Modifier.height(LuminaSpacing.Sm))
         Text(item.overview.orEmpty(), color = LuminaColors.TextOverview, fontSize = TypeScale.sp14, lineHeight = 21.sp,
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().height(42.dp))
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().height(LuminaSize.HeroOverviewHeight))
     }
 }
 
@@ -2575,7 +2600,7 @@ private fun HeroBackdropImage(drawable: android.graphics.drawable.Drawable) {
 private fun RowSection(
     title: String,
     items: List<MediaItem>,
-    baseWidth: Dp = 170.dp,
+    baseWidth: Dp = LuminaSize.PosterRowWidth,
     aspectRatio: Float = 1.5f,
     topPadding: Dp = Space.section,
     titleOverlay: Boolean = false,
@@ -2597,7 +2622,7 @@ private fun RowSection(
     Column(Modifier.padding(top = topPadding).homeRowFocusLift(onRowFocusChanged)) {
         Text(
             title,
-            Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp),
+            Modifier.padding(start = TvSafeArea.horizontal(LuminaSpacing.PageInset), bottom = LuminaSpacing.Compact),
             color = TextMain,
             fontSize = 18.sp,
             lineHeight = 24.sp,
@@ -2607,8 +2632,8 @@ private fun RowSection(
             state = listState,
             modifier = Modifier.homeRowLiftSpace().focusGroup(),
             contentPadding = PaddingValues(
-                start = TvSafeArea.horizontal(40.dp) + focusGutter(width, FocusScale.POSTER_MEDIUM),
-                end = TvSafeArea.horizontal(40.dp) + focusGutter(width, FocusScale.POSTER_MEDIUM),
+                start = TvSafeArea.horizontal(LuminaSpacing.PageInset) + focusGutter(width, FocusScale.POSTER_MEDIUM),
+                end = TvSafeArea.horizontal(LuminaSpacing.PageInset) + focusGutter(width, FocusScale.POSTER_MEDIUM),
                 top = HomeRowLiftSpec.Lift, bottom = HomeRowLiftSpec.Lift,
             ),
             horizontalArrangement = Arrangement.spacedBy(Space.m),
@@ -2661,19 +2686,19 @@ private fun HomeRowSkeleton(title: String) {
     Column(Modifier.padding(top = Space.section)) {
         Text(
             title,
-            Modifier.padding(start = TvSafeArea.horizontal(40.dp), bottom = 10.dp),
+            Modifier.padding(start = TvSafeArea.horizontal(LuminaSpacing.PageInset), bottom = LuminaSpacing.Compact),
             color = TextMain.copy(alpha = 0.38f),
             fontSize = 18.sp,
             lineHeight = 24.sp,
             fontWeight = FontWeight.Medium,
         )
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = TvSafeArea.horizontal(40.dp)),
+            Modifier.fillMaxWidth().padding(horizontal = TvSafeArea.horizontal(LuminaSpacing.PageInset)),
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             repeat(5) {
                 Box(
-                    Modifier.width(170.dp).aspectRatio(1f / 1.5f)
+                    Modifier.width(LuminaSize.PosterRowWidth).aspectRatio(1f / 1.5f)
                         .clip(ShapeScale.card)
                         .background(LuminaColors.SurfaceSkeleton)
                 )

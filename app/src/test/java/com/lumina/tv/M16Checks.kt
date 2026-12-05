@@ -40,11 +40,11 @@ object M16Checks {
         }
         check("TvSafeArea" !in com.lumina.tv.playerScreenSource())
         check("applyTvSubtitleInsets(subtitlePosition)" in com.lumina.tv.playerScreenSource())
-        check("playerControlsPadding(horizontal = 36.dp, vertical = 18.dp)" in com.lumina.tv.playerScreenSource())
+        check("playerControlsPadding(horizontal = LuminaSpacing.PlayerEdge, vertical = LuminaSpacing.Panel)" in com.lumina.tv.playerScreenSource() && LuminaSpacing.PlayerEdge == 36.dp && LuminaSpacing.Panel == 18.dp)
         val doubleInset = Regex("(?:\\d+\\.dp\\s*\\+\\s*TvSafeArea|TvSafeArea\\.(?:Horizontal|Vertical)\\s*\\+\\s*\\d+\\.dp)")
         for (file in ui.walkTopDown().filter { it.extension == "kt" }) check(!doubleInset.containsMatchIn(file.readText())) { file.path }
         println("M16-1 PASS pages=Home/Hero/Nav/Resume/Posters/MediaLibrary/Search/Favorites/Detail/Settings; H=48 V=27; max merge 7 cases; Player video excluded")
-        check("val horizontalInset = TvSafeArea.horizontal(32.dp)" in home)
+        check("val horizontalInset = TvSafeArea.horizontal(LuminaSpacing.Xxxl)" in home && LuminaSpacing.Xxxl == 32.dp)
         check("val horizontalInset = TvSafeArea.horizontal(40.dp)" in source("screens/FavoritesScreen.kt"))
         println("M16-1 PASS grid safe-area coverage extended by M24")
     }
@@ -144,7 +144,7 @@ object M16Checks {
         check("val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)" in home)
         val hero = home.substringAfter("private fun Hero(").substringBefore("private fun HeroThumbnail(")
         check("HomeHeroSpec.forWidth(heroWidth - TvSafeArea.Horizontal * 2)" in hero)
-        check("val focusPadding = 4.dp" in hero && "contentPadding = PaddingValues(focusPadding)" in hero)
+        check("val focusPadding = LuminaSpacing.Xs" in hero && "contentPadding = PaddingValues(focusPadding)" in hero && LuminaSpacing.Xs == 4.dp)
         check("focusGutter(" !in hero)
     }
 

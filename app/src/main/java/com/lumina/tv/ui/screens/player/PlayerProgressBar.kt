@@ -25,6 +25,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.mediaImagePlaceholder
 import coil.compose.AsyncImage
+import com.lumina.tv.ui.theme.LuminaRadius
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
 import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
@@ -39,13 +42,15 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
     val frame = previewFrame
     val target = previewTargetMs
     if (canShowTrickplay && frame != null && target != null) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(100.dp)) {
-            val previewWidth = 160.dp
+        BoxWithConstraints(Modifier.fillMaxWidth().height(LuminaSize.TrickplayContainerHeight)) {
+            val previewWidth = LuminaSize.TrickplayImageWidth
             val x = (maxWidth * (target.toFloat() / duration).coerceIn(0f, 1f) - previewWidth / 2)
+                // M33C 保留 0.dp：无描边/无位移或计算下限的零值；不建立装饰性零令牌。
+                // M33C 保留 0.dp：无描边/无位移或计算下限的零值；不建立装饰性零令牌。
                 .coerceIn(0.dp, (maxWidth - previewWidth).coerceAtLeast(0.dp))
             Box(
-                Modifier.offset(x = x).width(previewWidth).height(90.dp)
-                    .background(LuminaColors.SurfacePlayerOverlay, RoundedCornerShape(6.dp)),
+                Modifier.offset(x = x).width(previewWidth).height(LuminaSize.TrickplayImageHeight)
+                    .background(LuminaColors.SurfacePlayerOverlay, RoundedCornerShape(LuminaRadius.Badge)),
             ) {
                 AsyncImage(
                     model = frame,
@@ -64,7 +69,7 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
                     fontSize = TypeScale.sp11,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                        .background(LuminaColors.SurfacePlayerTimeLabel).padding(vertical = 3.dp),
+                        .background(LuminaColors.SurfacePlayerTimeLabel).padding(vertical = LuminaSpacing.Caption),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
@@ -76,7 +81,7 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
             color = Color.White.copy(alpha = 0.85f),
             fontSize = TypeScale.sp18,
             maxLines = 1,
-            modifier = Modifier.padding(bottom = 6.dp),
+            modifier = Modifier.padding(bottom = LuminaSpacing.Inline),
         )
     }
     val bufferedPlayerMsForBar = if (activeEngine == "media3") {
@@ -103,7 +108,7 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
         chapters = chapters,
         previewTargetMs = seekPreviewTargetMs,
     )
-    Spacer(Modifier.height(4.dp))
+    Spacer(Modifier.height(LuminaSpacing.Xs))
     if (duration > 0L) {
         Row {
             Text(formatTime(position), color = TextSub, fontSize = TypeScale.sp14)

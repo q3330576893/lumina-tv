@@ -19,6 +19,8 @@ import com.lumina.tv.ui.screens.homeRowLiftSpace
 import com.lumina.tv.ui.theme.MotionSpec
 import com.lumina.tv.ui.theme.Space
 import com.lumina.tv.ui.theme.enterSpring
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
 import java.io.File
 
 /** Execute the production layout modifier; pin 1.24.34 dimensions and home-only focus wiring. */
@@ -67,15 +69,15 @@ object M26Checks {
         check(Space.section == 28.dp)
         val row = block(home, "private fun RowSection(")
         val library = block(home, "private fun HomeLibraryRow(")
-        check("baseWidth: Dp = 170.dp" in row && "aspectRatio: Float = 1.5f" in row)
+        check("baseWidth: Dp = LuminaSize.PosterRowWidth" in row && "aspectRatio: Float = 1.5f" in row && LuminaSize.PosterRowWidth == 170.dp)
         check("topPadding: Dp = Space.section" in row && "titleOverlay: Boolean = false" in row)
-        check("baseWidth = 170.dp, topPadding = 12.dp" in home && "baseWidth = 130.dp" in home)
-        check("rowLayout.rowCardWidth(280.dp)" in library && "rowLayout.rowCardWidth(150.dp)" in library)
+        check("baseWidth = LuminaSize.PosterRowWidth, topPadding = LuminaSpacing.Md" in home && "baseWidth = LuminaSize.FavoritePosterWidth" in home && LuminaSize.PosterRowWidth == 170.dp && LuminaSpacing.Md == 12.dp && LuminaSize.FavoritePosterWidth == 130.dp)
+        check("rowLayout.rowCardWidth(LuminaSize.LibraryRowImageWidth)" in library && "rowLayout.rowCardWidth(LuminaSize.LibraryRowImageHeight)" in library && LuminaSize.LibraryRowImageWidth == 280.dp && LuminaSize.LibraryRowImageHeight == 150.dp)
         val poster = block(source("components/Components.kt"), "fun PosterCard(")
         check(".height(36.dp)" in poster && ".aspectRatio(1f / aspectRatio)" in poster)
         for (owner in listOf(row, library)) {
             check("fontSize = 18.sp" in owner && "lineHeight = 24.sp" in owner)
-            check("bottom = 10.dp" in owner)
+            check("bottom = LuminaSpacing.Compact" in owner && LuminaSpacing.Compact == 10.dp)
         }
 
         var cases = 0

@@ -1,5 +1,9 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.LuminaRadius
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
+import com.lumina.tv.ui.theme.LuminaStroke
 import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.glass.GlassRuntime
 import com.lumina.tv.ui.theme.glass.liquidGlass
@@ -66,7 +70,7 @@ internal fun BoxScope.PlayerPauseIndicator(c: PlayerController) = with(c) {
             imageVector = if (desiredPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             contentDescription = if (desiredPlaying) "暂停" else "播放",
             tint = LuminaColors.TextPlayerIconPrimary,
-            modifier = Modifier.align(Alignment.Center).size(64.dp).alpha(pauseIndicatorAlpha),
+            modifier = Modifier.align(Alignment.Center).size(LuminaSize.IconPlaybackOsd).alpha(pauseIndicatorAlpha),
         )
     }
 
@@ -81,9 +85,9 @@ internal fun BoxScope.PlayerSeekOsd(c: PlayerController) = with(c) {
             fontSize = TypeScale.sp16,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.BottomCenter)
-                .padding(bottom = 132.dp)
-                .background(LuminaColors.BackgroundScrimStrong, RoundedCornerShape(8.dp))
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .padding(bottom = LuminaSpacing.PlayerSeekBottom)
+                .background(LuminaColors.BackgroundScrimStrong, RoundedCornerShape(LuminaRadius.Sm))
+                .padding(horizontal = LuminaSpacing.Content, vertical = LuminaSpacing.Notice),
         )
     }
 
@@ -96,9 +100,9 @@ internal fun BoxScope.PlayerSeekOsd(c: PlayerController) = with(c) {
             if (speedState.boostActive) "3x 快进中 »»" else seekHint.orEmpty(),
             color = TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.Bold,
             modifier = Modifier
-                .padding(top = 24.dp)
-                .background(LuminaColors.BackgroundScrimMedium, RoundedCornerShape(16.dp))
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(top = LuminaSpacing.Xxl)
+                .background(LuminaColors.BackgroundScrimMedium, RoundedCornerShape(LuminaRadius.Lg))
+                .padding(horizontal = LuminaSpacing.Lg, vertical = LuminaSpacing.Sm),
         )
     }
 
@@ -110,9 +114,9 @@ internal fun BoxScope.PlayerExitPrompt(c: PlayerController) = with(c) {
     if (showExitPrompt) {
         Text(
             "再按一次返回退出播放",
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp)
-                .background(LuminaColors.SurfacePlayerResume, RoundedCornerShape(18.dp))
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LuminaSpacing.Xxxl)
+                .background(LuminaColors.SurfacePlayerResume, RoundedCornerShape(LuminaRadius.Poster))
+                .padding(horizontal = LuminaSpacing.Content, vertical = LuminaSpacing.Sm),
             color = TextMain,
             fontSize = TypeScale.sp12,
             maxLines = 1,
@@ -127,35 +131,36 @@ internal fun BoxScope.PlayerVolumeOsd(c: PlayerController) = with(c) {
         visible = volumeOsdVisible,
         enter = fadeIn(),
         exit = fadeOut(),
-        modifier = Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = 32.dp, bottom = 156.dp),
+        modifier = Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = LuminaSpacing.Xxxl, bottom = LuminaSpacing.PlayerVolumeBottom),
     ) {
         Column(
-            Modifier.background(LuminaColors.SurfacePlayerOverlay, RoundedCornerShape(6.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            Modifier.background(LuminaColors.SurfacePlayerOverlay, RoundedCornerShape(LuminaRadius.Badge)).padding(horizontal = LuminaSpacing.Content, vertical = LuminaSpacing.Compact),
+            verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Inline),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact)) {
                 Icon(
                     if (playerVolumePercent == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                     contentDescription = "音量",
                     tint = TextMain,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(LuminaSize.IconMd),
                 )
                 Text("$playerVolumePercent%", color = TextMain, fontSize = TypeScale.sp14, fontWeight = FontWeight.SemiBold)
             }
-            Box(Modifier.width(150.dp).height(4.dp).background(LuminaColors.SurfacePlayerProgressTrack, RoundedCornerShape(2.dp))) {
+            Box(Modifier.width(LuminaSize.VolumeTrackWidth).height(LuminaSize.VolumeTrackHeight).background(LuminaColors.SurfacePlayerProgressTrack, RoundedCornerShape(LuminaRadius.Indicator))) {
                 Box(
                     Modifier.fillMaxWidth(playerVolumePercent / 100f).fillMaxHeight()
-                        .background(Accent, RoundedCornerShape(2.dp)),
+                        .background(Accent, RoundedCornerShape(LuminaRadius.Indicator)),
                 )
             }
         }
     }
     if (passthroughPromptVisible) {
         Box(Modifier.fillMaxSize().background(LuminaColors.BackgroundScrimMedium), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(520.dp).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(8.dp)), corner = 8.dp, fillColor = Color.Transparent) {
+            // M33C 保留 8.dp：保留 M30 调用参数，包括其中的圆角字面量。
+            GlassPanel(Modifier.width(LuminaSize.PlayerDialogWidth).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(8.dp)), corner = LuminaRadius.Sm, fillColor = Color.Transparent) {
                 Text(
                     "当前观测到编码直通路径，音量可能由电视/功放控制；按 OK 尝试其他输出策略",
-                    Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
+                    Modifier.padding(horizontal = LuminaSpacing.Xxl, vertical = LuminaSpacing.PanelLarge),
                     color = TextMain,
                     fontSize = TypeScale.sp16,
                 )
@@ -163,7 +168,7 @@ internal fun BoxScope.PlayerVolumeOsd(c: PlayerController) = with(c) {
         }
     }
     audioDecodeNotice?.let { notice ->
-        Text(notice, Modifier.align(Alignment.BottomEnd).playerOverlayPadding(bottom = 24.dp).background(LuminaColors.SurfacePlayerNotice, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp), color = TextMain, fontSize = TypeScale.sp11)
+        Text(notice, Modifier.align(Alignment.BottomEnd).playerOverlayPadding(bottom = LuminaSpacing.Xxl).background(LuminaColors.SurfacePlayerNotice, RoundedCornerShape(LuminaRadius.Sm)).padding(horizontal = LuminaSpacing.Md, vertical = LuminaSpacing.Sm), color = TextMain, fontSize = TypeScale.sp11)
         LaunchedEffect(notice) { delay(3_000); audioDecodeNotice = null }
     }
 }
@@ -180,28 +185,28 @@ internal fun OsdIconButton(
     onClick: () -> Unit,
 ) {
     FocusSurface(
-        modifier = Modifier.size(36.dp).focusRequester(requester).focusProperties {
+        modifier = Modifier.size(LuminaSize.IconButtonSm).focusRequester(requester).focusProperties {
             this.left = left
             this.right = right
             up = play
             down = play
         },
-        corner = 6.dp,
+        corner = LuminaRadius.Badge,
         scaleTo = 1.15f,
         onFocusChanged = onFocusChanged,
         onClick = onClick,
     ) { focused ->
         Box(
             Modifier.fillMaxSize()
-                .background(if (focused) LuminaColors.SurfacePlayerFocusedFill else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(6.dp))
-                .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier),
+                .background(if (focused) LuminaColors.SurfacePlayerFocusedFill else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(LuminaRadius.Badge))
+                .then(if (focused) Modifier.border(LuminaStroke.Thick, Color.White, RoundedCornerShape(LuminaRadius.Badge)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 icon,
                 contentDescription = description,
                 tint = if (focused) LuminaColors.TextPlayerOnFocused else TextMain,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(LuminaSize.IconAction),
             )
         }
     }

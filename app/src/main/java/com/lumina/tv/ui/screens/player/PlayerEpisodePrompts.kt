@@ -1,5 +1,8 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.LuminaRadius
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
 import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.glass.GlassRuntime
 import com.lumina.tv.ui.theme.glass.liquidGlass
@@ -56,23 +59,25 @@ import androidx.compose.foundation.layout.BoxScope
 internal fun BoxScope.PlayerChapterMenu(c: PlayerController) = with(c) {
     if (chapterPanel && chapters.isNotEmpty()) {
         Box(Modifier.fillMaxSize().background(LuminaColors.BackgroundScrimSubtle), contentAlignment = Alignment.Center) {
-            GlassPanel(Modifier.width(520.dp).heightIn(max = 560.dp).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(20.dp)), corner = 20.dp, fillColor = Color.Transparent) {
-                Column(Modifier.padding(18.dp)) {
+            // M33C 保留 20.dp：保留 M30 调用参数，包括其中的圆角字面量。
+            GlassPanel(Modifier.width(LuminaSize.PlayerDialogWidth).heightIn(max = LuminaSize.ChapterDialogMaxHeight).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(20.dp)), corner = LuminaRadius.Xl, fillColor = Color.Transparent) {
+                Column(Modifier.padding(LuminaSpacing.Panel)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("章节与片段", color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         CtrlButton(Icons.Rounded.Pause, "关闭章节列表") { chapterPanel = false }
                     }
-                    LazyColumn(Modifier.heightIn(max = 470.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // M33C 保留 470.dp：章节列表的一次性滚动高度上限。
+                    LazyColumn(Modifier.heightIn(max = 470.dp), verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Inline)) {
                         items(chapters) { chapter ->
-                            FocusSurface(Modifier.fillMaxWidth().height(42.dp), corner = 8.dp, scaleTo = 1f, onClick = {
+                            FocusSurface(Modifier.fillMaxWidth().height(LuminaSize.DialogButtonHeight), corner = LuminaRadius.Sm, scaleTo = 1f, onClick = {
                                 seekPlayerTo(chapter.startMs, chapter = true)
                                 chapterPanel = false
                                 controlsVisible = true
                             }) { focused ->
-                                Row(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceSubtle, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Row(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceSubtle, RoundedCornerShape(LuminaRadius.Sm)).padding(horizontal = LuminaSpacing.Md), verticalAlignment = Alignment.CenterVertically) {
                                     Text(formatTime(chapter.startMs), color = Accent, fontSize = TypeScale.sp12)
-                                    Spacer(Modifier.width(12.dp))
+                                    Spacer(Modifier.width(LuminaSpacing.Md))
                                     Text(chapter.name, color = TextMain, fontSize = TypeScale.sp12, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Spacer(Modifier.weight(1f))
                                     if (chapter.name.contains(Regex("intro|opening|片头", RegexOption.IGNORE_CASE))) Text("片头", color = TextSub, fontSize = TypeScale.sp10)
@@ -94,44 +99,44 @@ internal fun BoxScope.PlayerNextEpisodePrompt(c: PlayerController) = with(c) {
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
-                .playerOverlayPadding(end = 36.dp, bottom = 96.dp)
-                .background(LuminaColors.SurfacePlayerOverlay, RoundedCornerShape(16.dp))
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .playerOverlayPadding(end = LuminaSpacing.PlayerEdge, bottom = LuminaSpacing.PlayerNoticeBottom)
+                .background(LuminaColors.SurfacePlayerOverlay, RoundedCornerShape(LuminaRadius.Lg))
+                .padding(horizontal = LuminaSpacing.Panel, vertical = LuminaSpacing.Content),
         ) {
             Column {
                 Text(
                     "${creditsCountdown.remainingSeconds} 秒后播放下一集",
                     color = TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(LuminaSpacing.Xs))
                 Text(
                     "第${ne.indexNumber ?: 0}集 · ${ne.name}",
                     color = TextSub, fontSize = TypeScale.sp11, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(LuminaSpacing.Compact))
+                Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                     FocusSurface(
-                        modifier = Modifier.height(34.dp).width(96.dp),
-                        corner = 17.dp, scaleTo = 1.04f,
+                        modifier = Modifier.height(LuminaSize.ChipHeight).width(LuminaSize.ButtonWidth),
+                        corner = LuminaRadius.CompactCapsule, scaleTo = 1.04f,
                         onClick = {
                             switchEpisode(ne)
                         },
                     ) { focused ->
                         Box(
                             Modifier.fillMaxSize().background(
-                                Accent.copy(alpha = if (focused) 1f else 0.9f), RoundedCornerShape(17.dp)
+                                Accent.copy(alpha = if (focused) 1f else 0.9f), RoundedCornerShape(LuminaRadius.CompactCapsule)
                             ),
                             contentAlignment = Alignment.Center,
                         ) { Text("立即播放", color = LuminaColors.TextOnAccent, fontSize = TypeScale.sp12, fontWeight = FontWeight.Bold) }
                     }
                     FocusSurface(
-                        modifier = Modifier.height(34.dp).width(80.dp),
-                        corner = 17.dp, scaleTo = 1.04f,
+                        modifier = Modifier.height(LuminaSize.ChipHeight).width(LuminaSize.DismissButtonWidth),
+                        corner = LuminaRadius.CompactCapsule, scaleTo = 1.04f,
                         onClick = { cancelCreditsCountdown("cancel-button", allowRestart = false) },
                     ) { focused ->
                         Box(
                             Modifier.fillMaxSize().background(
-                                if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised, RoundedCornerShape(17.dp)
+                                if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised, RoundedCornerShape(LuminaRadius.CompactCapsule)
                             ),
                             contentAlignment = Alignment.Center,
                         ) { Text("取消", color = TextMain, fontSize = TypeScale.sp12) }
@@ -212,14 +217,14 @@ internal fun BoxScope.PlayerIntroPrompt(c: PlayerController) = with(c) {
         FocusSurface(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .playerOverlayPadding(end = 36.dp, bottom = 120.dp)
-                .height(40.dp).width(130.dp),
-            corner = 20.dp,
+                .playerOverlayPadding(end = LuminaSpacing.PlayerEdge, bottom = LuminaSpacing.PlayerIntroBottom)
+                .height(LuminaSize.ButtonHeight).width(LuminaSize.PlayerConfirmationWidth),
+            corner = LuminaRadius.Xl,
             onClick = { seekPlayerTo(maxOf(position, introSeconds * 1000L)) },
         ) { focused ->
             Box(
                 Modifier.fillMaxSize().background(
-                    if (focused) LuminaColors.SurfaceSkipPromptFocused else LuminaColors.SurfaceSkipPrompt, RoundedCornerShape(20.dp)
+                    if (focused) LuminaColors.SurfaceSkipPromptFocused else LuminaColors.SurfaceSkipPrompt, RoundedCornerShape(LuminaRadius.Xl)
                 ),
                 contentAlignment = Alignment.Center,
             ) { Text("跳过片头 »", color = TextMain, fontSize = TypeScale.sp13) }

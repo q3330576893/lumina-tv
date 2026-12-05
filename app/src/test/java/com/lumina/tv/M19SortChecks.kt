@@ -1,5 +1,8 @@
 package com.lumina.tv
 
+import androidx.compose.ui.unit.dp
+import com.lumina.tv.ui.theme.LuminaRadius
+import com.lumina.tv.ui.theme.LuminaSize
 import java.io.File
 
 object M19SortChecks {
@@ -14,9 +17,9 @@ object M19SortChecks {
         check(Regex("\\bText\\(").findAll(sort).count() == 1)
         check("\"排序 · \${SORT_LABELS[librarySort] ?: \"默认\"}\"" in sort)
         check("if (gridRefreshing) \" · 刷新中\" else \"\"" in sort)
-        check("heightIn(min = 40.dp, max = 40.dp)" in sort)
+        check("heightIn(min = LuminaSize.ButtonHeight, max = LuminaSize.ButtonHeight)" in sort && LuminaSize.ButtonHeight == 40.dp)
         check("fontSize = TypeScale.sp13" in sort && "maxLines = 1" in sort && "overflow = TextOverflow.Ellipsis" in sort)
-        check("corner = 20.dp, scaleTo = 1.03f" in sort && "width(112.dp)" in sort)
+        check("corner = LuminaRadius.Xl, scaleTo = 1.03f" in sort && "width(LuminaSize.LibrarySortButtonWidth)" in sort && LuminaRadius.Xl == 20.dp && LuminaSize.LibrarySortButtonWidth == 112.dp)
         println("M19-4 PASS source: one Text, refresh suffix, 13sp, 40dp min/max, 20dp corner; existing width and focus scale retained")
         println("M19-4 device screenshot/measured button bounds: NOT_VERIFIED")
     }

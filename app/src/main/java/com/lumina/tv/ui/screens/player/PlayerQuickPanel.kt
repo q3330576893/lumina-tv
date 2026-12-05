@@ -43,6 +43,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.data.LibraryCache
 import com.lumina.tv.ui.components.FocusSurface
+import com.lumina.tv.ui.theme.LuminaRadius
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
+import com.lumina.tv.ui.theme.LuminaStroke
 import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.TextMain
@@ -63,34 +67,35 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
     if (quickPanel != QuickPanel.NONE && controlsVisible && !optionMenu) {
         val triggerFocus = if (quickPanel == QuickPanel.SPEED) speedFocus else episodeFocus
         val speedItemFocuses = remember { SPEEDS.indices.map { if (it == 0) speedFirstFocus else FocusRequester() } }
-        val panelWidth = if (quickPanel == QuickPanel.SPEED) 260.dp else 420.dp
+        val panelWidth = if (quickPanel == QuickPanel.SPEED) LuminaSize.SpeedPanelWidth else LuminaSize.EpisodePanelWidth
         Column(
-            Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = 36.dp, bottom = 164.dp)
-                .width(panelWidth).heightIn(max = 300.dp)
+            Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = LuminaSpacing.PlayerEdge, bottom = LuminaSpacing.PlayerQuickPanelBottom)
+                .width(panelWidth).heightIn(max = LuminaSize.QuickPanelMaxHeight)
+                // M33C 保留 16.dp：保留 M30 调用参数，包括其中的圆角字面量。
                 .liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(16.dp))
-                .padding(14.dp),
+                .padding(LuminaSpacing.Content),
         ) {
             Text(
                 if (quickPanel == QuickPanel.SPEED) "倍速播放" else "选集",
                 color = TextSub,
                 fontSize = TypeScale.sp12,
-                modifier = Modifier.padding(bottom = 10.dp),
+                modifier = Modifier.padding(bottom = LuminaSpacing.Compact),
             )
             if (quickPanel == QuickPanel.SPEED) {
                 LazyColumn(
-                    Modifier.heightIn(max = 250.dp)
+                    Modifier.heightIn(max = LuminaSize.QuickListMaxHeight)
                         .onFocusChanged {
                             if (it.hasFocus) quickContentHasFocus = true
                             else if (quickContentHasFocus) dismissSpeedPanel()
                         }
                         .focusGroup(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Inline),
                 ) {
                     items(SPEEDS.size) { index ->
                         val s = SPEEDS[index]
                         val active = kotlin.math.abs(speedState.userSpeed - s) < 0.01f
                         FocusSurface(
-                            modifier = Modifier.fillMaxWidth().height(36.dp)
+                            modifier = Modifier.fillMaxWidth().height(LuminaSize.CompactButtonHeight)
                                 .focusRequester(speedItemFocuses[index])
                                 .focusProperties {
                                     up = if (index == 0) triggerFocus else FocusRequester.Default
@@ -98,7 +103,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                                     left = playFocus
                                     right = if (item.seriesId != null) episodeFocus else menuFocus
                                 },
-                            corner = 8.dp,
+                            corner = LuminaRadius.Sm,
                             scaleTo = 1.08f,
                             onClick = {
                                 selectUserSpeed(s)
@@ -108,8 +113,8 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                             Box(
                                 Modifier.fillMaxSize().background(
                                     if (active) Accent else if (focused) LuminaColors.SurfacePlayerControlFocused else LuminaColors.SurfacePlayerControl,
-                                    RoundedCornerShape(8.dp),
-                                ).then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier),
+                                    RoundedCornerShape(LuminaRadius.Sm),
+                                ).then(if (focused) Modifier.border(LuminaStroke.Thick, Color.White, RoundedCornerShape(LuminaRadius.Sm)) else Modifier),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
@@ -124,8 +129,8 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
             } else {
                 if (seasons.isNotEmpty()) {
                     LazyRow(
-                        Modifier.fillMaxWidth().height(48.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.fillMaxWidth().height(LuminaSize.ControlRowHeight),
+                        horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         rowItemsIndexed(seasons, key = { _, season -> season.id }) { index, season ->
@@ -133,9 +138,9 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                             val active = season.id == selectedSeasonId
                             var seasonFocused by remember(season.id) { mutableStateOf(false) }
                             Box(
-                                Modifier.height(40.dp)
-                                    .widthIn(min = 64.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                Modifier.height(LuminaSize.ButtonHeight)
+                                    .widthIn(min = LuminaSize.PlayerOptionMinWidth)
+                                    .clip(RoundedCornerShape(LuminaRadius.Sm))
                                     .background(
                                         when {
                                             active -> Accent
@@ -144,9 +149,9 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                                         }
                                     )
                                     .border(
-                                        if (seasonFocused) 2.dp else 1.dp,
+                                        if (seasonFocused) LuminaStroke.Thick else LuminaStroke.Thin,
                                         if (seasonFocused) Color.White else LuminaColors.BorderControl,
-                                        RoundedCornerShape(8.dp),
+                                        RoundedCornerShape(LuminaRadius.Sm),
                                     )
                                     .focusRequester(seasonFocus)
                                     .focusProperties {
@@ -182,7 +187,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                                     fontSize = TypeScale.sp12,
                                     maxLines = 1,
                                     softWrap = false,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    modifier = Modifier.padding(horizontal = LuminaSpacing.Lg),
                                 )
                             }
                         }
@@ -190,22 +195,22 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                 }
                 if (episodesLoadFailed) {
                     FocusSurface(
-                        modifier = Modifier.height(32.dp).fillMaxWidth(),
+                        modifier = Modifier.height(LuminaSize.RetryStripHeight).fillMaxWidth(),
                         focusRequester = episodeRetryFocus,
                         onClick = {
                             seasonChangePendingFocus = true
                             episodeRetry++
                         },
                     ) {
-                        Text("剧集读取失败 · 点此重试", Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = TextMain, fontSize = TypeScale.sp12)
+                        Text("剧集读取失败 · 点此重试", Modifier.padding(horizontal = LuminaSpacing.Compact, vertical = LuminaSpacing.Inline), color = TextMain, fontSize = TypeScale.sp12)
                     }
                 }
                 Box(Modifier.weight(1f, fill = false)) {
                     if (quickEpisodes.isEmpty() && (seasonsLoading || episodesLoading)) {
                         CircularProgressIndicator(
-                            modifier = Modifier.align(Alignment.Center).size(20.dp),
+                            modifier = Modifier.align(Alignment.Center).size(LuminaSize.SpinnerMd),
                             color = Accent,
-                            strokeWidth = 2.dp,
+                            strokeWidth = LuminaStroke.Thick,
                         )
                     } else if (quickEpisodes.isEmpty() && !episodesLoadFailed) {
                         Text(
@@ -217,16 +222,17 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                     } else if (quickEpisodes.isNotEmpty()) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(5),
-                            modifier = Modifier.heightIn(max = if (seasons.isEmpty()) 250.dp else 205.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            // M33C 保留 205.dp：显示季选择行时剧集网格的一次性高度补偿。
+                            modifier = Modifier.heightIn(max = if (seasons.isEmpty()) LuminaSize.QuickListMaxHeight else 205.dp),
+                            horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm),
+                            verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm),
                         ) {
                             gridItemsIndexed(quickEpisodes, key = { _, ep -> ep.id }) { index, ep ->
                                 val episodeFocus = episodeItemFocuses.getOrPut(ep.id) { FocusRequester() }
                                 val active = ep.id == item.id
                                 val episodeEnabled = active || onPlayNext != null
                                 FocusSurface(
-                                    modifier = Modifier.size(width = 64.dp, height = 40.dp)
+                                    modifier = Modifier.size(width = LuminaSize.PlayerOptionMinWidth, height = LuminaSize.ButtonHeight)
                                         .alpha(if (episodeEnabled) 1f else 0.4f)
                                         .focusRequester(episodeFocus)
                                         .focusProperties {
@@ -238,7 +244,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                                             } else FocusRequester.Default
                                             down = if (index / 5 == quickEpisodes.lastIndex / 5) triggerFocus else FocusRequester.Default
                                         },
-                                    corner = 6.dp,
+                                    corner = LuminaRadius.Badge,
                                     scaleTo = 1.08f,
                                     onFocusChanged = { if (it) quickContentHasFocus = true },
                                     onClick = {
@@ -253,8 +259,8 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                                     Box(
                                         Modifier.fillMaxSize().background(
                                             if (active) Accent else if (focused) LuminaColors.SurfacePlayerControlFocused else LuminaColors.SurfacePlayerControl,
-                                            RoundedCornerShape(6.dp),
-                                        ).then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(6.dp)) else Modifier),
+                                            RoundedCornerShape(LuminaRadius.Badge),
+                                        ).then(if (focused) Modifier.border(LuminaStroke.Thick, Color.White, RoundedCornerShape(LuminaRadius.Badge)) else Modifier),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Text(

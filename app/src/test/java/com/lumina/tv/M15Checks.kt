@@ -13,6 +13,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.posterFocusGlow
 import com.lumina.tv.ui.theme.LuminaColors
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
 import java.io.File
 import java.lang.reflect.Proxy
 
@@ -99,7 +101,7 @@ object M15Checks {
         val picker = functionBlock(detail, "private fun PickerDialog(")
         check("Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false))" in picker)
         check("BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center)" in picker)
-        check(".widthIn(max = 560.dp).fillMaxWidth(0.9f).heightIn(max = maxHeight * 0.8f)" in picker)
+        check(".widthIn(max = LuminaSize.DialogMaxWidth).fillMaxWidth(0.9f).heightIn(max = maxHeight * 0.8f)" in picker && LuminaSize.DialogMaxWidth == 560.dp && LuminaSpacing.PageInset == 40.dp)
         check("width(560.dp)" !in picker && "animateContentSize" !in picker && "delay(" !in picker)
         check(".weight(1f, fill = false).verticalScroll(rememberScrollState()).focusGroup()" in picker)
         check("LuminaColors.BackgroundDialogScrim" in picker && "detectTapGestures { onClose() }" in picker)
@@ -111,13 +113,13 @@ object M15Checks {
         check("withFrameNanos { }\n            initialKey?.let { requesters.getValue(it).requestTvFocus() }" in picker)
         val returnFocus = functionBlock(detail, "LaunchedEffect(showSourceMenu)")
         check("delay(120)" in returnFocus && "sourceFocus.requestTvFocus(playFocus)" in returnFocus)
-        val page = detail.substringAfter("Column(Modifier.fillMaxSize().padding(top = TvSafeArea.vertical(40.dp)))")
+        val page = detail.substringAfter("Column(Modifier.fillMaxSize().padding(top = TvSafeArea.vertical(LuminaSpacing.PageInset)))")
             .substringBefore("if (showTrackSheet && it0 != null)")
         for (line in page.lines().filter { "showSourceMenu" in it }) {
             check(line.trim() == "onClick = { showSourceMenu = true },")
         }
         val sourceButton = page.substringAfter("var sourceFocused by remember").substringBefore("// 收藏")
-        check(".height(46.dp)\n                                        .width(46.dp)" in sourceButton)
+        check(".height(LuminaSize.DetailActionSize)\n                                        .width(LuminaSize.DetailActionSize)" in sourceButton && LuminaSize.DetailActionSize == 46.dp)
         check("animateContentSize" !in sourceButton && "if (focused) {" !in sourceButton && "Text(" !in sourceButton)
         check("focusRequester = sourceFocus" in sourceButton && "onFocusChanged = { sourceFocused = it }" in sourceButton)
         println("M15-3 SOURCE PASS: separate Dialog; width cap 560dp then 90% fill; height cap 80%; internal scroll; 180ms fade/scale entry and immediate exit; stable source button; first-item/return focus unchanged")

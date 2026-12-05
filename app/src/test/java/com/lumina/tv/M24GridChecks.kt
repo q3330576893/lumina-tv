@@ -3,6 +3,8 @@ package com.lumina.tv
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.screens.mediaGridCardWidth
 import com.lumina.tv.ui.theme.TvSafeArea
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
 import java.io.File
 import kotlin.math.abs
 
@@ -39,14 +41,14 @@ internal object M24GridChecks {
 
         val home = source("HomeScreen")
         val favoritesSource = source("FavoritesScreen")
-        check(home.split("val horizontalInset = TvSafeArea.horizontal(32.dp)").size - 1 == 2)
+        check(home.split("val horizontalInset = TvSafeArea.horizontal(LuminaSpacing.Xxxl)").size - 1 == 2 && LuminaSpacing.Xxxl == 32.dp)
         for (columns in listOf("libraryGridColumns", "gridColumns")) {
             val grid = home.substringAfter("val $columns = when {").substringBefore("itemsIndexed(")
             check("maxWidth < 1400.dp -> 5" in grid && "maxWidth < 2400.dp -> 7" in grid && "else -> 9" in grid)
-            check("val cardWidth = mediaGridCardWidth(maxWidth, $columns, horizontalInset, 12.dp)" in grid)
+            check("val cardWidth = mediaGridCardWidth(maxWidth, $columns, horizontalInset, LuminaSpacing.Md)" in grid && LuminaSpacing.Md == 12.dp)
             check("start = horizontalInset + gutter, end = horizontalInset + gutter" in grid)
-            check("horizontalArrangement = Arrangement.spacedBy(12.dp)" in grid)
-            check("verticalArrangement = Arrangement.spacedBy(18.dp)" in grid)
+            check("horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md)" in grid && LuminaSpacing.Md == 12.dp)
+            check("verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Panel)" in grid && LuminaSpacing.Panel == 18.dp)
             check("focusGutter(cardWidth, FocusScale.DENSE_GRID)" in grid)
         }
         check("val horizontalInset = TvSafeArea.horizontal(40.dp)" in favoritesSource)
@@ -56,10 +58,10 @@ internal object M24GridChecks {
         check("horizontalArrangement = Arrangement.spacedBy(20.dp)" in favoritesSource)
         check("verticalArrangement = Arrangement.spacedBy(32.dp)" in favoritesSource)
         val adaptive = home.substringAfter("private fun MediaLibrary(").substringBefore("\nprivate fun ")
-        check("GridCells.Adaptive(300.dp)" in adaptive)
-        check("PaddingValues(horizontal = TvSafeArea.horizontal(34.dp), vertical = 16.dp)" in adaptive)
-        check("verticalArrangement = Arrangement.spacedBy(16.dp)" in adaptive)
-        check("horizontalArrangement = Arrangement.spacedBy(16.dp)" in adaptive)
+        check("GridCells.Adaptive(LuminaSize.LibraryCardWidth)" in adaptive && LuminaSize.LibraryCardWidth == 300.dp)
+        check("PaddingValues(horizontal = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), vertical = LuminaSpacing.Lg)" in adaptive && LuminaSpacing.HomePageInset == 34.dp && LuminaSpacing.Lg == 16.dp)
+        check("verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Lg)" in adaptive && LuminaSpacing.Lg == 16.dp)
+        check("horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Lg)" in adaptive && LuminaSpacing.Lg == 16.dp)
         check("32.dp * 2" !in home && "40.dp * 2" !in favoritesSource)
         val addedSafeArea = Regex("(?:\\d+\\.dp\\s*(?:\\*\\s*2\\s*)?\\+\\s*TvSafeArea|TvSafeArea\\.(?:Horizontal|horizontal\\([^)]*\\))\\s*\\+\\s*\\d+\\.dp)")
         check(!addedSafeArea.containsMatchIn(home + favoritesSource))

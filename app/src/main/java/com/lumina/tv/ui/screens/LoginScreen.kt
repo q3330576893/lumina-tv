@@ -106,6 +106,10 @@ import com.lumina.tv.data.remainingBudgetMillis
 import com.lumina.tv.pair.PairConfig
 import com.lumina.tv.ui.components.FocusSurface
 import com.lumina.tv.ui.components.QrCode
+import com.lumina.tv.ui.theme.LuminaRadius
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
+import com.lumina.tv.ui.theme.LuminaStroke
 import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.TypeScale
 import kotlinx.coroutines.launch
@@ -461,6 +465,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (
     )
 
     BoxWithConstraints(Modifier.fillMaxSize().background(LuminaColors.BackgroundLogin)) {
+        // M33C 保留 720.dp：登录单双栏响应式断点。
         val wide = maxWidth >= 720.dp
         PosterBackdrop()
 
@@ -475,25 +480,26 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (
             error = null
             passFocusRequester.requestTvFocus()
         }
+        // M33C 保留 40.dp：登录表单最大高度公式中的视口预留量。
         val maxCardHeight = maxHeight - 40.dp
         val goHome: (() -> Unit)? = if (AppRuntime.session != null) ({ leaveLogin() }) else null
 
         if (wide) {
             Row(
-                Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 22.dp),
+                Modifier.fillMaxSize().padding(horizontal = LuminaSpacing.LoginSection, vertical = LuminaSpacing.PanelLarge),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LoginRail(onHome = goHome, onHelp = { helpOpen = true })
-                Spacer(Modifier.width(30.dp))
+                Spacer(Modifier.width(LuminaSpacing.HeroColumn))
                 BrandHero(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     savedServers = savedServers,
                     onPickServer = { fillFromSaved(it) },
                 )
-                Spacer(Modifier.width(30.dp))
+                Spacer(Modifier.width(LuminaSpacing.HeroColumn))
                 Box(Modifier.weight(0.92f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     LoginCard(
-                        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
+                        modifier = Modifier.widthIn(max = LuminaSize.DialogMaxWidth).fillMaxWidth()
                             .heightIn(max = maxCardHeight).verticalScroll(rememberScrollState()),
                         host = host, onHost = { host = it },
                         port = port, onPort = { port = it.filter(Char::isDigit).take(5) },
@@ -512,7 +518,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (
                 }
             }
         } else {
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 18.dp)) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LuminaSpacing.Xl, vertical = LuminaSpacing.Panel)) {
                 LoginCard(
                     modifier = Modifier.fillMaxWidth(),
                     host = host, onHost = { host = it },
@@ -529,7 +535,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (
                     onRefreshQr = { scope.launch { AppRuntime.refreshPairingUrl(context, force = true) } },
                     passFocus = passFocusRequester,
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(LuminaSpacing.Xxl))
                 BrandHero(
                     modifier = Modifier.fillMaxWidth(),
                     savedServers = savedServers,
@@ -569,8 +575,14 @@ private fun PosterBackdrop() {
                 Brush.linearGradient(listOf(Color(0xFF0B0A16), Color(0xFF141024), LuminaColors.BackgroundLogin)) // 一次性空海报背景装饰，无复用价值，保留起点和中间色原值。
             )
         ) {
+            // M33C 保留 (-120).dp：一次性定位或自绘图形坐标；不并入布局间距。
+            // M33C 保留 (-160).dp：一次性定位或自绘图形坐标；不并入布局间距。
+            // M33C 保留 560.dp：左上背景光斑的一次性绘制范围。
             Box(Modifier.align(Alignment.TopStart).offset(x = (-120).dp, y = (-160).dp).size(560.dp)
                 .background(Brush.radialGradient(listOf(Color(0x243DB8B0), Color.Transparent)))) // 一次性青色光斑装饰，无复用价值，保留原值。
+            // M33C 保留 150.dp：一次性定位或自绘图形坐标；不并入布局间距。
+            // M33C 保留 170.dp：一次性定位或自绘图形坐标；不并入布局间距。
+            // M33C 保留 560.dp：右下背景光斑的一次性绘制范围。
             Box(Modifier.align(Alignment.BottomEnd).offset(x = 150.dp, y = 170.dp).size(560.dp)
                 .background(Brush.radialGradient(listOf(Color(0x2A657DE8), Color.Transparent)))) // 一次性蓝紫光斑装饰，无复用价值，保留原值。
         }
@@ -596,24 +608,25 @@ private fun PosterBackdrop() {
 /** 左侧极简导航条：Logo + 主页 / 帮助 + 版本号，仿 Flux 的悬浮胶囊。 */
 @Composable
 private fun LoginRail(onHome: (() -> Unit)?, onHelp: () -> Unit) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(LuminaRadius.Panel)
     Column(
-        Modifier.width(78.dp).fillMaxHeight()
+        Modifier.width(LuminaSize.LoginRailWidth).fillMaxHeight()
+            // M33C 保留 20.dp：阴影/模糊效果参数不属于本单四类；原样保留。
             .shadow(20.dp, shape, clip = false)
             .clip(shape)
             .background(LuminaColors.SurfaceLoginRail)
-            .border(1.dp, LuminaColors.BorderSubtle, shape)
-            .padding(vertical = 16.dp),
+            .border(LuminaStroke.Thin, LuminaColors.BorderSubtle, shape)
+            .padding(vertical = LuminaSpacing.Lg),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(46.dp).clip(RoundedCornerShape(15.dp))
+            Modifier.size(LuminaSize.LoginLogoSize).clip(RoundedCornerShape(LuminaRadius.SmallCapsule))
                 .background(Brush.linearGradient(listOf(Color(0xFF49C8B7), Color(0xFF657DE8)))), // 一次性 Logo 渐变装饰，无复用价值，保留两个端点原值。
             contentAlignment = Alignment.Center,
         ) { Text("L", color = Color.White, fontSize = TypeScale.sp23, fontWeight = FontWeight.Bold) }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(LuminaSpacing.Xl))
         if (onHome != null) RailItem(Icons.Filled.Home, "主页", onHome)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(LuminaSpacing.Inline))
         RailItem(Icons.Filled.Info, "帮助", onHelp)
         Spacer(Modifier.weight(1f))
         Text("v${com.lumina.tv.BuildConfig.VERSION_NAME}", color = InkSub.copy(alpha = 0.45f), fontSize = TypeScale.sp9)
@@ -623,18 +636,18 @@ private fun LoginRail(onHome: (() -> Unit)?, onHelp: () -> Unit) {
 @Composable
 private fun RailItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     FocusSurface(
-        modifier = Modifier.size(58.dp),
-        corner = 18.dp,
+        modifier = Modifier.size(LuminaSize.LoginRailItemSize),
+        corner = LuminaRadius.Poster,
         scaleTo = 1.06f,
         onClick = onClick,
     ) { focused ->
         Column(
-            Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedSoft else Color.Transparent, RoundedCornerShape(18.dp)),
+            Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedSoft else Color.Transparent, RoundedCornerShape(LuminaRadius.Poster)),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, contentDescription = label, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.height(3.dp))
+            Icon(icon, contentDescription = label, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(LuminaSize.IconAction))
+            Spacer(Modifier.height(LuminaSpacing.Caption))
             Text(label, color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp14)
         }
     }
@@ -648,41 +661,41 @@ private fun BrandHero(
     onPickServer: (SavedServer) -> Unit,
     expand: Boolean = false,
 ) {
-    Column(modifier.padding(horizontal = 6.dp), verticalArrangement = Arrangement.Center) {
+    Column(modifier.padding(horizontal = LuminaSpacing.Inline), verticalArrangement = Arrangement.Center) {
         Text("LUMINA · EMBY", color = VioletBright, fontSize = TypeScale.sp11, letterSpacing = 3.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(LuminaSpacing.Compact))
         Text("Lumina", color = Ink, fontSize = TypeScale.sp44, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(LuminaSpacing.Inline))
         Text("连接你的 Emby 服务器", color = InkSub, fontSize = TypeScale.sp15)
-        Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.height(LuminaSpacing.Panel))
+        Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
             FeaturePill("扫码 30 秒配好")
             FeaturePill("自动探测端口")
         }
         if (savedServers.isNotEmpty()) {
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(LuminaSpacing.LoginSection))
             Text("最近连接", color = InkSub.copy(alpha = 0.9f), fontSize = TypeScale.sp16)
-            Spacer(Modifier.height(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(LuminaSpacing.Sm))
+            Column(verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                 savedServers.sortedByDescending { it.lastUsed }.take(2).forEach { server ->
                     FocusSurface(
-                        modifier = Modifier.widthIn(max = 380.dp).fillMaxWidth().height(52.dp),
-                        corner = 15.dp,
+                        modifier = Modifier.widthIn(max = LuminaSize.SavedServerMaxWidth).fillMaxWidth().height(LuminaSize.LargeControlHeight),
+                        corner = LuminaRadius.SmallCapsule,
                         scaleTo = 1.02f,
                         onClick = { onPickServer(server) },
                     ) { focused ->
                         Row(
                             Modifier.fillMaxSize()
-                                .background(if (focused) LuminaColors.SurfaceControlFocusedSoft else LuminaColors.SurfaceControlBackgroundFaint, RoundedCornerShape(15.dp))
-                                .padding(horizontal = 12.dp),
+                                .background(if (focused) LuminaColors.SurfaceControlFocusedSoft else LuminaColors.SurfaceControlBackgroundFaint, RoundedCornerShape(LuminaRadius.SmallCapsule))
+                                .padding(horizontal = LuminaSpacing.Md),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(
-                                Modifier.size(28.dp).clip(CircleShape)
+                                Modifier.size(LuminaSize.SavedServerAvatarSize).clip(CircleShape)
                                     .background(if (focused) LuminaColors.StateServerBadgeFocused else LuminaColors.SurfaceControlBackgroundEmphasis),
                                 contentAlignment = Alignment.Center,
                             ) { Text("L", color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp13, fontWeight = FontWeight.Bold) }
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(LuminaSpacing.Compact))
                             Column(Modifier.weight(1f)) {
                                 Text(server.name, color = Ink, fontSize = TypeScale.sp13, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
@@ -696,7 +709,7 @@ private fun BrandHero(
                 }
             }
         }
-        if (expand) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(20.dp))
+        if (expand) Spacer(Modifier.weight(1f)) else Spacer(Modifier.height(LuminaSpacing.Xl))
     }
 }
 
@@ -729,7 +742,7 @@ private fun LoginCard(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(LuminaRadius.PanelLarge)
     LaunchedEffect(pairArrivalTick) {
         if (pairArrivalTick > 0) qrOpen = false
         else { delay(150); hostFocusRequester.requestTvFocus() }
@@ -761,33 +774,34 @@ private fun LoginCard(
         }
     }
     Column(
+        // M33C 保留 20.dp：阴影/模糊效果参数不属于本单四类；原样保留。
         modifier.shadow(20.dp, shape, clip = false).clip(shape)
             .background(LuminaColors.SurfaceLoginCard)
-            .border(1.dp, if (cardFocused) LuminaColors.BorderLoginCardFocused else LuminaColors.Border, shape)
+            .border(LuminaStroke.Thin, if (cardFocused) LuminaColors.BorderLoginCardFocused else LuminaColors.Border, shape)
             .onFocusChanged { cardFocused = it.hasFocus }
-            .padding(horizontal = 22.dp, vertical = 18.dp)
+            .padding(horizontal = LuminaSpacing.PanelLarge, vertical = LuminaSpacing.Panel)
             .drawWithContent {
                 drawContent()
-                drawRect(Brush.horizontalGradient(listOf(com.lumina.tv.ui.theme.Accent, com.lumina.tv.ui.theme.Accent2)), size = androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx()))
+                drawRect(Brush.horizontalGradient(listOf(com.lumina.tv.ui.theme.Accent, com.lumina.tv.ui.theme.Accent2)), size = androidx.compose.ui.geometry.Size(size.width, LuminaStroke.Accent.toPx()))
             },
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact),
     ) {
         // 标题 + 扫码
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 Text("连接服务器", color = Ink, fontSize = TypeScale.sp22, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(LuminaSpacing.Caption))
                 Text("输入账号，或扫码从手机同步配置", color = InkSub, fontSize = TypeScale.sp11)
             }
-            FocusSurface(Modifier.height(38.dp), corner = 19.dp, scaleTo = 1.04f, onClick = { qrOpen = true }) { focused ->
+            FocusSurface(Modifier.height(LuminaSize.MenuChipHeight), corner = LuminaRadius.ScanAction, scaleTo = 1.04f, onClick = { qrOpen = true }) { focused ->
                 Row(
-                    Modifier.height(38.dp)
-                        .background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(19.dp))
-                        .padding(horizontal = 14.dp),
+                    Modifier.height(LuminaSize.MenuChipHeight)
+                        .background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.ScanAction))
+                        .padding(horizontal = LuminaSpacing.Content),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.QrCodeScanner, null, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Filled.QrCodeScanner, null, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(LuminaSize.IconSm))
+                    Spacer(Modifier.width(LuminaSpacing.Inline))
                     Text("扫码登录", color = Ink, fontSize = TypeScale.sp14)
                 }
             }
@@ -795,8 +809,8 @@ private fun LoginCard(
 
         pairNotice?.let { notice ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(LuminaColors.StatePairNoticeBackground)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(LuminaRadius.Md)).background(LuminaColors.StatePairNoticeBackground)
+                    .padding(horizontal = LuminaSpacing.Md, vertical = LuminaSpacing.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(notice, color = Ink, fontSize = TypeScale.sp11, modifier = Modifier.weight(1f), maxLines = 2)
@@ -814,16 +828,21 @@ private fun LoginCard(
                 }
             }
             BoxWithConstraints(Modifier.fillMaxSize().background(LuminaColors.BackgroundDialogScrim), contentAlignment = Alignment.Center) {
-                val panelShape = RoundedCornerShape(20.dp)
-                val qrSize = minOf(220.dp, (maxWidth - 88.dp).coerceAtLeast(1.dp))
+                val panelShape = RoundedCornerShape(LuminaRadius.Xl)
+                // M33C 保留 88.dp：二维码可用宽度公式的局部总预留量。
+                // M33C 保留 1.dp：二维码尺寸计算的非零下限。
+                val qrSize = minOf(LuminaSize.QrCodeMaxSize, (maxWidth - 88.dp).coerceAtLeast(1.dp))
                 Column(
-                    Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(20.dp)
+                    Modifier.widthIn(max = LuminaSize.CompactDialogWidth).fillMaxWidth().padding(LuminaSpacing.Xl)
+                        // M33C 保留 40.dp：扫码弹窗最大高度公式中的视口预留量。
+                        // M33C 保留 1.dp：扫码弹窗尺寸计算的非零下限。
                         .heightIn(max = (maxHeight - 40.dp).coerceAtLeast(1.dp))
+                        // M33C 保留 20.dp：阴影/模糊效果参数不属于本单四类；原样保留。
                         .shadow(20.dp, panelShape).clip(panelShape)
-                        .background(LuminaColors.SurfaceLoginDialog).border(1.dp, LuminaColors.BorderDialog, panelShape)
-                        .verticalScroll(rememberScrollState()).padding(18.dp),
+                        .background(LuminaColors.SurfaceLoginDialog).border(LuminaStroke.Thin, LuminaColors.BorderDialog, panelShape)
+                        .verticalScroll(rememberScrollState()).padding(LuminaSpacing.Panel),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact),
                 ) {
                     if (pairingUrl.isNotBlank()) {
                         QrCode(pairingUrl, size = qrSize)
@@ -838,7 +857,7 @@ private fun LoginCard(
                     } else {
                         Text(AppRuntime.pairingError ?: "正在获取局域网配对地址…", color = InkSub, fontSize = TypeScale.sp12)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md)) {
                         TextButton(modifier = Modifier.tvFocusTarget(), onClick = onRefreshQr) {
                             Text(if (pairingUrl.isNotBlank()) "刷新二维码" else "重试", color = VioletBright)
                         }
@@ -852,10 +871,10 @@ private fun LoginCard(
         }
 
         // 协议
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
             Text("协议", color = InkSub, fontSize = TypeScale.sp11)
             listOf("http", "https").forEach { candidate ->
-                FocusSurface(Modifier.width(74.dp).height(34.dp), corner = 17.dp, scaleTo = 1.03f, onClick = { onScheme(candidate) }) { focused ->
+                FocusSurface(Modifier.width(LuminaSize.SchemeChipWidth).height(LuminaSize.ChipHeight), corner = LuminaRadius.CompactCapsule, scaleTo = 1.03f, onClick = { onScheme(candidate) }) { focused ->
                     Box(
                         Modifier.fillMaxSize().background(
                             when {
@@ -863,7 +882,7 @@ private fun LoginCard(
                                 focused -> LuminaColors.SurfaceControlFocused
                                 else -> LuminaColors.SurfaceControlBackgroundSubtle
                             },
-                            RoundedCornerShape(17.dp),
+                            RoundedCornerShape(LuminaRadius.CompactCapsule),
                         ),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -873,34 +892,36 @@ private fun LoginCard(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact)) {
             GlassField(host, { localError = null; hostBad = false; onHost(it) }, "地址（可含 /emby）", Modifier.weight(1f), ImeAction.Next, focusRequester = hostFocusRequester, isError = hostBad)
-            GlassField(port, onPort, "端口", Modifier.width(92.dp), ImeAction.Next, keyboardType = KeyboardType.Number)
+            GlassField(port, onPort, "端口", Modifier.width(LuminaSize.PortFieldWidth), ImeAction.Next, keyboardType = KeyboardType.Number)
         }
         GlassField(user, { localError = null; userBad = false; onUser(it) }, "Emby 用户名", Modifier.fillMaxWidth(), ImeAction.Next, focusRequester = userFocusRequester, isError = userBad)
         GlassField(pass, { localError = null; passBad = false; onPass(it) }, "密码", Modifier.fillMaxWidth(), ImeAction.Done, password = true, onDone = { validateAndSubmit() }, focusRequester = passFocus, isError = passBad)
 
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(LuminaSpacing.Xxs))
         FocusSurface(
-            Modifier.fillMaxWidth().height(50.dp).focusRequester(loginFocusRequester),
-            corner = 25.dp,
+            Modifier.fillMaxWidth().height(LuminaSize.LoginButtonHeight).focusRequester(loginFocusRequester),
+            corner = LuminaRadius.LoginAction,
             scaleTo = 1.02f,
             onClick = { validateAndSubmit() },
         ) { focused ->
             Box(
-                Modifier.fillMaxSize().shadow(if (focused) 18.dp else 0.dp, RoundedCornerShape(25.dp), ambientColor = com.lumina.tv.ui.theme.Accent.copy(alpha = 0.45f), spotColor = com.lumina.tv.ui.theme.Accent.copy(alpha = 0.45f)).background(
+                // M33C 保留 18.dp：阴影/模糊效果参数不属于本单四类；原样保留。
+                // M33C 保留 0.dp：阴影/模糊效果参数不属于本单四类；原样保留。
+                Modifier.fillMaxSize().shadow(if (focused) 18.dp else 0.dp, RoundedCornerShape(LuminaRadius.LoginAction), ambientColor = com.lumina.tv.ui.theme.Accent.copy(alpha = 0.45f), spotColor = com.lumina.tv.ui.theme.Accent.copy(alpha = 0.45f)).background(
                     Brush.horizontalGradient(
                         if (focused) listOf(LuminaColors.StateLoginButtonFocusedStart, LuminaColors.StateLoginButtonFocusedEnd)
                         else listOf(LuminaColors.AccentLoginButtonStart, LuminaColors.AccentLoginButtonEnd)
                     ),
-                    RoundedCornerShape(25.dp),
+                    RoundedCornerShape(LuminaRadius.LoginAction),
                 ),
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(10.dp))
+                        CircularProgressIndicator(Modifier.size(LuminaSize.SpinnerSm), color = Color.White, strokeWidth = LuminaStroke.Thick)
+                        Spacer(Modifier.width(LuminaSpacing.Compact))
                         Text(if (probing) "正在探测服务器…" else "正在登录…", color = Color.White, fontSize = TypeScale.sp13)
                     }
                 } else {
@@ -909,37 +930,37 @@ private fun LoginCard(
             }
         }
 
-        Box(Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(LuminaSize.LoginErrorHeight), contentAlignment = Alignment.CenterStart) {
             val shown = localError ?: error
             if (shown != null) {
                 Text(shown, color = LuminaColors.TextLoginError, fontSize = TypeScale.sp11, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FocusSurface(Modifier.weight(1f).height(34.dp), corner = 17.dp, onClick = onScan) { focused ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
+            FocusSurface(Modifier.weight(1f).height(LuminaSize.ChipHeight), corner = LuminaRadius.CompactCapsule, onClick = onScan) { focused ->
                 Row(
-                    Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceSubtle, RoundedCornerShape(17.dp)),
+                    Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceSubtle, RoundedCornerShape(LuminaRadius.CompactCapsule)),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Filled.QrCodeScanner, null, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Filled.QrCodeScanner, null, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(LuminaSize.IconCompact))
+                    Spacer(Modifier.width(LuminaSpacing.Inline))
                     Text("扫描配置二维码", color = Ink, fontSize = TypeScale.sp14)
                 }
             }
-            FocusSurface(Modifier.width(96.dp).height(34.dp), corner = 17.dp, onClick = onHelp) { focused ->
+            FocusSurface(Modifier.width(LuminaSize.ButtonWidth).height(LuminaSize.ChipHeight), corner = LuminaRadius.CompactCapsule, onClick = onHelp) { focused ->
                 Box(
-                    Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceSubtle, RoundedCornerShape(17.dp)),
+                    Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceSubtle, RoundedCornerShape(LuminaRadius.CompactCapsule)),
                     contentAlignment = Alignment.Center,
                 ) { Text("帮助", color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp14) }
             }
         }
 
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = LuminaSpacing.Xxs), verticalAlignment = Alignment.CenterVertically) {
             Text("v${com.lumina.tv.BuildConfig.VERSION_NAME} · Lumina for Emby", color = InkSub.copy(alpha = 0.55f), fontSize = TypeScale.sp9)
             Spacer(Modifier.weight(1f))
-            Box(Modifier.size(5.dp).background(if (pairingUrl.isNotBlank()) LuminaColors.StateSuccess else LuminaColors.StateInactive, CircleShape))
-            Spacer(Modifier.width(5.dp))
+            Box(Modifier.size(LuminaSize.StatusDotSize).background(if (pairingUrl.isNotBlank()) LuminaColors.StateSuccess else LuminaColors.StateInactive, CircleShape))
+            Spacer(Modifier.width(LuminaSpacing.InlineTight))
             Text(
                 if (pairingUrl.isNotBlank()) "局域网配对就绪" else "局域网未就绪",
                 color = InkSub.copy(alpha = 0.55f), fontSize = TypeScale.sp9,
@@ -962,7 +983,7 @@ private fun GlassField(
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = action),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(LuminaRadius.Card),
         colors = OutlinedTextFieldDefaults.colors(
             focusedTextColor = Ink, unfocusedTextColor = Ink,
             focusedBorderColor = if (isError) LuminaColors.StateFieldError else VioletBright,
@@ -970,7 +991,7 @@ private fun GlassField(
             cursorColor = VioletBright,
             focusedContainerColor = LuminaColors.SurfaceControlBackgroundEmphasis, unfocusedContainerColor = LuminaColors.SurfaceControlBackgroundSubtle,
         ),
-        modifier = modifier.height(52.dp)
+        modifier = modifier.height(LuminaSize.LargeControlHeight)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .onFocusChanged { focused = it.isFocused },
     )
@@ -979,11 +1000,11 @@ private fun GlassField(
 @Composable
 private fun FeaturePill(text: String) {
     Row(
-        Modifier.clip(CircleShape).background(LuminaColors.SurfaceControlBackgroundSubtle).padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.clip(CircleShape).background(LuminaColors.SurfaceControlBackgroundSubtle).padding(horizontal = LuminaSpacing.Compact, vertical = LuminaSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(5.dp).background(Violet, CircleShape))
-        Spacer(Modifier.width(5.dp))
+        Box(Modifier.size(LuminaSize.StatusDotSize).background(Violet, CircleShape))
+        Spacer(Modifier.width(LuminaSpacing.InlineTight))
         Text(text, color = InkSub, fontSize = TypeScale.sp9)
     }
 }

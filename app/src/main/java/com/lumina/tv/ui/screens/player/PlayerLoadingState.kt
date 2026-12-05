@@ -23,7 +23,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.mediaImagePlaceholder
 import com.lumina.tv.ui.components.rememberSizedMediaImage
 import com.lumina.tv.ui.components.rememberMediaImageSize
@@ -32,6 +31,9 @@ import coil.compose.AsyncImage
 import com.lumina.tv.data.LibraryCache
 import com.lumina.tv.data.WideImageCandidate
 import com.lumina.tv.data.wideImageCandidates
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
+import com.lumina.tv.ui.theme.LuminaStroke
 import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
@@ -109,14 +111,14 @@ internal fun BoxScope.PlayerLoadingState(c: PlayerController) = with(c) {
             if (bufferingImage == null) {
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF263142), Color(0xFF10141D))))) // 一次性缺图背景装饰，无复用价值，保留两个渐变端点原值。
                 Text(item.seriesName ?: item.name, color = TextMain, fontSize = TypeScale.sp24, maxLines = 2,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 40.dp))
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = LuminaSpacing.PageInset))
                 Text("暂无横版剧照", color = TextSub, fontSize = TypeScale.sp13,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 40.dp))
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = LuminaSpacing.PageInset))
             }
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Accent, strokeWidth = 2.5.dp, modifier = Modifier.size(36.dp))
-                Spacer(Modifier.height(10.dp))
+                CircularProgressIndicator(color = Accent, strokeWidth = LuminaStroke.Loading, modifier = Modifier.size(LuminaSize.SpinnerLoading))
+                Spacer(Modifier.height(LuminaSpacing.Compact))
                 Text("正在缓冲…", color = TextSub, fontSize = TypeScale.sp12)
             }
         }

@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.mediaImagePlaceholder
 import com.lumina.tv.ui.components.rememberSizedMediaImage
 import coil.compose.AsyncImage
+import com.lumina.tv.ui.theme.LuminaSize
+import com.lumina.tv.ui.theme.LuminaSpacing
 import com.lumina.tv.ui.theme.TypeScale
 import java.util.Locale
 import com.lumina.tv.ui.screens.*
@@ -58,8 +60,9 @@ internal fun BoxScope.PlayerControlsOverlay(c: PlayerController) = with(c) {
             Column(
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    // M33C 保留 16.dp：保留 M30 调用参数，包括其中的圆角字面量。
                     .liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(16.dp))
-                    .playerControlsPadding(horizontal = 36.dp, vertical = 18.dp),
+                    .playerControlsPadding(horizontal = LuminaSpacing.PlayerEdge, vertical = LuminaSpacing.Panel),
             ) {
                 PlayerProgressBar(c)
             }
@@ -88,9 +91,9 @@ internal fun BoxScope.PlayerControlsOverlay(c: PlayerController) = with(c) {
                 ) { dismissSpeedPanel(); togglePlayback() }
             }
 
-            val logoWidth = 320.dp
-            val logoHeight = 52.dp
-            Box(Modifier.align(Alignment.TopStart).playerOverlayPadding(start = 32.dp, top = 24.dp).widthIn(max = logoWidth)) {
+            val logoWidth = LuminaSize.PlayerLogoWidth
+            val logoHeight = LuminaSize.PlayerLogoHeight
+            Box(Modifier.align(Alignment.TopStart).playerOverlayPadding(start = LuminaSpacing.Xxxl, top = LuminaSpacing.Xxl).widthIn(max = logoWidth)) {
                 if (!titleLogo.isNullOrBlank() && !titleLogoFailed) {
                     AsyncImage(
                         model = rememberSizedMediaImage(titleLogo, logoWidth, logoHeight),
@@ -113,7 +116,7 @@ internal fun BoxScope.PlayerControlsOverlay(c: PlayerController) = with(c) {
             }
 
             Column(
-                Modifier.align(Alignment.TopEnd).playerOverlayPadding(top = 24.dp, end = 32.dp),
+                Modifier.align(Alignment.TopEnd).playerOverlayPadding(top = LuminaSpacing.Xxl, end = LuminaSpacing.Xxxl),
                 horizontalAlignment = Alignment.End,
             ) {
                 Text(
@@ -137,8 +140,8 @@ internal fun BoxScope.PlayerControlsOverlay(c: PlayerController) = with(c) {
             }
 
             Row(
-                Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = 36.dp, bottom = 112.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Modifier.align(Alignment.BottomEnd).playerOverlayPadding(end = LuminaSpacing.PlayerEdge, bottom = LuminaSpacing.PlayerActionsBottom),
+                horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val hasEpisodeButton = item.seriesId != null && onPlayNext != null
