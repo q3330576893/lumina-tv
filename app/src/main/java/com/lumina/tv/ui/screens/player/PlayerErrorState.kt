@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
@@ -34,7 +35,6 @@ import com.lumina.tv.ui.components.FocusSurface
 import com.lumina.tv.ui.components.GlassPanel
 import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.TextMain
-import com.lumina.tv.ui.theme.TypeScale
 import com.lumina.tv.ui.screens.*
 import androidx.compose.foundation.layout.BoxScope
 
@@ -45,7 +45,7 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
         Text(
             notice,
             color = LuminaColors.StateWarning,
-            fontSize = TypeScale.sp12,
+            fontSize = LuminaType.Label.fontSize,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LuminaSpacing.PlayerNoticeBottom)
                 .background(LuminaColors.SurfacePlayerNotice, RoundedCornerShape(LuminaRadius.Badge))
                 .padding(horizontal = LuminaSpacing.Md, vertical = LuminaSpacing.Notice),
@@ -58,7 +58,7 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
         Text(
             "当前音轨无音频输出（$codec），按菜单可切换其他音轨",
             color = LuminaColors.StateWarning,
-            fontSize = TypeScale.sp12,
+            fontSize = LuminaType.Label.fontSize,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LuminaSpacing.PlayerSeekBottom)
                 .background(LuminaColors.SurfacePlayerNotice, RoundedCornerShape(LuminaRadius.Badge))
                 .padding(horizontal = LuminaSpacing.Md, vertical = LuminaSpacing.Notice),
@@ -69,7 +69,7 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
 
     error?.let {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text(it, color = LuminaColors.StateError, fontSize = TypeScale.sp14, modifier = Modifier.padding(horizontal = LuminaSpacing.PageInset))
+            Text(it, color = LuminaColors.StateError, fontSize = LuminaType.Body.fontSize, modifier = Modifier.padding(horizontal = LuminaSpacing.PageInset))
             if (bufferingTimedOut || error != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact)) {
                 FocusSurface(Modifier.width(LuminaSize.PlayerRecoveryWidth).height(LuminaSize.ButtonHeight), corner = LuminaRadius.Xl, onClick = {
@@ -79,7 +79,7 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
                     requestPlaybackReload(sessionGeneration)
                 }) { focused ->
                     Box(Modifier.fillMaxSize().background(if (focused) Accent.copy(alpha = .9f) else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(LuminaRadius.Xl)), contentAlignment = Alignment.Center) {
-                        Text("重试", color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = TypeScale.sp12)
+                        Text("重试", color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 if (mediaSources.size > 1) {
@@ -107,7 +107,7 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
                         }
                     }) { focused ->
                         Box(Modifier.fillMaxSize().background(if (focused) Accent.copy(alpha = .9f) else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(LuminaRadius.Xl)), contentAlignment = Alignment.Center) {
-                            Text("换源", color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = TypeScale.sp12)
+                            Text("换源", color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = LuminaType.Label.fontSize)
                         }
                     }
                 }
@@ -119,13 +119,13 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
                     requestPlaybackReload(sessionGeneration)
                 }) { focused ->
                     Box(Modifier.fillMaxSize().background(if (focused) Accent.copy(alpha = .9f) else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(LuminaRadius.Xl)), contentAlignment = Alignment.Center) {
-                        Text("立即切换转码", color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = TypeScale.sp12)
+                        Text("立即切换转码", color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 }
                 FocusSurface(Modifier.width(LuminaSize.DiagnosticButtonWidth).height(LuminaSize.ButtonHeight), corner = LuminaRadius.Xl, onClick = { showDiagExport = true }) { focused ->
                     Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(LuminaRadius.Xl)), contentAlignment = Alignment.Center) {
-                        Text("导出诊断包", color = if (focused) Accent else TextMain, fontSize = TypeScale.sp12)
+                        Text("导出诊断包", color = if (focused) Accent else TextMain, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 }
@@ -142,7 +142,7 @@ internal fun PlayerMpvConfirmation(c: PlayerController) = with(c) {
             // M33C 保留 18.dp：保留 M30 调用参数，包括其中的圆角字面量。
             GlassPanel(Modifier.width(LuminaSize.CompactDialogWidth).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(18.dp)), corner = LuminaRadius.Poster, fillColor = Color.Transparent) {
                 Column(Modifier.padding(LuminaSpacing.Xxl), verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Lg)) {
-                    Text("Media3 无法播放该片，是否尝试 mpv 内核？", color = TextMain, fontSize = TypeScale.sp17)
+                    Text("Media3 无法播放该片，是否尝试 mpv 内核？", color = TextMain, fontSize = LuminaType.ActionTitle.fontSize)
                     Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md)) {
                         FocusSurface(Modifier.width(LuminaSize.PlayerConfirmationWidth).height(LuminaSize.DialogButtonHeight), corner = LuminaRadius.Control, onClick = {
                             engineSwitchTrace.add("user-confirmed-mpv")

@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
@@ -50,7 +51,6 @@ import com.lumina.tv.ui.components.FocusSurface
 import com.lumina.tv.ui.components.GlassPanel
 import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.TextMain
-import com.lumina.tv.ui.theme.TypeScale
 import kotlinx.coroutines.delay
 import com.lumina.tv.ui.screens.*
 import androidx.compose.foundation.layout.BoxScope
@@ -82,7 +82,7 @@ internal fun BoxScope.PlayerSeekOsd(c: PlayerController) = with(c) {
         Text(
             seekHint.orEmpty(),
             color = Color.White,
-            fontSize = TypeScale.sp16,
+            fontSize = LuminaType.Title.fontSize,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .padding(bottom = LuminaSpacing.PlayerSeekBottom)
@@ -98,7 +98,7 @@ internal fun BoxScope.PlayerSeekOsd(c: PlayerController) = with(c) {
     ) {
         Text(
             if (speedState.boostActive) "3x 快进中 »»" else seekHint.orEmpty(),
-            color = TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.Bold,
+            color = TextMain, fontSize = LuminaType.BodySmall.fontSize, fontWeight = FontWeight.Bold,
             modifier = Modifier
                 .padding(top = LuminaSpacing.Xxl)
                 .background(LuminaColors.BackgroundScrimMedium, RoundedCornerShape(LuminaRadius.Lg))
@@ -118,7 +118,7 @@ internal fun BoxScope.PlayerExitPrompt(c: PlayerController) = with(c) {
                 .background(LuminaColors.SurfacePlayerResume, RoundedCornerShape(LuminaRadius.Poster))
                 .padding(horizontal = LuminaSpacing.Content, vertical = LuminaSpacing.Sm),
             color = TextMain,
-            fontSize = TypeScale.sp12,
+            fontSize = LuminaType.Label.fontSize,
             maxLines = 1,
         )
     }
@@ -144,7 +144,7 @@ internal fun BoxScope.PlayerVolumeOsd(c: PlayerController) = with(c) {
                     tint = TextMain,
                     modifier = Modifier.size(LuminaSize.IconMd),
                 )
-                Text("$playerVolumePercent%", color = TextMain, fontSize = TypeScale.sp14, fontWeight = FontWeight.SemiBold)
+                Text("$playerVolumePercent%", color = TextMain, fontSize = LuminaType.Body.fontSize, fontWeight = FontWeight.SemiBold)
             }
             Box(Modifier.width(LuminaSize.VolumeTrackWidth).height(LuminaSize.VolumeTrackHeight).background(LuminaColors.SurfacePlayerProgressTrack, RoundedCornerShape(LuminaRadius.Indicator))) {
                 Box(
@@ -162,13 +162,13 @@ internal fun BoxScope.PlayerVolumeOsd(c: PlayerController) = with(c) {
                     "当前观测到编码直通路径，音量可能由电视/功放控制；按 OK 尝试其他输出策略",
                     Modifier.padding(horizontal = LuminaSpacing.Xxl, vertical = LuminaSpacing.PanelLarge),
                     color = TextMain,
-                    fontSize = TypeScale.sp16,
+                    fontSize = LuminaType.Title.fontSize,
                 )
             }
         }
     }
     audioDecodeNotice?.let { notice ->
-        Text(notice, Modifier.align(Alignment.BottomEnd).playerOverlayPadding(bottom = LuminaSpacing.Xxl).background(LuminaColors.SurfacePlayerNotice, RoundedCornerShape(LuminaRadius.Sm)).padding(horizontal = LuminaSpacing.Md, vertical = LuminaSpacing.Sm), color = TextMain, fontSize = TypeScale.sp11)
+        Text(notice, Modifier.align(Alignment.BottomEnd).playerOverlayPadding(bottom = LuminaSpacing.Xxl).background(LuminaColors.SurfacePlayerNotice, RoundedCornerShape(LuminaRadius.Sm)).padding(horizontal = LuminaSpacing.Md, vertical = LuminaSpacing.Sm), color = TextMain, fontSize = LuminaType.Label.fontSize)
         LaunchedEffect(notice) { delay(3_000); audioDecodeNotice = null }
     }
 }

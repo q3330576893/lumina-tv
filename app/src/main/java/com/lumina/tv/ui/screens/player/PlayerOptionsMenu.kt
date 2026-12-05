@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
@@ -54,7 +55,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -200,7 +200,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
         GlassPanel(Modifier.width(LuminaSize.PlayerMenuWidth).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(22.dp)), corner = LuminaRadius.Dialog, fillColor = Color.Transparent) {
             Column(Modifier.padding(LuminaSpacing.PanelLarge)) {
                 TvHintBar("上下键切换轨道 · 返回键关闭面板")
-                Text("播放选项", color = TextMain, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("播放选项", color = TextMain, fontSize = LuminaType.Title.fontSize, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(LuminaSpacing.Content))
 
                 Row(
@@ -245,7 +245,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                                         selected -> Accent
                                         else -> TextSub
                                     },
-                                    fontSize = 14.sp,
+                                    fontSize = LuminaType.Body.fontSize,
                                     fontWeight = if (selected || focused) FontWeight.SemiBold else FontWeight.Normal,
                                 )
                                 Spacer(Modifier.height(LuminaSpacing.InlineTight))
@@ -446,7 +446,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     Modifier.fillMaxWidth().height(LuminaSize.MenuChipHeight).background(LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.Control)),
                 ) {
                     Row(Modifier.fillMaxSize().padding(horizontal = LuminaSpacing.Md), verticalAlignment = Alignment.CenterVertically) {
-                        Text("播放内核", color = TextSub, fontSize = 12.sp)
+                        Text("播放内核", color = TextSub, fontSize = LuminaType.Label.fontSize)
                         Spacer(Modifier.weight(1f))
                         Text("M3（当前设备仅支持此内核）", color = TextSub, fontSize = TvTypeFloor.Secondary)
                     }
@@ -463,9 +463,9 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         ).padding(horizontal = LuminaSpacing.Md),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("播放内核", color = if (focused) Accent else TextMain, fontSize = 12.sp)
+                        Text("播放内核", color = if (focused) Accent else TextMain, fontSize = LuminaType.Label.fontSize)
                         Spacer(Modifier.weight(1f))
-                        Text(if (activeEngine == "mpv") "mpv" else "M3", color = TextSub, fontSize = 12.sp)
+                        Text(if (activeEngine == "mpv") "mpv" else "M3", color = TextSub, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 Spacer(Modifier.height(LuminaSpacing.Compact))
@@ -513,7 +513,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                                     Text(
                                         s.displayLabel + (hint.label?.let { "  ·  $it" } ?: "") + if (active) "  ✓" else "",
                                         color = if (active) LuminaColors.TextOnAccent else TextMain,
-                                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                        fontSize = LuminaType.Label.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -602,7 +602,7 @@ private fun MenuChip(
             Text(
                 label,
                 color = if (focused || active) LuminaColors.TextOnAccent else if (enabled) TextMain else TextSub.copy(alpha = 0.55f),
-                fontSize = 12.sp,
+                fontSize = LuminaType.Label.fontSize,
                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = LuminaSpacing.Sm),
             )

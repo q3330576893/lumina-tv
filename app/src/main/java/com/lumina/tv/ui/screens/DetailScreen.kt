@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
@@ -164,7 +165,6 @@ import com.lumina.tv.ui.theme.GlassStrong
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
-import com.lumina.tv.ui.theme.TypeScale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
@@ -1146,7 +1146,7 @@ fun DetailScreen(
             LoadingView(text = "\u672a\u627e\u5230\u8be5\u5185\u5bb9")
         } else if (loadFailed) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("\u52a0\u8f7d\u5931\u8d25", color = TextMain, fontSize = TypeScale.sp16)
+                Text("\u52a0\u8f7d\u5931\u8d25", color = TextMain, fontSize = LuminaType.Title.fontSize)
                 Spacer(Modifier.height(LuminaSpacing.Content))
                 // M33C 保留 156.dp：详情加载失败重试按钮的一次性文案宽度。
                 FocusSurface(Modifier.width(156.dp).height(LuminaSize.DialogButtonHeight), corner = LuminaRadius.Md, requestFocus = true, onClick = {
@@ -1155,7 +1155,7 @@ fun DetailScreen(
                     detailRetry++
                 }) { focused ->
                     Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.Md)), contentAlignment = Alignment.Center) {
-                        Text("\u70b9\u51fb\u91cd\u8bd5", color = TextMain, fontSize = TypeScale.sp13)
+                        Text("\u70b9\u51fb\u91cd\u8bd5", color = TextMain, fontSize = LuminaType.BodySmall.fontSize)
                     }
                 }
             }
@@ -1183,7 +1183,7 @@ fun DetailScreen(
                     Column(Modifier.weight(1f).padding(top = LuminaSpacing.HeroColumn)) {
                         Text(
                             if (it0.type == "Episode" && it0.name.isNotBlank()) it0.name else it0.seriesName ?: it0.name,
-                            color = TextMain, fontSize = TypeScale.sp32, fontWeight = FontWeight.Bold,
+                            color = TextMain, fontSize = LuminaType.DetailTitle.fontSize, fontWeight = FontWeight.Bold,
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                             style = androidx.compose.ui.text.TextStyle(shadow = Shadow(LuminaColors.TextTitleShadow, Offset(2f, 3f), 8f)),
                         )
@@ -1208,7 +1208,7 @@ fun DetailScreen(
                             )
                         }
                         if (infoParts.isNotEmpty()) {
-                            Text(infoParts.joinToString("   "), color = TextSub, fontSize = TypeScale.sp12)
+                            Text(infoParts.joinToString("   "), color = TextSub, fontSize = LuminaType.Label.fontSize)
                         }
                         mdb?.let { ratings ->
                             val ratingLine = listOfNotNull(
@@ -1217,7 +1217,7 @@ fun DetailScreen(
                                 ratings.metacritic?.takeIf { it > 0 }?.let { "MC $it" },
                                 ratings.trakt?.takeIf { it > 0 }?.let { "Trakt $it" },
                             ).joinToString(" · ")
-                            if (ratingLine.isNotBlank()) Text(ratingLine, color = TextSub, fontSize = TypeScale.sp11)
+                            if (ratingLine.isNotBlank()) Text(ratingLine, color = TextSub, fontSize = LuminaType.Label.fontSize)
                         }
                         val badgeSource = sources.firstOrNull { it.id == selectedSourceId } ?: sources.firstOrNull()
                         val topBadges = badgeSource?.let { source ->
@@ -1235,7 +1235,7 @@ fun DetailScreen(
                             Text(
                                 "DV 原片可能触发电视切换显示模式",
                                 color = TextSub,
-                                fontSize = TypeScale.sp10,
+                                fontSize = LuminaType.Label.fontSize,
                                 modifier = Modifier.padding(top = LuminaSpacing.InlineTight),
                             )
                         }
@@ -1258,7 +1258,7 @@ fun DetailScreen(
                                     .focusable(),
                             ) {
                                 Text(
-                                    it, color = LuminaColors.TextOverview, fontSize = TypeScale.sp13, lineHeight = 21.sp,
+                                    it, color = LuminaColors.TextOverview, fontSize = LuminaType.OverviewSmall.fontSize, lineHeight = LuminaType.OverviewSmall.lineHeight,
                                     maxLines = if (overviewExpanded) Int.MAX_VALUE else 4,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth().padding(end = LuminaSpacing.PageInset),
@@ -1268,7 +1268,7 @@ fun DetailScreen(
                                     Text(
                                         if (overviewExpanded) "收起" else "展开",
                                         color = LuminaColors.TextOverview,
-                                        fontSize = TypeScale.sp11,
+                                        fontSize = LuminaType.Label.fontSize,
                                         modifier = Modifier.align(Alignment.CenterEnd).padding(end = LuminaSpacing.Sm),
                                     )
                                 }
@@ -1307,7 +1307,7 @@ fun DetailScreen(
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, null, tint = LuminaColors.TextOnAccent, modifier = Modifier.size(LuminaSize.IconAction))
                                     Spacer(Modifier.width(LuminaSpacing.Inline))
-                                    Text(if (playAction.resolving) "解析单集…" else "播放", color = LuminaColors.TextOnAccent, fontSize = TypeScale.sp17, fontWeight = FontWeight.Bold)
+                                    Text(if (playAction.resolving) "解析单集…" else "播放", color = LuminaColors.TextOnAccent, fontSize = LuminaType.ActionTitle.fontSize, fontWeight = FontWeight.Bold)
                                 }
                             }
                             if (it0.positionTicks > 0L) {
@@ -1334,7 +1334,7 @@ fun DetailScreen(
                                             ),
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Text("从头播放", color = Color.White, fontSize = TypeScale.sp14)
+                                        Text("从头播放", color = Color.White, fontSize = LuminaType.Body.fontSize)
                                     }
                                 }
                             }
@@ -1445,7 +1445,7 @@ fun DetailScreen(
                                 ) {
                                     Icon(Icons.Rounded.ArrowBack, null, tint = TextMain, modifier = Modifier.size(LuminaSize.IconIntermediate))
                                     Spacer(Modifier.width(LuminaSpacing.Inline))
-                                    Text("返回", color = TextMain, fontSize = TypeScale.sp15)
+                                    Text("返回", color = TextMain, fontSize = LuminaType.BodyLarge.fontSize)
                                 }
                             }
                         }
@@ -1454,7 +1454,7 @@ fun DetailScreen(
 
                 if (seasons.isNotEmpty()) {
                     Spacer(Modifier.height(LuminaSpacing.Panel))
-                    Text("季数与剧集", color = TextMain, fontSize = TypeScale.sp18, fontWeight = FontWeight.Medium)
+                    Text("季数与剧集", color = TextMain, fontSize = LuminaType.SectionTitle.fontSize, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(LuminaSpacing.Md))
                     LazyRow(modifier = Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact)) {
                         items(seasons, key = { it.id }) { s ->
@@ -1482,7 +1482,7 @@ fun DetailScreen(
                                     Text(
                                         s.name,
                                         color = if (active) Accent else TextMain,
-                                        fontSize = TypeScale.sp12,
+                                        fontSize = LuminaType.Label.fontSize,
                                     )
                                 }
                             }
@@ -1496,13 +1496,13 @@ fun DetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm),
                         ) {
                             CircularProgressIndicator(Modifier.size(LuminaSize.SpinnerSm), color = Accent, strokeWidth = LuminaStroke.Thick)
-                            Text("季目录加载中", color = TextSub, fontSize = TypeScale.sp12)
+                            Text("季目录加载中", color = TextSub, fontSize = LuminaType.Label.fontSize)
                         }
                         SeasonDirectoryStatus.FAILURE -> Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact),
                         ) {
-                            Text("季目录读取失败，请重试", color = TextSub, fontSize = TypeScale.sp12)
+                            Text("季目录读取失败，请重试", color = TextSub, fontSize = LuminaType.Label.fontSize)
                             FocusSurface(
                                 Modifier.height(LuminaSize.CompactButtonHeight).width(LuminaSize.RetryButtonWidth), corner = LuminaRadius.Control, scaleTo = 1.04f,
                                 onClick = {
@@ -1513,10 +1513,10 @@ fun DetailScreen(
                                 Box(
                                     Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised),
                                     contentAlignment = Alignment.Center,
-                                ) { Text("重试", color = TextMain, fontSize = TypeScale.sp12) }
+                                ) { Text("重试", color = TextMain, fontSize = LuminaType.Label.fontSize) }
                             }
                         }
-                        SeasonDirectoryStatus.EMPTY -> Text("暂无季目录", color = TextSub, fontSize = TypeScale.sp12)
+                        SeasonDirectoryStatus.EMPTY -> Text("暂无季目录", color = TextSub, fontSize = LuminaType.Label.fontSize)
                         SeasonDirectoryStatus.SUCCESS -> Unit
                     }
                 }
@@ -1528,7 +1528,7 @@ fun DetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm),
                     ) {
                         CircularProgressIndicator(Modifier.size(LuminaSize.SpinnerSm), color = Accent, strokeWidth = LuminaStroke.Thick)
-                        Text("剧集加载中", color = TextSub, fontSize = TypeScale.sp12)
+                        Text("剧集加载中", color = TextSub, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 if (episodes.isNotEmpty()) {
@@ -1545,7 +1545,7 @@ fun DetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact),
                     ) {
-                        Text("剧集读取失败，请重试", color = TextSub, fontSize = TypeScale.sp12)
+                        Text("剧集读取失败，请重试", color = TextSub, fontSize = LuminaType.Label.fontSize)
                         FocusSurface(
                             Modifier.height(LuminaSize.CompactButtonHeight).width(LuminaSize.RetryButtonWidth), corner = LuminaRadius.Control, scaleTo = 1.04f,
                             onClick = {
@@ -1557,17 +1557,17 @@ fun DetailScreen(
                             Box(
                                 Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised),
                                 contentAlignment = Alignment.Center,
-                            ) { Text("重试", color = TextMain, fontSize = TypeScale.sp12) }
+                            ) { Text("重试", color = TextMain, fontSize = LuminaType.Label.fontSize) }
                         }
                     }
                 } else if (!episodeLoading && episodes.isEmpty() && selectedSeason != null) {
-                    Text("本季暂无剧集", color = TextSub, fontSize = TypeScale.sp12, modifier = Modifier.padding(top = LuminaSpacing.Md))
+                    Text("本季暂无剧集", color = TextSub, fontSize = LuminaType.Label.fontSize, modifier = Modifier.padding(top = LuminaSpacing.Md))
                 }
                 // Uses the same non-null snapshot as the poster.
                 val cast = detailCastEntries(it0.people)
                 if (cast.isNotEmpty()) {
                     Spacer(Modifier.height(LuminaSpacing.PanelLarge))
-                    Text("演职人员", color = TextMain, fontSize = TypeScale.sp18, fontWeight = FontWeight.Medium)
+                    Text("演职人员", color = TextMain, fontSize = LuminaType.SectionTitle.fontSize, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(LuminaSpacing.Md))
                     LazyRow(modifier = Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md)) {
                         items(cast, key = ::detailPersonKey) { person ->
@@ -1577,7 +1577,7 @@ fun DetailScreen(
                 }
 
                 Spacer(Modifier.height(LuminaSpacing.Xxl))
-                Text("相关推荐", color = TextMain, fontSize = TypeScale.sp18, fontWeight = FontWeight.Medium)
+                Text("相关推荐", color = TextMain, fontSize = LuminaType.SectionTitle.fontSize, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(LuminaSpacing.Md))
                 if (similarLoading) {
                     Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Content)) {
@@ -1589,7 +1589,7 @@ fun DetailScreen(
                 } else if (similar.isEmpty()) {
                     Text(
                         "暂无相关推荐",
-                        color = TextSub, fontSize = TypeScale.sp12,
+                        color = TextSub, fontSize = LuminaType.Label.fontSize,
                         modifier = Modifier.padding(vertical = LuminaSpacing.Inline),
                     )
                 } else {
@@ -1644,7 +1644,7 @@ fun DetailScreen(
                 )
                 if (providerLinks.isNotEmpty()) {
                     Spacer(Modifier.height(LuminaSpacing.Xxl))
-                    Text("外部链接", color = TextMain, fontSize = TypeScale.sp18, fontWeight = FontWeight.Medium)
+                    Text("外部链接", color = TextMain, fontSize = LuminaType.SectionTitle.fontSize, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(LuminaSpacing.Md))
                     val uriHandler = LocalUriHandler.current
                     Row(
@@ -1684,7 +1684,7 @@ fun DetailScreen(
                                             .then(if (index == 0) Modifier.aspectRatio(190.24f / 81.52f) else Modifier.aspectRatio(1f))
                                             .graphicsLayer { alpha = if (focused) 1f else 0.85f },
                                     )
-                                    Text(label, color = if (focused) Color.White else LuminaColors.TextEmphasis, fontSize = TypeScale.sp12, fontWeight = FontWeight.Medium, letterSpacing = 0.96.sp)
+                                    Text(label, color = if (focused) Color.White else LuminaColors.TextEmphasis, fontSize = LuminaType.Label.fontSize, fontWeight = FontWeight.Medium, letterSpacing = 0.96.sp)
                                 }
                             }
                         }
@@ -1827,12 +1827,12 @@ private fun PersonCard(person: MediaPerson, imageUrl: String?) {
                         contentDescription = person.name, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().clip(CircleShape))
                 } else {
-                    Text(person.name.take(1), color = Accent, fontSize = TypeScale.sp28, fontWeight = FontWeight.Bold)
+                    Text(person.name.take(1), color = Accent, fontSize = LuminaType.Display.fontSize, fontWeight = FontWeight.Bold)
                 }
             }
             Spacer(Modifier.height(LuminaSpacing.Notice))
-            Text(person.name, color = Color.White.copy(alpha = 0.9f), fontSize = TypeScale.sp12, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(person.role ?: person.type ?: "演职人员", color = Color.White.copy(alpha = 0.6f), fontSize = TypeScale.sp14, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(person.name, color = Color.White.copy(alpha = 0.9f), fontSize = LuminaType.Label.fontSize, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(person.role ?: person.type ?: "演职人员", color = Color.White.copy(alpha = 0.6f), fontSize = LuminaType.Body.fontSize, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
       }
     }
@@ -1892,10 +1892,10 @@ private fun PickerDialog(
                 // M33C 保留 22.dp：保留 M30 调用参数，包括其中的圆角字面量。
                 GlassPanel(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { } }.liquidGlass(shape = RoundedCornerShape(22.dp)), corner = LuminaRadius.Dialog, fillColor = Color.Transparent) {
                     Column(Modifier.padding(LuminaSpacing.PanelLarge)) {
-                        Text(title, color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)
+                        Text(title, color = TextMain, fontSize = LuminaType.Title.fontSize, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(LuminaSpacing.Content))
-                        if (loading) Text("正在读取列表…", color = TextSub, fontSize = TypeScale.sp12)
-                        else if (options.isEmpty()) Text("没有可选项", color = TextSub, fontSize = TypeScale.sp12)
+                        if (loading) Text("正在读取列表…", color = TextSub, fontSize = LuminaType.Label.fontSize)
+                        else if (options.isEmpty()) Text("没有可选项", color = TextSub, fontSize = LuminaType.Label.fontSize)
                         Column(
                             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).focusGroup(),
                             verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Inline),
@@ -1916,7 +1916,7 @@ private fun PickerDialog(
                                         Row(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.Md)).padding(horizontal = LuminaSpacing.Content), verticalAlignment = Alignment.CenterVertically) {
                                             Icon(if (id == currentKey) Icons.Rounded.CheckCircle else Icons.Rounded.Layers, null, tint = if (id == currentKey) Accent else TextSub, modifier = Modifier.size(LuminaSize.IconSm))
                                             Spacer(Modifier.width(LuminaSpacing.Compact))
-                                            Text(label, color = TextMain, fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(label, color = TextMain, fontSize = LuminaType.BodySmall.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                 }
@@ -1933,8 +1933,8 @@ private fun PickerDialog(
 private fun SettingRow(label: String, value: String, enabled: Boolean = true, onClick: () -> Unit) {
     FocusSurface(Modifier.fillMaxWidth().height(LuminaSize.LargeControlHeight), corner = LuminaRadius.Control, scaleTo = 1f, enabled = enabled, onClick = onClick) { focused ->
         Row(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.Control)).padding(horizontal = LuminaSpacing.Content), verticalAlignment = Alignment.CenterVertically) {
-            Text("$label：$value", color = if (enabled) TextMain else TextSub.copy(alpha = 0.65f), fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("›", color = if (enabled) Accent else TextSub.copy(alpha = 0.5f), fontSize = TypeScale.sp20)
+            Text("$label：$value", color = if (enabled) TextMain else TextSub.copy(alpha = 0.65f), fontSize = LuminaType.BodySmall.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("›", color = if (enabled) Accent else TextSub.copy(alpha = 0.5f), fontSize = LuminaType.Heading.fontSize)
         }
     }
 }
@@ -1986,15 +1986,15 @@ private fun MediaInfoSection(source: MediaSource, expanded: Boolean, onToggle: (
             Modifier.fillMaxSize().padding(horizontal = LuminaSpacing.Content),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("媒体信息", color = TextMain, fontSize = TypeScale.sp18, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text("媒体信息", color = TextMain, fontSize = LuminaType.SectionTitle.fontSize, fontWeight = FontWeight.Bold, maxLines = 1)
             Spacer(Modifier.width(LuminaSpacing.Md))
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Inline), verticalAlignment = Alignment.CenterVertically) {
                 summaryBadges.forEach { SpecBadge(it) }
                 if (summaryBadges.isEmpty()) {
-                    if (technicalSummary.isNotBlank()) Text(technicalSummary, color = if (hasFocus) TextMain.copy(alpha = 0.92f) else TextSub, fontSize = TypeScale.sp12, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (technicalSummary.isNotBlank()) Text(technicalSummary, color = if (hasFocus) TextMain.copy(alpha = 0.92f) else TextSub, fontSize = LuminaType.Label.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Text(if (expanded) "收起" else "展开", color = TextSub, fontSize = TypeScale.sp14)
+            Text(if (expanded) "收起" else "展开", color = TextSub, fontSize = LuminaType.Body.fontSize)
             Spacer(Modifier.width(LuminaSpacing.Inline))
             Icon(if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = if (hasFocus) Accent else TextSub, modifier = Modifier.size(LuminaSize.IconIntermediate))
         }
@@ -2062,8 +2062,8 @@ private fun MediaGlassCard(title: String, icon: ImageVector, count: String?, mod
                     Icon(icon, null, tint = LuminaColors.TextEmphasis, modifier = Modifier.size(13.dp))
                 }
                 Spacer(Modifier.width(LuminaSpacing.Sm))
-                Text(title, color = LuminaColors.TextPrimary, fontSize = TypeScale.sp13, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                count?.let { Text(it, color = LuminaColors.TextMuted, fontSize = TypeScale.sp11) }
+                Text(title, color = LuminaColors.TextPrimary, fontSize = LuminaType.BodySmall.fontSize, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                count?.let { Text(it, color = LuminaColors.TextMuted, fontSize = LuminaType.Label.fontSize) }
             }
             Spacer(Modifier.height(LuminaSpacing.Compact))
             content()
@@ -2077,8 +2077,8 @@ private fun DetailRows(rows: List<Pair<String, String>>) {
         rows.forEachIndexed { index, (label, value) ->
             Row(Modifier.fillMaxWidth().height(LuminaSize.MediaInfoRowHeight), verticalAlignment = Alignment.CenterVertically) {
                 // M33C 保留 72.dp：媒体信息键名列的一次性对齐宽度。
-                Text(label, color = LuminaColors.TextTertiary, fontSize = TypeScale.sp14, modifier = Modifier.width(72.dp))
-                Text(value, color = LuminaColors.TextPrimary, fontSize = TypeScale.sp13, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(label, color = LuminaColors.TextTertiary, fontSize = LuminaType.Body.fontSize, modifier = Modifier.width(72.dp))
+                Text(value, color = LuminaColors.TextPrimary, fontSize = LuminaType.BodySmall.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
             if (index < rows.lastIndex) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = LuminaSpacing.Md).height(LuminaStroke.Hairline).background(GlassLine))
@@ -2238,12 +2238,12 @@ private fun TrackSheet(
                     .padding(LuminaSpacing.Panel),
                 verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact),
             ) {
-                Text("播放设置", color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)
+                Text("播放设置", color = TextMain, fontSize = LuminaType.Title.fontSize, fontWeight = FontWeight.SemiBold)
                 content()
                 Spacer(Modifier.height(LuminaSpacing.Xxs))
                 FocusSurface(Modifier.fillMaxWidth().height(LuminaSize.MenuRowHeight), corner = LuminaRadius.Dialog, requestFocus = true, onClick = onDismiss) { focused ->
                     Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.Dialog)), contentAlignment = Alignment.Center) {
-                        Text("完成", color = TextMain, fontSize = TypeScale.sp13)
+                        Text("完成", color = TextMain, fontSize = LuminaType.BodySmall.fontSize)
                     }
                 }
             }
@@ -2298,7 +2298,7 @@ private fun EpisodeCard(ep: MediaItem, url: String?, onClick: () -> Unit) {
                             .clip(RoundedCornerShape(LuminaRadius.Badge)).background(Color.Black.copy(alpha = 0.55f))
                             .padding(horizontal = LuminaSpacing.Inline, vertical = LuminaSpacing.Xxs),
                     ) {
-                        Text("第 ${episodeNumber} 集", color = Color.White.copy(alpha = 0.9f), fontSize = TypeScale.sp11, maxLines = 1)
+                        Text("第 ${episodeNumber} 集", color = Color.White.copy(alpha = 0.9f), fontSize = LuminaType.Label.fontSize, maxLines = 1)
                     }
                 }
                 ep.runtimeTicks?.takeIf { it > 0L }?.let { ticks ->
@@ -2308,7 +2308,7 @@ private fun EpisodeCard(ep: MediaItem, url: String?, onClick: () -> Unit) {
                         duration,
                         modifier = Modifier.align(Alignment.BottomEnd).padding(LuminaSpacing.Inline)
                             .clip(RoundedCornerShape(LuminaRadius.Xs)).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = LuminaSpacing.InlineTight, vertical = LuminaSpacing.Xxs),
-                        color = Color.White.copy(alpha = 0.7f), fontSize = TypeScale.sp10, maxLines = 1,
+                        color = Color.White.copy(alpha = 0.7f), fontSize = LuminaType.Label.fontSize, maxLines = 1,
                     )
                 }
             }
@@ -2316,7 +2316,7 @@ private fun EpisodeCard(ep: MediaItem, url: String?, onClick: () -> Unit) {
                 Spacer(Modifier.height(LuminaSpacing.Inline))
                 Text(
                     ep.name, color = TextMain.copy(alpha = if (focused) 1f else 0.9f),
-                    fontSize = TypeScale.sp12, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = LuminaType.Label.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }

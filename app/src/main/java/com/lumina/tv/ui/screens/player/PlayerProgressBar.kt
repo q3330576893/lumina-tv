@@ -25,13 +25,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.mediaImagePlaceholder
 import coil.compose.AsyncImage
+import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
 import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
-import com.lumina.tv.ui.theme.TypeScale
 import com.lumina.tv.ui.screens.*
 import androidx.compose.foundation.layout.ColumnScope
 
@@ -66,7 +66,7 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
                 Text(
                     formatTime(target),
                     color = TextMain,
-                    fontSize = TypeScale.sp11,
+                    fontSize = LuminaType.Label.fontSize,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .background(LuminaColors.SurfacePlayerTimeLabel).padding(vertical = LuminaSpacing.Caption),
@@ -79,7 +79,7 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
         Text(
             "第 ${item.indexNumber} 集",
             color = Color.White.copy(alpha = 0.85f),
-            fontSize = TypeScale.sp18,
+            fontSize = LuminaType.SectionTitle.fontSize,
             maxLines = 1,
             modifier = Modifier.padding(bottom = LuminaSpacing.Inline),
         )
@@ -111,15 +111,15 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
     Spacer(Modifier.height(LuminaSpacing.Xs))
     if (duration > 0L) {
         Row {
-            Text(formatTime(position), color = TextSub, fontSize = TypeScale.sp14)
+            Text(formatTime(position), color = TextSub, fontSize = LuminaType.Body.fontSize)
             Spacer(Modifier.weight(1f))
             Text(
                 "-" + formatTime((duration - position).coerceAtLeast(0L)),
                 color = TextSub,
-                fontSize = TypeScale.sp14,
+                fontSize = LuminaType.Body.fontSize,
             )
         }
     } else {
-        Text("直播", color = TextSub, fontSize = TypeScale.sp14)
+        Text("直播", color = TextSub, fontSize = LuminaType.Body.fontSize)
     }
 }

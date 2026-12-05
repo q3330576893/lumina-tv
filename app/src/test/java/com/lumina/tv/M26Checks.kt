@@ -1,5 +1,6 @@
 package com.lumina.tv
 
+import com.lumina.tv.ui.theme.LuminaType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.layout.AlignmentLine
@@ -76,7 +77,7 @@ object M26Checks {
         val poster = block(source("components/Components.kt"), "fun PosterCard(")
         check(".height(36.dp)" in poster && ".aspectRatio(1f / aspectRatio)" in poster)
         for (owner in listOf(row, library)) {
-            check("fontSize = 18.sp" in owner && "lineHeight = 24.sp" in owner)
+            check("fontSize = LuminaType.SectionTitle.fontSize" in owner && "lineHeight = LuminaType.SectionTitle.lineHeight" in owner && LuminaType.SectionTitle.fontSize.value == 18f && LuminaType.SectionTitle.lineHeight.value == 24f)
             check("bottom = LuminaSpacing.Compact" in owner && LuminaSpacing.Compact == 10.dp)
         }
 

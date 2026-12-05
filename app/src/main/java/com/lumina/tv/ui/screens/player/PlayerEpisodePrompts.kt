@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
@@ -51,7 +52,6 @@ import com.lumina.tv.ui.components.GlassPanel
 import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
-import com.lumina.tv.ui.theme.TypeScale
 import com.lumina.tv.ui.screens.*
 import androidx.compose.foundation.layout.BoxScope
 
@@ -63,7 +63,7 @@ internal fun BoxScope.PlayerChapterMenu(c: PlayerController) = with(c) {
             GlassPanel(Modifier.width(LuminaSize.PlayerDialogWidth).heightIn(max = LuminaSize.ChapterDialogMaxHeight).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(20.dp)), corner = LuminaRadius.Xl, fillColor = Color.Transparent) {
                 Column(Modifier.padding(LuminaSpacing.Panel)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("章节与片段", color = TextMain, fontSize = TypeScale.sp16, fontWeight = FontWeight.SemiBold)
+                        Text("章节与片段", color = TextMain, fontSize = LuminaType.Title.fontSize, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
                         CtrlButton(Icons.Rounded.Pause, "关闭章节列表") { chapterPanel = false }
                     }
@@ -76,12 +76,12 @@ internal fun BoxScope.PlayerChapterMenu(c: PlayerController) = with(c) {
                                 controlsVisible = true
                             }) { focused ->
                                 Row(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceSubtle, RoundedCornerShape(LuminaRadius.Sm)).padding(horizontal = LuminaSpacing.Md), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(formatTime(chapter.startMs), color = Accent, fontSize = TypeScale.sp12)
+                                    Text(formatTime(chapter.startMs), color = Accent, fontSize = LuminaType.Label.fontSize)
                                     Spacer(Modifier.width(LuminaSpacing.Md))
-                                    Text(chapter.name, color = TextMain, fontSize = TypeScale.sp12, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(chapter.name, color = TextMain, fontSize = LuminaType.Label.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Spacer(Modifier.weight(1f))
-                                    if (chapter.name.contains(Regex("intro|opening|片头", RegexOption.IGNORE_CASE))) Text("片头", color = TextSub, fontSize = TypeScale.sp10)
-                                    if (chapter.name.contains(Regex("credit|ending|片尾|字幕", RegexOption.IGNORE_CASE))) Text("片尾", color = TextSub, fontSize = TypeScale.sp10)
+                                    if (chapter.name.contains(Regex("intro|opening|片头", RegexOption.IGNORE_CASE))) Text("片头", color = TextSub, fontSize = LuminaType.Label.fontSize)
+                                    if (chapter.name.contains(Regex("credit|ending|片尾|字幕", RegexOption.IGNORE_CASE))) Text("片尾", color = TextSub, fontSize = LuminaType.Label.fontSize)
                                 }
                             }
                         }
@@ -106,12 +106,12 @@ internal fun BoxScope.PlayerNextEpisodePrompt(c: PlayerController) = with(c) {
             Column {
                 Text(
                     "${creditsCountdown.remainingSeconds} 秒后播放下一集",
-                    color = TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.SemiBold,
+                    color = TextMain, fontSize = LuminaType.BodySmall.fontSize, fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(LuminaSpacing.Xs))
                 Text(
                     "第${ne.indexNumber ?: 0}集 · ${ne.name}",
-                    color = TextSub, fontSize = TypeScale.sp11, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = TextSub, fontSize = LuminaType.Label.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(LuminaSpacing.Compact))
                 Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
@@ -127,7 +127,7 @@ internal fun BoxScope.PlayerNextEpisodePrompt(c: PlayerController) = with(c) {
                                 Accent.copy(alpha = if (focused) 1f else 0.9f), RoundedCornerShape(LuminaRadius.CompactCapsule)
                             ),
                             contentAlignment = Alignment.Center,
-                        ) { Text("立即播放", color = LuminaColors.TextOnAccent, fontSize = TypeScale.sp12, fontWeight = FontWeight.Bold) }
+                        ) { Text("立即播放", color = LuminaColors.TextOnAccent, fontSize = LuminaType.Label.fontSize, fontWeight = FontWeight.Bold) }
                     }
                     FocusSurface(
                         modifier = Modifier.height(LuminaSize.ChipHeight).width(LuminaSize.DismissButtonWidth),
@@ -139,7 +139,7 @@ internal fun BoxScope.PlayerNextEpisodePrompt(c: PlayerController) = with(c) {
                                 if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised, RoundedCornerShape(LuminaRadius.CompactCapsule)
                             ),
                             contentAlignment = Alignment.Center,
-                        ) { Text("取消", color = TextMain, fontSize = TypeScale.sp12) }
+                        ) { Text("取消", color = TextMain, fontSize = LuminaType.Label.fontSize) }
                     }
                 }
             }
@@ -227,7 +227,7 @@ internal fun BoxScope.PlayerIntroPrompt(c: PlayerController) = with(c) {
                     if (focused) LuminaColors.SurfaceSkipPromptFocused else LuminaColors.SurfaceSkipPrompt, RoundedCornerShape(LuminaRadius.Xl)
                 ),
                 contentAlignment = Alignment.Center,
-            ) { Text("跳过片头 »", color = TextMain, fontSize = TypeScale.sp13) }
+            ) { Text("跳过片头 »", color = TextMain, fontSize = LuminaType.BodySmall.fontSize) }
         }
     }
 

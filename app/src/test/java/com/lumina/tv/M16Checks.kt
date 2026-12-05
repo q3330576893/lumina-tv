@@ -1,5 +1,6 @@
 package com.lumina.tv
 
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
@@ -53,12 +54,27 @@ object M16Checks {
         close(TvTypeFloor.Body.value, 14f)
         close(TvTypeFloor.Secondary.value, 12f)
         close(TvTypeFloor.NeverBelow.value, 12f)
-        listOf(TypeScale.sp9, TypeScale.sp10, TypeScale.sp11, TypeScale.caption.fontSize).forEach { check(it.value >= 12f) }
+        val styles = LuminaType::class.java.declaredMethods
+            .filter { it.parameterCount == 0 && it.returnType == TextStyle::class.java }
+            .associate { it.name.removePrefix("get") to (it.invoke(LuminaType) as TextStyle) }
+        (listOf(TypeScale.sp9, TypeScale.sp10, TypeScale.sp11, TypeScale.caption.fontSize) +
+            styles.filterKeys { it != "Caption" }.values.map { it.fontSize }).forEach { check(it.value >= 12f) }
         val violations = ui.walkTopDown().filter { it.extension == "kt" }.flatMap { file ->
-            Regex("fontSize\\s*=\\s*([0-9.]+)\\.sp").findAll(file.readText())
+            val text = file.readText()
+            // Only the exact reserved Caption declaration may be below 12sp. Current
+            // cards still use 12sp aliases; adopting Caption is a separate visual change.
+            val floorText = if (file == ui.resolve("theme/LuminaType.kt")) {
+                text.replace("val Caption = TextStyle(fontSize = 11.sp, lineHeight = 14.sp)", "")
+            } else text
+            val literals = Regex("""fontSize\s*=\s*([0-9.]+)\.sp""").findAll(floorText)
                 .filter { it.groupValues[1].toFloat() < 12f }.map { file.path + ":" + it.value }
+            val references = Regex("""\bLuminaType\.(\w+)""").findAll(text)
+                .filter { styles.getValue(it.groupValues[1]).fontSize.value < 12f }
+                .map { file.path + ":" + it.value }
+            literals + references
         }.toList()
-        check(violations.isEmpty()) { violations.joinToString() }
+        check(violations.isEmpty() && LuminaType.Caption.fontSize.value == 11f &&
+            LuminaType.Caption.lineHeight.value == 14f) { violations.joinToString() }
         val chip = source("screens/SearchScreen.kt").substringAfter("private fun FilterChip(")
         check("fontSize = TvTypeFloor.Body" in chip && "heightIn(min = 32.dp)" in chip && "widthIn(min = 54.dp)" in chip)
         check("maxLines = maxLines, overflow = TextOverflow.Ellipsis" in chip)
@@ -68,7 +84,7 @@ object M16Checks {
         check("maxLines = 1" in poster && "overflow = TextOverflow.Ellipsis" in poster)
         val settings = source("screens/settings/SettingsTokens.kt")
         check("GroupLabelSize = TypeScale.sp16" in settings && "RowTitleSize = TypeScale.sp16" in settings)
-        println("M16-2 PASS ui literal violations=0; 9/10/11 aliases=12sp; chip=14sp natural min bounds; poster title=14sp/20sp in 26dp; settings titles=16sp")
+        println("M16-2 PASS ui literal/token violations=0; reserved Caption=11sp/14sp without consumers; 9/10/11 aliases=12sp; chip=14sp natural min bounds; poster title=14sp/20sp in 26dp; settings titles=16sp")
     }
 
     private fun widths() {

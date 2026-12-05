@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.data.LibraryCache
 import com.lumina.tv.ui.components.FocusSurface
+import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
@@ -51,7 +52,6 @@ import com.lumina.tv.ui.theme.LuminaColors
 import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
-import com.lumina.tv.ui.theme.TypeScale
 import com.lumina.tv.ui.screens.*
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.getValue
@@ -78,7 +78,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
             Text(
                 if (quickPanel == QuickPanel.SPEED) "倍速播放" else "选集",
                 color = TextSub,
-                fontSize = TypeScale.sp12,
+                fontSize = LuminaType.Label.fontSize,
                 modifier = Modifier.padding(bottom = LuminaSpacing.Compact),
             )
             if (quickPanel == QuickPanel.SPEED) {
@@ -120,7 +120,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                                 Text(
                                     if (s == 1f) "1.0x" else "${s}x",
                                     color = if (active) LuminaColors.TextOnAccent else TextMain,
-                                    fontSize = TypeScale.sp13,
+                                    fontSize = LuminaType.BodySmall.fontSize,
                                 )
                             }
                         }
@@ -184,7 +184,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                                 Text(
                                     season.name,
                                     color = if (active) LuminaColors.TextOnAccent else TextMain,
-                                    fontSize = TypeScale.sp12,
+                                    fontSize = LuminaType.Label.fontSize,
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier.padding(horizontal = LuminaSpacing.Lg),
@@ -202,7 +202,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                             episodeRetry++
                         },
                     ) {
-                        Text("剧集读取失败 · 点此重试", Modifier.padding(horizontal = LuminaSpacing.Compact, vertical = LuminaSpacing.Inline), color = TextMain, fontSize = TypeScale.sp12)
+                        Text("剧集读取失败 · 点此重试", Modifier.padding(horizontal = LuminaSpacing.Compact, vertical = LuminaSpacing.Inline), color = TextMain, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 Box(Modifier.weight(1f, fill = false)) {
@@ -216,7 +216,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                         Text(
                             "本季暂无集数",
                             color = TextSub,
-                            fontSize = TypeScale.sp12,
+                            fontSize = LuminaType.Label.fontSize,
                             modifier = Modifier.align(Alignment.Center),
                         )
                     } else if (quickEpisodes.isNotEmpty()) {
@@ -266,7 +266,7 @@ internal fun BoxScope.PlayerQuickPanel(c: PlayerController) = with(c) {
                                         Text(
                                             ep.indexNumber?.toString() ?: "-",
                                             color = if (active) LuminaColors.TextOnAccent else TextMain,
-                                            fontSize = TypeScale.sp12,
+                                            fontSize = LuminaType.Label.fontSize,
                                             maxLines = 1,
                                             textAlign = TextAlign.Center,
                                         )

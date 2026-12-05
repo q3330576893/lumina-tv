@@ -8,6 +8,7 @@ import com.lumina.tv.ui.components.TvFocusBoundary
 
 import com.lumina.tv.ui.components.requestTvFocus
 
+import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
@@ -185,7 +186,6 @@ import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
 import com.lumina.tv.ui.theme.Space
 import com.lumina.tv.ui.theme.ShapeScale
-import com.lumina.tv.ui.theme.TypeScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import com.lumina.tv.ui.theme.glass.LocalGlassBackdrop
@@ -953,13 +953,13 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("点击任意位置重试", color = Accent, fontSize = TypeScale.sp13)
+                    Text("点击任意位置重试", color = Accent, fontSize = LuminaType.BodySmall.fontSize)
                     Spacer(Modifier.height(LuminaSpacing.Inline))
-                    Text("加载失败：$error", color = TextSub, fontSize = TypeScale.sp13)
+                    Text("加载失败：$error", color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
                     Spacer(Modifier.height(LuminaSpacing.Inline))
-                    Text("服务器：${AppRuntime.session?.baseUrl}", color = TextSub.copy(alpha = 0.6f), fontSize = TypeScale.sp11)
+                    Text("服务器：${AppRuntime.session?.baseUrl}", color = TextSub.copy(alpha = 0.6f), fontSize = LuminaType.Label.fontSize)
                     AppRuntime.client?.lastApiFailure?.let { failure ->
-                        Text("诊断：$failure", color = TextSub.copy(alpha = 0.6f), fontSize = TypeScale.sp10, maxLines = 2)
+                        Text("诊断：$failure", color = TextSub.copy(alpha = 0.6f), fontSize = LuminaType.Label.fontSize, maxLines = 2)
                     }
                 }
                 tab == HomeTab.Recommend -> BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
@@ -1029,7 +1029,7 @@ fun HomeScreen(
                                         .background(if (focused) LuminaColors.SurfaceControlFocusedSoft else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.PanelLarge)),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text("还没有观看记录 · 去媒体库逛逛", color = TextMain, fontSize = TypeScale.sp13)
+                                    Text("还没有观看记录 · 去媒体库逛逛", color = TextMain, fontSize = LuminaType.BodySmall.fontSize)
                                 }
                             }
                         }
@@ -1098,18 +1098,18 @@ fun HomeScreen(
                                 Modifier.fillMaxSize().then(if (focused) Modifier.border(LuminaStroke.Thin, Accent, CircleShape) else Modifier),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text("‹", color = if (focused) Accent else TextMain, fontSize = TypeScale.sp20, fontWeight = FontWeight.Medium)
+                                Text("‹", color = if (focused) Accent else TextMain, fontSize = LuminaType.Heading.fontSize, fontWeight = FontWeight.Medium)
                             }
                         }
                         Spacer(Modifier.width(LuminaSpacing.Lg))
                         Column(Modifier.widthIn(max = LuminaSize.LibraryTitleMaxWidth)) {
                             Text(
                                 selectedLibrary?.name.orEmpty(),
-                                color = TextMain, fontSize = TypeScale.sp24, fontWeight = FontWeight.Medium,
+                                color = TextMain, fontSize = LuminaType.PageTitle.fontSize, fontWeight = FontWeight.Medium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Text(if (librarySort == "random") "随机固定样本 · ${gridItems.size}/最多 50 部（非全库）"
-                                else libraryTotalCount?.let { "共 $it 部" } ?: "已加载 ${gridItems.size} 部", color = TextMain.copy(alpha = 0.6f), fontSize = TypeScale.sp11)
+                                else libraryTotalCount?.let { "共 $it 部" } ?: "已加载 ${gridItems.size} 部", color = TextMain.copy(alpha = 0.6f), fontSize = LuminaType.Label.fontSize)
                         }
                         Spacer(Modifier.weight(1f))
                         Box {
@@ -1132,7 +1132,7 @@ fun HomeScreen(
                                 ) {
                                     Text(
                                         "排序 · ${SORT_LABELS[librarySort] ?: "默认"}" + if (gridRefreshing) " · 刷新中" else "",
-                                        fontSize = TypeScale.sp13,
+                                        fontSize = LuminaType.BodySmall.fontSize,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (focused) Accent else TextMain,
                                         maxLines = 1,
@@ -1185,8 +1185,8 @@ fun HomeScreen(
                                                     .padding(horizontal = LuminaSpacing.Panel),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text(if (selected) "✓" else "", color = Accent, fontSize = TypeScale.sp14, modifier = Modifier.width(LuminaSize.MenuCheckWidth))
-                                                Text(label, color = if (itemFocused || selected) TextMain else TextSub, fontSize = TypeScale.sp14)
+                                                Text(if (selected) "✓" else "", color = Accent, fontSize = LuminaType.Body.fontSize, modifier = Modifier.width(LuminaSize.MenuCheckWidth))
+                                                Text(label, color = if (itemFocused || selected) TextMain else TextSub, fontSize = LuminaType.Body.fontSize)
                                             }
                                         }
                                         Box(Modifier.fillMaxWidth().padding(horizontal = LuminaSpacing.Md, vertical = LuminaSpacing.Xs).height(LuminaStroke.Thin).background(LuminaColors.Divider))
@@ -1215,8 +1215,8 @@ fun HomeScreen(
                                                     .padding(horizontal = LuminaSpacing.Panel),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text(if (selected) "✓" else "", color = Accent, fontSize = TypeScale.sp14, modifier = Modifier.width(LuminaSize.MenuCheckWidth))
-                                                Text(label, color = if (orderFocused || selected) TextMain else TextSub, fontSize = TypeScale.sp14)
+                                                Text(if (selected) "✓" else "", color = Accent, fontSize = LuminaType.Body.fontSize, modifier = Modifier.width(LuminaSize.MenuCheckWidth))
+                                                Text(label, color = if (orderFocused || selected) TextMain else TextSub, fontSize = LuminaType.Body.fontSize)
                                             }
                                         }
                                     }
@@ -1226,10 +1226,10 @@ fun HomeScreen(
                     }
                     if (gridLoading && gridItems.isEmpty()) HomeRowSkeleton(selectedLibrary?.name.orEmpty())
                     else if (libraryError != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("读取失败：${libraryError}", color = TextSub, fontSize = TypeScale.sp13)
+                        Text("读取失败：${libraryError}", color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
                     }
                     else if (gridItems.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("此媒体库暂无内容", color = TextSub, fontSize = TypeScale.sp13)
+                        Text("此媒体库暂无内容", color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
                     }
                     else BoxWithConstraints {
                         val libraryGridColumns = when {
@@ -1292,7 +1292,7 @@ fun HomeScreen(
                                     onClick = { gridRetryRequested++ },
                                 ) { focused ->
                                     Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlBackgroundRaised else Color.Transparent), contentAlignment = Alignment.Center) {
-                                        Text("加载失败，按 OK 重试", color = TextMain, fontSize = TypeScale.sp13)
+                                        Text("加载失败，按 OK 重试", color = TextMain, fontSize = LuminaType.BodySmall.fontSize)
                                     }
                                 }
                             }
@@ -1301,7 +1301,7 @@ fun HomeScreen(
                 }
                 gridLoading -> LoadingView(text = "正在加载…")
                 gridItems.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("这里还没有内容", color = TextSub, fontSize = TypeScale.sp13)
+                    Text("这里还没有内容", color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
                 }
                 else -> BoxWithConstraints {
                     val gridColumns = when {
@@ -1363,7 +1363,7 @@ fun HomeScreen(
             Text(
                 "离线，显示上次内容",
                 color = LuminaColors.TextOfflineNotice,
-                fontSize = TypeScale.sp11,
+                fontSize = LuminaType.Label.fontSize,
                 modifier = Modifier.align(Alignment.TopEnd).zIndex(3f).padding(top = TvSafeArea.vertical(LuminaSpacing.Panel), end = TvSafeArea.horizontal(LuminaSpacing.HomePageInset)),
             )
         }
@@ -1421,7 +1421,7 @@ fun HomeScreen(
                 text = {
                     Column {
                         Text("《${item.name}》")
-                        Text("只从这一行移除，不影响播放记录", color = TextSub, fontSize = TypeScale.sp12)
+                        Text("只从这一行移除，不影响播放记录", color = TextSub, fontSize = LuminaType.Label.fontSize)
                     }
                 },
                 confirmButton = {
@@ -1551,7 +1551,7 @@ private fun ServerCapsule(
                         ?: AppRuntime.session?.serverName ?: "Emby",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = LuminaSpacing.Panel).align(Alignment.Center),
                     color = Color.White.copy(alpha = 0.94f),
-                    fontSize = 13.5.sp,
+                    fontSize = LuminaType.NavLabel.fontSize,
                     fontWeight = FontWeight.Medium,
                     letterSpacing = 0.2.sp,
                     textAlign = TextAlign.Center,
@@ -1590,14 +1590,14 @@ private fun ServerCapsule(
                     ) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = LuminaSpacing.Compact, vertical = LuminaSpacing.Sm), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(LuminaSize.ServerAvatarSize).clip(RoundedCornerShape(LuminaRadius.CompactCapsule)).background(LuminaColors.SurfaceServerBadge), contentAlignment = Alignment.Center) {
-                                Text("L", color = Accent, fontSize = TypeScale.sp17, fontWeight = FontWeight.Black)
+                                Text("L", color = Accent, fontSize = LuminaType.ActionTitle.fontSize, fontWeight = FontWeight.Black)
                             }
                             Spacer(Modifier.width(LuminaSpacing.Compact))
                             Column {
-                                Text("当前服务器", color = TextSub, fontSize = TypeScale.sp9)
+                                Text("当前服务器", color = TextSub, fontSize = LuminaType.Label.fontSize)
                                 Text(
                                     AppRuntime.session?.userName ?: "未登录",
-                                    color = TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.SemiBold,
+                                    color = TextMain, fontSize = LuminaType.BodySmall.fontSize, fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -1647,7 +1647,7 @@ private fun ServerCapsule(
                                                 if (current) "✓ ${server.name}" else server.name,
                                                 modifier = Modifier.weight(1f),
                                                 color = if (current) Accent else TextMain,
-                                                fontSize = TypeScale.sp13,
+                                                fontSize = LuminaType.BodySmall.fontSize,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -1655,7 +1655,7 @@ private fun ServerCapsule(
                                             Text(
                                                 runCatching { android.net.Uri.parse(server.url).host }.getOrNull().orEmpty(),
                                                 color = TextSub,
-                                                fontSize = TypeScale.sp10,
+                                                fontSize = LuminaType.Label.fontSize,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -1694,10 +1694,10 @@ private fun MenuRowGlass(title: String, sub: String, danger: Boolean = false, on
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = if (danger) LuminaColors.StateError else TextMain, fontSize = TypeScale.sp13, fontWeight = FontWeight.SemiBold)
-                Text(sub, color = TextSub, fontSize = TypeScale.sp10)
+                Text(title, color = if (danger) LuminaColors.StateError else TextMain, fontSize = LuminaType.BodySmall.fontSize, fontWeight = FontWeight.SemiBold)
+                Text(sub, color = TextSub, fontSize = LuminaType.Label.fontSize)
             }
-            Text("›", color = TextSub, fontSize = TypeScale.sp15)
+            Text("›", color = TextSub, fontSize = LuminaType.BodyLarge.fontSize)
         }
     }
 }
@@ -1798,7 +1798,7 @@ private fun TopNavBar(
                             .background(LuminaColors.SurfaceNavigationTooltip, RoundedCornerShape(LuminaRadius.Sm))
                             .padding(horizontal = LuminaSpacing.Sm, vertical = LuminaSpacing.Xs),
                         color = Color.White,
-                        fontSize = TypeScale.sp14,
+                        fontSize = LuminaType.Body.fontSize,
                         maxLines = 1,
                     )
                 }
@@ -1856,7 +1856,7 @@ private fun TopAction(label: String, icon: androidx.compose.ui.graphics.vector.I
         ) {
             Icon(icon, contentDescription = label, tint = if (focused) Accent else TextMain, modifier = Modifier.size(LuminaSize.IconCompact))
             Spacer(Modifier.width(LuminaSpacing.InlineTight))
-            Text(label, color = if (focused) Accent else TextMain, fontSize = TypeScale.sp14)
+            Text(label, color = if (focused) Accent else TextMain, fontSize = LuminaType.Body.fontSize)
         }
     }
 }
@@ -1891,7 +1891,7 @@ private fun TabChip(
             Text(
                 label,
                 color = if (active) LuminaColors.TextOnAccent else TextMain,
-                fontSize = TypeScale.sp12,
+                fontSize = LuminaType.Label.fontSize,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = LuminaSpacing.Compact),
@@ -1918,8 +1918,8 @@ private fun HomeLibraryRow(
         Text(
             "媒体库",
             color = TextMain,
-            fontSize = 18.sp,
-            lineHeight = 24.sp,
+            fontSize = LuminaType.SectionTitle.fontSize,
+            lineHeight = LuminaType.SectionTitle.lineHeight,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(start = TvSafeArea.horizontal(LuminaSpacing.PageInset), bottom = LuminaSpacing.Compact),
         )
@@ -1975,7 +1975,7 @@ private fun HomeLibraryRow(
                             Text(
                                 view.name,
                                 color = Color.White,
-                                fontSize = TypeScale.sp16,
+                                fontSize = LuminaType.Title.fontSize,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1983,7 +1983,7 @@ private fun HomeLibraryRow(
                             Text(
                                 libraryCategoryCountLabel(counts[view.id], contents[view.id].orEmpty().size),
                                 color = Color.White.copy(alpha = 0.6f),
-                                fontSize = TypeScale.sp11,
+                                fontSize = LuminaType.Label.fontSize,
                             )
                         }
                         if (focused) Box(Modifier.fillMaxSize().border(LuminaStroke.Medium, Accent, shape))
@@ -2010,7 +2010,7 @@ private fun MediaLibrary(
 ) {
     if (views.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("服务器暂无媒体库分类", color = TextSub, fontSize = TypeScale.sp13)
+            Text("服务器暂无媒体库分类", color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
         }
         return
     }
@@ -2037,7 +2037,7 @@ private fun MediaLibrary(
     }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), end = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), top = LuminaSpacing.HomeContentTop, bottom = TvSafeArea.vertical(LuminaSpacing.Inline))) {
-            Text("媒体库", color = TextMain, fontSize = TypeScale.sp22, fontWeight = FontWeight.Bold)
+            Text("媒体库", color = TextMain, fontSize = LuminaType.PanelTitle.fontSize, fontWeight = FontWeight.Bold)
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(LuminaSize.LibraryCardWidth),
@@ -2105,14 +2105,14 @@ private fun MediaLibrary(
                             }
                             Box(Modifier.fillMaxWidth().height(LuminaStroke.Thin).background(LuminaColors.BorderEdgeHighlightStrong).align(Alignment.TopCenter))
                             Column(Modifier.align(Alignment.BottomStart).padding(LuminaSpacing.Lg)) {
-                                Text(v.name, color = Color.White, fontSize = TypeScale.sp20, fontWeight = FontWeight.Bold)
+                                Text(v.name, color = Color.White, fontSize = LuminaType.Heading.fontSize, fontWeight = FontWeight.Bold)
                                 Text(
                                     libraryCategoryCountLabel(counts[v.id], libraryItems.size),
                                     color = LuminaColors.TextSecondary,
-                                    fontSize = TypeScale.sp11,
+                                    fontSize = LuminaType.Label.fontSize,
                                 )
                             }
-                            Text("›", color = LuminaColors.TextSecondary, fontSize = TypeScale.sp24, modifier = Modifier.align(Alignment.BottomEnd).padding(LuminaSpacing.Lg))
+                            Text("›", color = LuminaColors.TextSecondary, fontSize = LuminaType.PageTitle.fontSize, modifier = Modifier.align(Alignment.BottomEnd).padding(LuminaSpacing.Lg))
                         }
                     }
                 }
@@ -2446,7 +2446,7 @@ private fun Hero(
             Box(Modifier.fillMaxSize().focusProperties { up = navFocus; down = downFocus }
                 .onPreviewKeyEvent { it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown && onNavigateDown() }
                 .focusable()) {
-                Text("暂无推荐影片", Modifier.align(Alignment.Center), color = TextSub, fontSize = TypeScale.sp13)
+                Text("暂无推荐影片", Modifier.align(Alignment.Center), color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
             }
         } else Column(
             Modifier.align(Alignment.BottomStart).padding(start = horizontalInset, bottom = bottomInset),
@@ -2545,7 +2545,7 @@ private fun HeroDescription(item: MediaItem, client: EmbyClient?) {
         Box(Modifier.fillMaxWidth().height(logoHeight), contentAlignment = Alignment.BottomStart) {
             if (!logoReady || logoFailed) Text(
                 item.seriesName ?: item.name,
-                color = TextMain, style = TextStyle(fontSize = TypeScale.sp40, lineHeight = 48.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
+                color = TextMain, style = TextStyle(fontSize = LuminaType.HeroTitle.fontSize, lineHeight = LuminaType.HeroTitle.lineHeight, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp),
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             if (titleLogo != null && !logoFailed) AsyncImage(
@@ -2562,10 +2562,10 @@ private fun HeroDescription(item: MediaItem, client: EmbyClient?) {
             item.genres.take(2).joinToString(" / ").takeIf(String::isNotBlank),
             (item.communityRating ?: item.rating)?.let { "★ %.1f".format(it) },
         ).joinToString("   ")
-        Text(metadata, color = TextSub, style = TextStyle(fontSize = TypeScale.sp15, lineHeight = 20.sp),
+        Text(metadata, color = TextSub, style = TextStyle(fontSize = LuminaType.BodyLarge.fontSize, lineHeight = LuminaType.BodyLarge.lineHeight),
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.height(LuminaSize.HeroMetadataHeight))
         Spacer(Modifier.height(LuminaSpacing.Sm))
-        Text(item.overview.orEmpty(), color = LuminaColors.TextOverview, fontSize = TypeScale.sp14, lineHeight = 21.sp,
+        Text(item.overview.orEmpty(), color = LuminaColors.TextOverview, fontSize = LuminaType.Overview.fontSize, lineHeight = LuminaType.Overview.lineHeight,
             maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().height(LuminaSize.HeroOverviewHeight))
     }
 }
@@ -2624,8 +2624,8 @@ private fun RowSection(
             title,
             Modifier.padding(start = TvSafeArea.horizontal(LuminaSpacing.PageInset), bottom = LuminaSpacing.Compact),
             color = TextMain,
-            fontSize = 18.sp,
-            lineHeight = 24.sp,
+            fontSize = LuminaType.SectionTitle.fontSize,
+            lineHeight = LuminaType.SectionTitle.lineHeight,
             fontWeight = if (titleOverlay) FontWeight.Medium else FontWeight.SemiBold,
         )
         LazyRow(
@@ -2688,8 +2688,8 @@ private fun HomeRowSkeleton(title: String) {
             title,
             Modifier.padding(start = TvSafeArea.horizontal(LuminaSpacing.PageInset), bottom = LuminaSpacing.Compact),
             color = TextMain.copy(alpha = 0.38f),
-            fontSize = 18.sp,
-            lineHeight = 24.sp,
+            fontSize = LuminaType.SectionTitle.fontSize,
+            lineHeight = LuminaType.SectionTitle.lineHeight,
             fontWeight = FontWeight.Medium,
         )
         Row(

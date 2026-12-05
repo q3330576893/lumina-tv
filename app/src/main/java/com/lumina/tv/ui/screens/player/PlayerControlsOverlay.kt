@@ -36,9 +36,9 @@ import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.mediaImagePlaceholder
 import com.lumina.tv.ui.components.rememberSizedMediaImage
 import coil.compose.AsyncImage
+import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
-import com.lumina.tv.ui.theme.TypeScale
 import java.util.Locale
 import com.lumina.tv.ui.screens.*
 import androidx.compose.foundation.layout.BoxScope
@@ -108,7 +108,7 @@ internal fun BoxScope.PlayerControlsOverlay(c: PlayerController) = with(c) {
                     Text(
                         displayTitle,
                         color = Color.White,
-                        fontSize = TypeScale.sp22,
+                        fontSize = LuminaType.PanelTitle.fontSize,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -122,7 +122,7 @@ internal fun BoxScope.PlayerControlsOverlay(c: PlayerController) = with(c) {
                 Text(
                     if (speedState.userSpeed == 1f) clockText else "$clockText  ${"%.1f".format(Locale.US, speedState.userSpeed)}x",
                     color = Color.White.copy(alpha = 0.8f),
-                    fontSize = TypeScale.sp18,
+                    fontSize = LuminaType.SectionTitle.fontSize,
                 )
                 val networkBytesPerSecond = if (activeEngine == "mpv") {
                     mpvState.cacheSpeedBytesPerSecond
@@ -135,7 +135,7 @@ internal fun BoxScope.PlayerControlsOverlay(c: PlayerController) = with(c) {
                     } else {
                         "${(networkBytesPerSecond / 1_000L).coerceAtLeast(1L)} KB/s"
                     }
-                    Text(networkSpeed, color = Color.White.copy(alpha = 0.68f), fontSize = TypeScale.sp15)
+                    Text(networkSpeed, color = Color.White.copy(alpha = 0.68f), fontSize = LuminaType.BodyLarge.fontSize)
                 }
             }
 

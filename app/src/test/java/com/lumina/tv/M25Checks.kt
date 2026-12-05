@@ -1,5 +1,6 @@
 package com.lumina.tv
 
+import com.lumina.tv.ui.theme.LuminaType
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.TopLightBorderSpec
 import com.lumina.tv.ui.screens.HomeHeroSpec
@@ -98,9 +99,12 @@ object M25Checks {
         for (name in listOf("HomeLibraryRow", "RowSection", "HomeRowSkeleton")) {
             val owner = function(home, "private fun $name(")
             val header = owner.substringBefore("LazyRow(").substringBefore("        Row(")
-            val font = Regex("""fontSize\s*=\s*([\d.]+)\.sp""").findAll(header).single().groupValues[1].toFloat()
-            val height = Regex("""lineHeight\s*=\s*([\d.]+)\.sp""").findAll(header).single().groupValues[1].toFloat()
-            check(font == 18f && height == 24f && height >= font * 1.3f)
+            val fontSource = Regex("""fontSize\s*=\s*([^,\n]+)""").findAll(header).single().groupValues[1].trim()
+            val font = LuminaType.SectionTitle.fontSize.value
+            val heightSource = Regex("""lineHeight\s*=\s*([^,\n]+)""").findAll(header).single().groupValues[1].trim()
+            val height = LuminaType.SectionTitle.lineHeight.value
+            check(fontSource == "LuminaType.SectionTitle.fontSize" && heightSource == "LuminaType.SectionTitle.lineHeight" &&
+                font == 18f && height == 24f && height >= font * 1.3f)
             check(".height(" !in header && "SectionTitle(" !in header && "cardAlpha" !in header)
             println("M25 TITLE PASS $name font=$font lineHeight=$height >= ${font * 1.3f}; no fixed header height")
         }

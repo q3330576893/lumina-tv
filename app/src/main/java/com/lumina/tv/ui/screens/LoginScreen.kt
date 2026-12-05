@@ -106,12 +106,12 @@ import com.lumina.tv.data.remainingBudgetMillis
 import com.lumina.tv.pair.PairConfig
 import com.lumina.tv.ui.components.FocusSurface
 import com.lumina.tv.ui.components.QrCode
+import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
 import com.lumina.tv.ui.theme.LuminaStroke
 import com.lumina.tv.ui.theme.LuminaColors
-import com.lumina.tv.ui.theme.TypeScale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
@@ -623,13 +623,13 @@ private fun LoginRail(onHome: (() -> Unit)?, onHelp: () -> Unit) {
             Modifier.size(LuminaSize.LoginLogoSize).clip(RoundedCornerShape(LuminaRadius.SmallCapsule))
                 .background(Brush.linearGradient(listOf(Color(0xFF49C8B7), Color(0xFF657DE8)))), // 一次性 Logo 渐变装饰，无复用价值，保留两个端点原值。
             contentAlignment = Alignment.Center,
-        ) { Text("L", color = Color.White, fontSize = TypeScale.sp23, fontWeight = FontWeight.Bold) }
+        ) { Text("L", color = Color.White, fontSize = LuminaType.BrandMonogram.fontSize, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(LuminaSpacing.Xl))
         if (onHome != null) RailItem(Icons.Filled.Home, "主页", onHome)
         Spacer(Modifier.height(LuminaSpacing.Inline))
         RailItem(Icons.Filled.Info, "帮助", onHelp)
         Spacer(Modifier.weight(1f))
-        Text("v${com.lumina.tv.BuildConfig.VERSION_NAME}", color = InkSub.copy(alpha = 0.45f), fontSize = TypeScale.sp9)
+        Text("v${com.lumina.tv.BuildConfig.VERSION_NAME}", color = InkSub.copy(alpha = 0.45f), fontSize = LuminaType.Label.fontSize)
     }
 }
 
@@ -648,7 +648,7 @@ private fun RailItem(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
         ) {
             Icon(icon, contentDescription = label, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(LuminaSize.IconAction))
             Spacer(Modifier.height(LuminaSpacing.Caption))
-            Text(label, color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp14)
+            Text(label, color = if (focused) VioletBright else InkSub, fontSize = LuminaType.Body.fontSize)
         }
     }
 }
@@ -662,11 +662,11 @@ private fun BrandHero(
     expand: Boolean = false,
 ) {
     Column(modifier.padding(horizontal = LuminaSpacing.Inline), verticalArrangement = Arrangement.Center) {
-        Text("LUMINA · EMBY", color = VioletBright, fontSize = TypeScale.sp11, letterSpacing = 3.sp, fontWeight = FontWeight.SemiBold)
+        Text("LUMINA · EMBY", color = VioletBright, fontSize = LuminaType.Label.fontSize, letterSpacing = 3.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(LuminaSpacing.Compact))
-        Text("Lumina", color = Ink, fontSize = TypeScale.sp44, fontWeight = FontWeight.Bold)
+        Text("Lumina", color = Ink, fontSize = LuminaType.BrandDisplay.fontSize, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(LuminaSpacing.Inline))
-        Text("连接你的 Emby 服务器", color = InkSub, fontSize = TypeScale.sp15)
+        Text("连接你的 Emby 服务器", color = InkSub, fontSize = LuminaType.BodyLarge.fontSize)
         Spacer(Modifier.height(LuminaSpacing.Panel))
         Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
             FeaturePill("扫码 30 秒配好")
@@ -674,7 +674,7 @@ private fun BrandHero(
         }
         if (savedServers.isNotEmpty()) {
             Spacer(Modifier.height(LuminaSpacing.LoginSection))
-            Text("最近连接", color = InkSub.copy(alpha = 0.9f), fontSize = TypeScale.sp16)
+            Text("最近连接", color = InkSub.copy(alpha = 0.9f), fontSize = LuminaType.Title.fontSize)
             Spacer(Modifier.height(LuminaSpacing.Sm))
             Column(verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                 savedServers.sortedByDescending { it.lastUsed }.take(2).forEach { server ->
@@ -694,16 +694,16 @@ private fun BrandHero(
                                 Modifier.size(LuminaSize.SavedServerAvatarSize).clip(CircleShape)
                                     .background(if (focused) LuminaColors.StateServerBadgeFocused else LuminaColors.SurfaceControlBackgroundEmphasis),
                                 contentAlignment = Alignment.Center,
-                            ) { Text("L", color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp13, fontWeight = FontWeight.Bold) }
+                            ) { Text("L", color = if (focused) VioletBright else InkSub, fontSize = LuminaType.BodySmall.fontSize, fontWeight = FontWeight.Bold) }
                             Spacer(Modifier.width(LuminaSpacing.Compact))
                             Column(Modifier.weight(1f)) {
-                                Text(server.name, color = Ink, fontSize = TypeScale.sp13, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(server.name, color = Ink, fontSize = LuminaType.BodySmall.fontSize, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     server.url.substringAfter("://").trimEnd('/'),
-                                    color = InkSub, fontSize = TypeScale.sp10, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = InkSub, fontSize = LuminaType.Label.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text("填入", color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp14)
+                            Text("填入", color = if (focused) VioletBright else InkSub, fontSize = LuminaType.Body.fontSize)
                         }
                     }
                 }
@@ -789,9 +789,9 @@ private fun LoginCard(
         // 标题 + 扫码
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text("连接服务器", color = Ink, fontSize = TypeScale.sp22, fontWeight = FontWeight.Bold)
+                Text("连接服务器", color = Ink, fontSize = LuminaType.PanelTitle.fontSize, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(LuminaSpacing.Caption))
-                Text("输入账号，或扫码从手机同步配置", color = InkSub, fontSize = TypeScale.sp11)
+                Text("输入账号，或扫码从手机同步配置", color = InkSub, fontSize = LuminaType.Label.fontSize)
             }
             FocusSurface(Modifier.height(LuminaSize.MenuChipHeight), corner = LuminaRadius.ScanAction, scaleTo = 1.04f, onClick = { qrOpen = true }) { focused ->
                 Row(
@@ -802,7 +802,7 @@ private fun LoginCard(
                 ) {
                     Icon(Icons.Filled.QrCodeScanner, null, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(LuminaSize.IconSm))
                     Spacer(Modifier.width(LuminaSpacing.Inline))
-                    Text("扫码登录", color = Ink, fontSize = TypeScale.sp14)
+                    Text("扫码登录", color = Ink, fontSize = LuminaType.Body.fontSize)
                 }
             }
         }
@@ -813,8 +813,8 @@ private fun LoginCard(
                     .padding(horizontal = LuminaSpacing.Md, vertical = LuminaSpacing.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(notice, color = Ink, fontSize = TypeScale.sp11, modifier = Modifier.weight(1f), maxLines = 2)
-                TextButton(modifier = Modifier.tvFocusTarget(), onClick = onNoticeDismiss) { Text("知道了", color = VioletBright, fontSize = TypeScale.sp14) }
+                Text(notice, color = Ink, fontSize = LuminaType.Label.fontSize, modifier = Modifier.weight(1f), maxLines = 2)
+                TextButton(modifier = Modifier.tvFocusTarget(), onClick = onNoticeDismiss) { Text("知道了", color = VioletBright, fontSize = LuminaType.Body.fontSize) }
             }
         }
 
@@ -846,16 +846,16 @@ private fun LoginCard(
                 ) {
                     if (pairingUrl.isNotBlank()) {
                         QrCode(pairingUrl, size = qrSize)
-                        Text("手机与电视连接同一局域网，扫码后填写并同步。", color = Ink, fontSize = TypeScale.sp12)
-                        Text(pairingUrl, color = VioletBright, fontSize = TypeScale.sp12)
-                        Text("浏览器拦截 HTTP 时，可关闭此窗口，在电视上手动输入服务器地址。", color = InkSub, fontSize = TypeScale.sp11)
-                        AppRuntime.pairingRefreshNotice?.let { Text(it, color = VioletBright, fontSize = TypeScale.sp12) }
+                        Text("手机与电视连接同一局域网，扫码后填写并同步。", color = Ink, fontSize = LuminaType.Label.fontSize)
+                        Text(pairingUrl, color = VioletBright, fontSize = LuminaType.Label.fontSize)
+                        Text("浏览器拦截 HTTP 时，可关闭此窗口，在电视上手动输入服务器地址。", color = InkSub, fontSize = LuminaType.Label.fontSize)
+                        AppRuntime.pairingRefreshNotice?.let { Text(it, color = VioletBright, fontSize = LuminaType.Label.fontSize) }
                         TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                             clipboard.setText(AnnotatedString(pairingUrl))
                             android.widget.Toast.makeText(context, "配对地址已复制", android.widget.Toast.LENGTH_SHORT).show()
                         }) { Text("复制地址", color = VioletBright) }
                     } else {
-                        Text(AppRuntime.pairingError ?: "正在获取局域网配对地址…", color = InkSub, fontSize = TypeScale.sp12)
+                        Text(AppRuntime.pairingError ?: "正在获取局域网配对地址…", color = InkSub, fontSize = LuminaType.Label.fontSize)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md)) {
                         TextButton(modifier = Modifier.tvFocusTarget(), onClick = onRefreshQr) {
@@ -872,7 +872,7 @@ private fun LoginCard(
 
         // 协议
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
-            Text("协议", color = InkSub, fontSize = TypeScale.sp11)
+            Text("协议", color = InkSub, fontSize = LuminaType.Label.fontSize)
             listOf("http", "https").forEach { candidate ->
                 FocusSurface(Modifier.width(LuminaSize.SchemeChipWidth).height(LuminaSize.ChipHeight), corner = LuminaRadius.CompactCapsule, scaleTo = 1.03f, onClick = { onScheme(candidate) }) { focused ->
                     Box(
@@ -886,7 +886,7 @@ private fun LoginCard(
                         ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(candidate, color = if (scheme == candidate) Color.White else InkSub, fontSize = TypeScale.sp12, fontWeight = FontWeight.SemiBold)
+                        Text(candidate, color = if (scheme == candidate) Color.White else InkSub, fontSize = LuminaType.Label.fontSize, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -922,10 +922,10 @@ private fun LoginCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(LuminaSize.SpinnerSm), color = Color.White, strokeWidth = LuminaStroke.Thick)
                         Spacer(Modifier.width(LuminaSpacing.Compact))
-                        Text(if (probing) "正在探测服务器…" else "正在登录…", color = Color.White, fontSize = TypeScale.sp13)
+                        Text(if (probing) "正在探测服务器…" else "正在登录…", color = Color.White, fontSize = LuminaType.BodySmall.fontSize)
                     }
                 } else {
-                    Text("连接并登录", color = Color.White, fontSize = TypeScale.sp14, fontWeight = FontWeight.Bold)
+                    Text("连接并登录", color = Color.White, fontSize = LuminaType.Body.fontSize, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -933,7 +933,7 @@ private fun LoginCard(
         Box(Modifier.fillMaxWidth().height(LuminaSize.LoginErrorHeight), contentAlignment = Alignment.CenterStart) {
             val shown = localError ?: error
             if (shown != null) {
-                Text(shown, color = LuminaColors.TextLoginError, fontSize = TypeScale.sp11, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(shown, color = LuminaColors.TextLoginError, fontSize = LuminaType.Label.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
@@ -945,25 +945,25 @@ private fun LoginCard(
                 ) {
                     Icon(Icons.Filled.QrCodeScanner, null, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(LuminaSize.IconCompact))
                     Spacer(Modifier.width(LuminaSpacing.Inline))
-                    Text("扫描配置二维码", color = Ink, fontSize = TypeScale.sp14)
+                    Text("扫描配置二维码", color = Ink, fontSize = LuminaType.Body.fontSize)
                 }
             }
             FocusSurface(Modifier.width(LuminaSize.ButtonWidth).height(LuminaSize.ChipHeight), corner = LuminaRadius.CompactCapsule, onClick = onHelp) { focused ->
                 Box(
                     Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceSubtle, RoundedCornerShape(LuminaRadius.CompactCapsule)),
                     contentAlignment = Alignment.Center,
-                ) { Text("帮助", color = if (focused) VioletBright else InkSub, fontSize = TypeScale.sp14) }
+                ) { Text("帮助", color = if (focused) VioletBright else InkSub, fontSize = LuminaType.Body.fontSize) }
             }
         }
 
         Row(Modifier.fillMaxWidth().padding(top = LuminaSpacing.Xxs), verticalAlignment = Alignment.CenterVertically) {
-            Text("v${com.lumina.tv.BuildConfig.VERSION_NAME} · Lumina for Emby", color = InkSub.copy(alpha = 0.55f), fontSize = TypeScale.sp9)
+            Text("v${com.lumina.tv.BuildConfig.VERSION_NAME} · Lumina for Emby", color = InkSub.copy(alpha = 0.55f), fontSize = LuminaType.Label.fontSize)
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(LuminaSize.StatusDotSize).background(if (pairingUrl.isNotBlank()) LuminaColors.StateSuccess else LuminaColors.StateInactive, CircleShape))
             Spacer(Modifier.width(LuminaSpacing.InlineTight))
             Text(
                 if (pairingUrl.isNotBlank()) "局域网配对就绪" else "局域网未就绪",
-                color = InkSub.copy(alpha = 0.55f), fontSize = TypeScale.sp9,
+                color = InkSub.copy(alpha = 0.55f), fontSize = LuminaType.Label.fontSize,
             )
         }
     }
@@ -979,7 +979,7 @@ private fun GlassField(
     var focused by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value, onValueChange = onValue, singleLine = true,
-        placeholder = { Text(label, color = InkSub.copy(alpha = 0.72f), fontSize = TypeScale.sp13) },
+        placeholder = { Text(label, color = InkSub.copy(alpha = 0.72f), fontSize = LuminaType.BodySmall.fontSize) },
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = action),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
@@ -1005,7 +1005,7 @@ private fun FeaturePill(text: String) {
     ) {
         Box(Modifier.size(LuminaSize.StatusDotSize).background(Violet, CircleShape))
         Spacer(Modifier.width(LuminaSpacing.InlineTight))
-        Text(text, color = InkSub, fontSize = TypeScale.sp9)
+        Text(text, color = InkSub, fontSize = LuminaType.Label.fontSize)
     }
 }
 
