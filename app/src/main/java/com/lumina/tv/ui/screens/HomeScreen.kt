@@ -192,7 +192,6 @@ import com.lumina.tv.ui.theme.ShapeScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import com.lumina.tv.ui.theme.glass.LocalGlassBackdrop
-import com.lumina.tv.ui.theme.glass.liquidGlass
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -1127,7 +1126,7 @@ fun HomeScreen(
                 )
                 tab == HomeTab.Media && selectedLibrary != null -> Column(Modifier.fillMaxSize()) {
                     Row(
-                        Modifier.fillMaxWidth().height(LuminaSize.LibraryHeaderHeight).padding(start = TvSafeArea.horizontal(LuminaSpacing.PageInset), end = TvSafeArea.horizontal(LuminaSpacing.PageInset), top = TvSafeArea.vertical(LuminaSpacing.Xxl)).liquidGlass(hazeState = hazeState),
+                        Modifier.fillMaxWidth().height(LuminaSize.LibraryHeaderHeight).padding(start = TvSafeArea.horizontal(LuminaSpacing.PageInset), end = TvSafeArea.horizontal(LuminaSpacing.PageInset), top = TvSafeArea.vertical(LuminaSpacing.Xxl)),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FocusSurface(modifier = Modifier.size(LuminaSize.IconButtonMd).focusRequester(libraryBackFocus).observeHomeFocus(libraryBackFocus, homeFocus).focusProperties { right = librarySortFocus }, corner = LuminaRadius.Xl, onClick = { selectedLibraryId = null; gridItems = emptyList() }) { focused ->
@@ -1530,7 +1529,6 @@ private fun NavBar(
             onNavFocused = onNavFocused,
             contentFocus = contentFocus,
             onNavigateDown = onNavigateDown,
-            hazeState = hazeState,
         )
     }
 }
@@ -1751,7 +1749,6 @@ private fun TopNavBar(
     onNavFocused: (String) -> Unit,
     contentFocus: FocusRequester,
     onNavigateDown: () -> Boolean,
-    hazeState: HazeState,
 ) {
     val entries = listOf(
         Triple("首页", Icons.Rounded.Home, tab == HomeTab.Recommend),
@@ -1763,8 +1760,6 @@ private fun TopNavBar(
     Row(
         modifier
             .height(LuminaSize.NavigationHeight)
-            // M33C 保留 24.dp：保留 M30 调用参数，包括其中的圆角字面量。
-            .liquidGlass(shape = RoundedCornerShape(24.dp), hazeState = hazeState)
             .padding(horizontal = LuminaSpacing.Compact),
         verticalAlignment = Alignment.CenterVertically,
     ) {

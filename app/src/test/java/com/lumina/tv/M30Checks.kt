@@ -133,7 +133,6 @@ object M30Checks {
         check("FrameMetrics.TOTAL_DURATION" in runtime && "removeOnFrameMetricsAvailableListener" in runtime)
         check("reason=jank" in runtime && "reason=playback" in runtime && "PageLog.add" in runtime)
         val expected = mapOf(
-            "ui/screens/HomeScreen.kt" to 2,
             "ui/screens/settings/SettingsScreen.kt" to 1,
             "ui/screens/settings/SettingsNavigation.kt" to 1,
             "ui/screens/player/PlayerQuickPanel.kt" to 1,
