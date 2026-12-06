@@ -513,6 +513,8 @@ fun SearchScreen(
                                 ?: visibleResults.firstOrNull()?.id
                             val requestFocus = resultFocusPending && item.id == targetId
                             PosterCard(item = item, imageUrl = client?.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = LuminaSize.SearchCardWidth,
+                                titleOverlay = true,
+                                titleAlwaysVisible = true,
                                 requestInitialFocus = requestFocus,
                                 onFocused = {
                                     searchGeneration.accept(searchTicket) { focusedItemId = item.id }
@@ -585,6 +587,8 @@ fun SearchScreen(
                     }
                     itemsIndexed(latest, key = { _, it -> "latest:${it.id}" }) { index, item ->
                         PosterCard(item = item, imageUrl = client?.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = LuminaSize.SearchCardWidth,
+                            titleOverlay = true,
+                            titleAlwaysVisible = true,
                             requestInitialFocus = false,
                             onFocused = { searchGeneration.accept(searchTicket) { focusedLatestId = item.id; focusedHistoryEntry = null } }) {
                             searchGeneration.accept(searchTicket) { onOpenDetail(item.seriesId ?: item.id) }
