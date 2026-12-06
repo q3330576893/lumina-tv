@@ -158,7 +158,7 @@ object M14Checks {
         check("LaunchedEffect(tab, selectedLibrary, gridStateKey, userDataRevision)" in home)
         check("HomeRowSkeleton(selectedLibrary?.name.orEmpty())" in home)
         check("HomeHeroSpec.COUNT" in source("ui/screens/HomeHeroSelection.kt"))
-        val map = root.resolve("../.temp/M14-focusmap.md")
+        val map = root.resolve("../docs/M14-focusmap.md")
         check(map.isFile && listOf("首页", "搜索页", "收藏页", "详情页", "设置页", "recListState").all { it in map.readText() })
         println("M14 wiring PASS: pre-edit focus map, first thumbnail, observed retries, explicit up/down, local graphicsLayer, async categories")
     }
