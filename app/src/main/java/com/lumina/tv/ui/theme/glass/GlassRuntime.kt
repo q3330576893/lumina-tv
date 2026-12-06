@@ -4,7 +4,6 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.ContextWrapper
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.FrameMetrics
@@ -31,20 +30,22 @@ internal object GlassRuntime {
     fun initialize(context: Context) {
         val manager = context.getSystemService(ActivityManager::class.java)
         lowMemory = glassLowMemory(manager?.isLowRamDevice == true, manager?.memoryClass ?: 128)
+        // 用户要求恒定磨砂极致外观；旧的 glassStyle/hide 偏好不再参与判定。
+        ThemeRuntime.applyGlass("frosted")
     }
 
     fun select(key: String) {
+        // 启动入口在初始化后恢复旧外观偏好；此处重申固定磨砂外观。
+        if (ThemeRuntime.glassStyle != "frosted") ThemeRuntime.applyGlass("frosted")
         preference = key.takeIf { it == "auto" || GlassLevel.entries.any { level -> level.key == it } } ?: "auto"
         policy.resetFrames() // Changing preferences never resets the session ceiling.
     }
 
+    /** 用户要求恒定极致；帧监控与层预算保留供 M30Checks 与后续诊断使用，但不再影响渲染。 */
     val effectiveLevel: GlassLevel
-        get() {
-            revision // Observe only downgrades, never individual frames.
-            return policy.resolve(Build.VERSION.SDK_INT, lowMemory, ThemeRuntime.trueBlurEnabled,
-                preference, visiblePlayers > 0)
-        }
-    val playbackLevel: GlassLevel get() = minOf(effectiveLevel, GlassLevel.Standard)
+        get() = GlassLevel.Extreme
+    val playbackLevel: GlassLevel
+        get() = GlassLevel.Extreme
 
     fun playerEntered() {
         val before = effectiveLevel
@@ -117,15 +118,13 @@ private object GlassFrameMonitors {
 }
 
 @Composable
-internal fun rememberBudgetedGlassLevel(requested: GlassLevel): GlassLevel {
+internal fun ObserveGlassDiagnostics(actual: GlassLevel) {
     val owner = remember { Any() }
-    val desired = minOf(requested, GlassRuntime.effectiveLevel)
-    val enabled = desired != GlassLevel.Off
+    val enabled = actual != GlassLevel.Off
     DisposableEffect(owner, enabled) {
         if (enabled) GlassRuntime.acquire(owner)
         onDispose { if (enabled) GlassRuntime.release(owner) }
     }
-    val actual = if (GlassRuntime.permits(owner)) desired else GlassLevel.Off
     val view = LocalView.current
     val window = (view.parent as? DialogWindowProvider)?.window ?: view.context.activity()?.window
     DisposableEffect(window, actual != GlassLevel.Off) {
@@ -134,5 +133,4 @@ internal fun rememberBudgetedGlassLevel(requested: GlassLevel): GlassLevel {
             if (window != null && actual != GlassLevel.Off) GlassFrameMonitors.detach(window)
         }
     }
-    return actual
 }

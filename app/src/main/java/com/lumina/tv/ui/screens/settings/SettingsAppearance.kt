@@ -22,12 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.ui.theme.BASE_PRESETS
-import com.lumina.tv.ui.theme.GLASS_PRESETS
 import com.lumina.tv.ui.theme.THEME_PRESETS
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
-import com.lumina.tv.ui.theme.glass.GlassLevel
-import com.lumina.tv.ui.theme.glass.GlassRuntime
 
 private data class AppearanceRowSpec(val key: String)
 
@@ -41,7 +38,6 @@ fun SettingsAppearance(
     val prefs = AppRuntime.prefs
     var baseThemeKey by remember { mutableStateOf(prefs?.baseTheme ?: "ink") }
     var themeKey by remember { mutableStateOf(prefs?.themeColor ?: "blue") }
-    var glassKey by remember { mutableStateOf(prefs?.glassStyle ?: "frosted") }
     var detailBackgroundVideo by remember {
         mutableStateOf(
             prefs?.detailBackgroundVideo?.takeIf { it in setOf("off", "720p", "auto") } ?: "auto",
@@ -54,8 +50,6 @@ fun SettingsAppearance(
         listOf(
             AppearanceRowSpec("appearance:baseTheme"),
             AppearanceRowSpec("appearance:themeColor"),
-            AppearanceRowSpec("appearance:glassStyle"),
-            AppearanceRowSpec("appearance:glassEffect"),
             AppearanceRowSpec("appearance:detailBackgroundVideo"),
             AppearanceRowSpec("appearance:showPosterRating"),
             AppearanceRowSpec("appearance:showPosterWatchState"),
@@ -71,7 +65,7 @@ fun SettingsAppearance(
     LazyColumn(state = settingsListState(SettingsCategory.Appearance), modifier = modifier) {
         item(key = "appearance:group-label") {
             Text(
-                text = "主题与展示 · 当前玻璃：${GlassRuntime.effectiveLevel.label}",
+                text = "主题与展示",
                 color = TextSub,
                 fontSize = SettingsTokens.GroupLabelSize,
                 fontWeight = FontWeight.Normal,
@@ -88,8 +82,8 @@ fun SettingsAppearance(
                 Column {
                     rowSpecs.forEachIndexed { index, spec ->
                         val requester = requireNotNull(requesters[spec.key])
-                        val upRequester = if (index == 0) requester else null
-                        val downRequester = if (index == rowSpecs.lastIndex) requester else null
+                        val upRequester = if (index == 0) requester else requesters.getValue(rowSpecs[index - 1].key)
+                        val downRequester = if (index == rowSpecs.lastIndex) requester else requesters.getValue(rowSpecs[index + 1].key)
                         when (spec.key) {
                             "appearance:baseTheme" -> BaseThemeRow(
                                 focusKey = spec.key,
@@ -104,7 +98,8 @@ fun SettingsAppearance(
                                 },
                                 focusRequester = requester,
                                 leftRequester = railRequester,
-                                downRequester = requesters.getValue("appearance:themeColor"),
+                                upRequester = upRequester,
+                                downRequester = downRequester,
                                 onFocused = onFocused,
                             )
 
@@ -124,54 +119,7 @@ fun SettingsAppearance(
                                 focusRequester = requester,
                                 leftRequester = railRequester,
                                 upRequester = upRequester,
-                                onFocused = onFocused,
-                            )
-
-                            "appearance:glassStyle" -> ChoiceRow(
-                                focusKey = spec.key,
-                                title = "玻璃质感",
-                                description = if (glassKey == "off") {
-                                    "已关闭玻璃效果，低配设备更流畅省电"
-                                } else {
-                                    "磨砂更沉浸，清透更轻盈，关闭更省电"
-                                },
-                                options = GLASS_PRESETS.map {
-                                    SettingChoiceOption(
-                                        key = it.key,
-                                        label = if (it.key == "off") "关" else it.label,
-                                    )
-                                },
-                                selectedKey = glassKey,
-                                onSelected = { key ->
-                                    glassKey = key
-                                    ThemeRuntime.applyGlass(key)
-                                    prefs?.glassStyle = key
-                                },
-                                focusRequester = requester,
-                                leftRequester = railRequester,
-                                onFocused = onFocused,
-                            )
-
-                            "appearance:glassEffect" -> ChoiceRow(
-                                focusKey = spec.key,
-                                title = "玻璃效果",
-                                description = "当前生效：${GlassRuntime.effectiveLevel.label} · 自动按设备选择，播放时优先流畅",
-                                options = listOf(SettingChoiceOption("auto", "自动")) +
-                                    listOf(GlassLevel.Extreme, GlassLevel.Standard, GlassLevel.Basic, GlassLevel.Off)
-                                        .map { SettingChoiceOption(it.key, it.label) },
-                                selectedKey = GlassRuntime.preference,
-                                onSelected = { key ->
-                                    // Selecting an enabled tier also clears the legacy master Off switch.
-                                    if (key != "off" && glassKey == "off") {
-                                        glassKey = "frosted"
-                                        ThemeRuntime.applyGlass("frosted")
-                                        prefs?.glassStyle = "frosted"
-                                    }
-                                    GlassRuntime.select(key)
-                                    prefs?.glassEffect = key
-                                },
-                                focusRequester = requester,
-                                leftRequester = railRequester,
+                                downRequester = downRequester,
                                 onFocused = onFocused,
                             )
 
@@ -191,6 +139,8 @@ fun SettingsAppearance(
                                 },
                                 focusRequester = requester,
                                 leftRequester = railRequester,
+                                upRequester = upRequester,
+                                downRequester = downRequester,
                                 onFocused = onFocused,
                             )
 
@@ -205,6 +155,8 @@ fun SettingsAppearance(
                                 },
                                 focusRequester = requester,
                                 leftRequester = railRequester,
+                                upRequester = upRequester,
+                                downRequester = downRequester,
                                 onFocused = onFocused,
                             )
 
@@ -219,6 +171,7 @@ fun SettingsAppearance(
                                 },
                                 focusRequester = requester,
                                 leftRequester = railRequester,
+                                upRequester = upRequester,
                                 downRequester = downRequester,
                                 showDivider = false,
                                 onFocused = onFocused,

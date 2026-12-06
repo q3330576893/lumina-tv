@@ -29,6 +29,15 @@ import kotlin.math.pow
 internal const val GLASS_CENTRE_LIGHT = 0.018f
 internal const val GLASS_MIN_CONTRAST = 4.5f
 
+@Composable
+internal fun rememberBudgetedGlassLevel(requested: GlassLevel): GlassLevel {
+    val desired = minOf(requested, GlassRuntime.effectiveLevel)
+    // 预算不再降级渲染；owner 仍注册，供诊断读取 activeCount。
+    val actual = desired
+    ObserveGlassDiagnostics(actual)
+    return actual
+}
+
 internal fun glassContrast(foreground: Color, background: Color): Float {
     fun luminance(color: Color): Float {
         fun channel(v: Float) = if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).pow(2.4f)

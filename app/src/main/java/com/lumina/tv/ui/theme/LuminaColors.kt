@@ -23,7 +23,7 @@ internal object LuminaColors {
     val BackgroundDialogScrim = Color(0xB3000000)
 
     /** 首页媒体库卡片获得焦点时的遮罩 */
-    val BackgroundLibraryFocusedScrim = Color(0x77000000)
+    val BackgroundLibraryFocusedScrim = Color(0x2E000000)
 
     /** 登录页面底色及无海报背景渐变终点；启动页也使用此值 */
     val BackgroundLogin = Color(0xFF07060C)
@@ -44,7 +44,7 @@ internal object LuminaColors {
     val BackgroundScrimLight = Color(0x33000000)
 
     /** 详情和首页海报遮罩、播放器提示及弹层的中等黑色遮罩 */
-    val BackgroundScrimMedium = Color(0x99000000)
+    val BackgroundScrimMedium = Color(0x40000000)
 
     /** 详情静态海报顶部和横向中部的黑色遮罩 */
     val BackgroundScrimSoft = Color(0x4D000000)

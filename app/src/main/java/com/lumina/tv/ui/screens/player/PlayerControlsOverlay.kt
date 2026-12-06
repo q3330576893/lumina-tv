@@ -32,7 +32,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.mediaImagePlaceholder
 import com.lumina.tv.ui.components.rememberSizedMediaImage
 import coil.compose.AsyncImage
@@ -42,9 +41,6 @@ import com.lumina.tv.ui.theme.LuminaSpacing
 import java.util.Locale
 import com.lumina.tv.ui.screens.*
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.shape.RoundedCornerShape
-import com.lumina.tv.ui.theme.glass.GlassRuntime
-import com.lumina.tv.ui.theme.glass.liquidGlass
 
 @Composable
 internal fun BoxScope.PlayerControlsOverlay(c: PlayerController) = with(c) {
@@ -60,8 +56,6 @@ internal fun BoxScope.PlayerControlsOverlay(c: PlayerController) = with(c) {
             Column(
                 Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    // M33C 保留 16.dp：保留 M30 调用参数，包括其中的圆角字面量。
-                    .liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(16.dp))
                     .playerControlsPadding(horizontal = LuminaSpacing.PlayerEdge, vertical = LuminaSpacing.Panel),
             ) {
                 PlayerProgressBar(c)

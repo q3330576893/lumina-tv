@@ -136,7 +136,6 @@ object M30Checks {
             "ui/screens/HomeScreen.kt" to 2,
             "ui/screens/settings/SettingsScreen.kt" to 1,
             "ui/screens/settings/SettingsNavigation.kt" to 1,
-            "ui/screens/player/PlayerControlsOverlay.kt" to 1,
             "ui/screens/player/PlayerQuickPanel.kt" to 1,
             "ui/screens/player/PlayerOptionsMenu.kt" to 1,
             "ui/screens/player/PlayerEpisodePrompts.kt" to 1,
@@ -154,7 +153,6 @@ object M30Checks {
         check("liquidGlass" !in source("ui/components/Components.kt"))
         check(".hazeEffect(" !in source("ui/components/Components.kt")) // No unbudgeted legacy effects.
         check("PlayerGlassVisibility()" in source("ui/screens/player/PlayerScreen.kt"))
-        check("GlassRuntime.effectiveLevel.label" in source("ui/screens/settings/SettingsAppearance.kt"))
         println("M30 SOURCE PASS applied=${actual.values.sum()} sites, allowlisted navigation/controls/modals only; poster/thumb/list/fullscreen effects=0; runtime layers<=3")
     }
 }
