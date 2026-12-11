@@ -421,6 +421,7 @@ fun PosterCard(
     titleOverlay: Boolean = false,
     titleAlwaysVisible: Boolean = false,
     focusScale: Float = FocusScale.POSTER_LARGE,
+    neighborFocusStrength: Float = 0f,
     requestInitialFocus: Boolean = false,
     focusRequester: FocusRequester? = null,
     upFocus: FocusRequester? = null,
@@ -443,7 +444,7 @@ fun PosterCard(
             Color.White.copy(alpha = 0.20f),
         ))
     }
-    // Only this card's interaction owns its animation; neighboring cards stay at rest.
+    // Row owners provide distance-based depth; the focused card retains its own lift.
     // M17 shares focus motion while retaining lift, image zoom, opacity and clipped glow.
     val scale = remember { Animatable(1f) }
     fun focusProgress(): Float =
@@ -452,6 +453,11 @@ fun PosterCard(
         targetValue = if (focused) 1f else 0.75f,
         animationSpec = enterSpring(),
         label = "posterFocusAlpha",
+    )
+    val neighborSink by animateFloatAsState(
+        targetValue = if (focused) 0f else neighborFocusStrength.coerceIn(0f, 1f),
+        animationSpec = enterSpring(),
+        label = "posterNeighborSink",
     )
     LaunchedEffect(focused, focusScale) {
         scale.animateTo(
@@ -480,10 +486,10 @@ fun PosterCard(
             .focusProperties { if (upFocus != null) up = upFocus }
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused?.invoke() }
             .graphicsLayer {
-                scaleX = scale.value
-                scaleY = scale.value
+                scaleX = scale.value * (1f - 0.04f * neighborSink)
+                scaleY = scale.value * (1f - 0.04f * neighborSink)
                 val progress = focusProgress()
-                translationY = (-4f * progress).dp.toPx()
+                translationY = (-4f * progress + 6f * neighborSink).dp.toPx()
                 alpha = cardAlpha
             }
             .onPreviewKeyEvent { event ->

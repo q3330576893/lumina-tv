@@ -483,6 +483,8 @@ fun DetailScreen(
     var similarLoading by remember(id, accountScope) { mutableStateOf(false) }
     var showSourceMenu by remember { mutableStateOf(false) }
     var sourceMenuWasOpen by remember { mutableStateOf(false) }
+    var sourceMenuFromSettings by remember(id, client) { mutableStateOf(false) }
+    var versionAutoPopupArmed by remember(id, client) { mutableStateOf(true) }
     var requestedSourceId by remember(id, client) { mutableStateOf(AppRuntime.prefs?.lastSourceFor(id)) }
     val selectedSourceId = requestedSourceId?.takeIf { selected -> sources.any { it.id == selected } }
     val selectedSourceLabel = sources.firstOrNull { it.id == selectedSourceId }?.displayLabel ?: "自动选择"
@@ -577,6 +579,7 @@ fun DetailScreen(
     var overviewFocused by remember { mutableStateOf(false) }
     val playFromStartFocus = remember { FocusRequester() }
     val sourceFocus = remember { FocusRequester() }
+    val versionRowFocus = remember { FocusRequester() }
     var playButtonFocused by remember { mutableStateOf(false) }
     var topRegionFocused by remember { mutableStateOf(false) }
 
@@ -1015,7 +1018,9 @@ fun DetailScreen(
             sourceMenuWasOpen = true
         } else if (sourceMenuWasOpen) {
             delay(120)
-            sourceFocus.requestTvFocus(playFocus)
+            if (sourceMenuFromSettings && showTrackSheet) versionRowFocus.requestTvFocus()
+            else sourceFocus.requestTvFocus(playFocus)
+            sourceMenuFromSettings = false
             sourceMenuWasOpen = false
         }
     }
@@ -1726,11 +1731,24 @@ fun DetailScreen(
             // it0 is immutable and smart-cast by the sheet guard.
             val currentItem = it0
             val activeSource = sources.firstOrNull { it.id == selectedSourceId } ?: sources.firstOrNull()
-            TrackSheet(onDismiss = { showTrackSheet = false }) {
+            TrackSheet(onDismiss = { showTrackSheet = false; versionAutoPopupArmed = true }) {
                 GlassPanel(Modifier.fillMaxWidth(), corner = LuminaRadius.Md) {
                     Column(Modifier.padding(LuminaSpacing.Inline)) {
-                        SettingRow("版本", selectedSourceLabel, enabled = sources.isNotEmpty()) {
-                            showTrackSheet = false
+                        SettingRow("版本", selectedSourceLabel, enabled = sources.isNotEmpty(),
+                            focusRequester = versionRowFocus,
+                            onFocused = {
+                                if (sources.size > 1 && !showSourceMenu && versionAutoPopupArmed) {
+                                    versionAutoPopupArmed = false
+                                    sourceMenuFromSettings = true
+                                    showSourceMenu = true
+                                }
+                            },
+                            onFocusChanged = { focused ->
+                                if (!focused && !showSourceMenu && !sourceMenuFromSettings) versionAutoPopupArmed = true
+                            },
+                        ) {
+                            versionAutoPopupArmed = false
+                            sourceMenuFromSettings = true
                             showSourceMenu = true
                         }
                         val audioTracks = activeSource?.streams.orEmpty().filter { it.type == "Audio" }
@@ -1816,6 +1834,7 @@ fun DetailScreen(
                     showSourceMenu = false
                 },
                 onClose = { showSourceMenu = false },
+                onUpFromFirst = if (sourceMenuFromSettings) ({ showSourceMenu = false }) else null,
             )
         }
     }
@@ -1874,6 +1893,7 @@ private fun SourceMenu(
     onPick: (String) -> Unit,
     onClose: () -> Unit,
     title: String = "选择版本",
+    onUpFromFirst: (() -> Unit)? = null,
 ) {
     val options = sources.withIndex()
         .sortedWith(compareBy<IndexedValue<MediaSource>> { sourceHint(it.value, engine, audioCaps).priority }.thenBy { it.index })
@@ -1881,7 +1901,8 @@ private fun SourceMenu(
             val hint = sourceHint(source, engine, audioCaps)
             source.id to (source.displayLabel + (hint.label?.let { "  ·  $it" } ?: ""))
         }
-    PickerDialog(title, listOf("" to "自动选择") + options, currentSourceId.orEmpty(), onPick, onClose, loading = sourcesLoading)
+    PickerDialog(title, listOf("" to "自动选择") + options, currentSourceId.orEmpty(), onPick, onClose,
+        loading = sourcesLoading, onUpFromFirst = onUpFromFirst)
 }
 
 @Composable
@@ -1893,6 +1914,7 @@ private fun PickerDialog(
     onPick: (String) -> Unit,
     onClose: () -> Unit,
     loading: Boolean = false,
+    onUpFromFirst: (() -> Unit)? = null,
 ) {
     val entries = options.distinctBy { it.first }
     val requesters = remember { mutableMapOf<String, FocusRequester>() }
@@ -1930,6 +1952,12 @@ private fun PickerDialog(
                                     FocusSurface(
                                         modifier = Modifier.fillMaxWidth().height(LuminaSize.ActionHeight)
                                             .focusRequester(entryFocuses[index])
+                                            .onPreviewKeyEvent { event ->
+                                                if (index == 0 && onUpFromFirst != null && event.key == Key.DirectionUp) {
+                                                    if (event.type == KeyEventType.KeyDown) onUpFromFirst()
+                                                    true
+                                                } else false
+                                            }
                                             .focusProperties {
                                                 up = pickerNeighbor(index, -1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel
                                                 down = pickerNeighbor(index, 1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel
@@ -1955,8 +1983,15 @@ private fun PickerDialog(
 }
 
 @Composable
-private fun SettingRow(label: String, value: String, enabled: Boolean = true, onClick: () -> Unit) {
-    FocusSurface(Modifier.fillMaxWidth().height(LuminaSize.LargeControlHeight), corner = LuminaRadius.Control, scaleTo = 1f, enabled = enabled, onClick = onClick) { focused ->
+private fun SettingRow(
+    label: String, value: String, enabled: Boolean = true,
+    focusRequester: FocusRequester? = null,
+    onFocused: (() -> Unit)? = null,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    FocusSurface(Modifier.fillMaxWidth().height(LuminaSize.LargeControlHeight), corner = LuminaRadius.Control, scaleTo = 1f, enabled = enabled, onClick = onClick,
+        focusRequester = focusRequester, onFocused = onFocused, onFocusChanged = onFocusChanged) { focused ->
         Row(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.Control)).padding(horizontal = LuminaSpacing.Content), verticalAlignment = Alignment.CenterVertically) {
             Text("$label：$value", color = if (enabled) TextMain else TextSub.copy(alpha = 0.65f), fontSize = LuminaType.BodySmall.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("›", color = if (enabled) Accent else TextSub.copy(alpha = 0.5f), fontSize = LuminaType.Heading.fontSize)

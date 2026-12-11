@@ -2586,7 +2586,8 @@ private fun HeroDescription(item: MediaItem, client: EmbyClient?) {
                 contentDescription = item.seriesName ?: item.name,
                 contentScale = ContentScale.Fit, alignment = Alignment.BottomStart,
                 onSuccess = { logoReady = true }, onError = { logoFailed = true },
-                modifier = Modifier.heightIn(max = logoHeight).widthIn(max = logoWidth),
+                modifier = Modifier.heightIn(max = logoHeight).widthIn(max = logoWidth)
+                    .graphicsLayer { alpha = if (logoReady && !logoFailed) 1f else 0f },
             )
         }
         Spacer(Modifier.height(LuminaSpacing.Inline))
@@ -2649,7 +2650,9 @@ private fun RowSection(
 ) {
     val client = AppRuntime.client
     val listState = registry.rowState(sectionKey)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    var rowHasFocus by remember(sectionKey) { mutableStateOf(false) }
+    var rowFocusedIndex by remember(sectionKey, items) { mutableIntStateOf(-1) }
+    BoxWithConstraints(Modifier.fillMaxWidth().onFocusChanged { rowHasFocus = it.hasFocus }) {
     val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)
     val requestHeight = if (aspectRatio < 1f) ImageSizes.THUMB_HEIGHT else ImageSizes.POSTER_HEIGHT
     Column(Modifier.padding(top = topPadding).homeRowFocusLift(onRowFocusChanged)) {
@@ -2676,9 +2679,16 @@ private fun RowSection(
                     item = media, imageUrl = client?.imageUrl(media, maxHeight = requestHeight, maxWidth = ImageSizes.widthForHeight(requestHeight, 1f / aspectRatio)), width = width,
                     aspectRatio = aspectRatio, titleOverlay = titleOverlay, titleAlwaysVisible = true,
                     focusScale = FocusScale.POSTER_MEDIUM,
+                    neighborFocusStrength = if (rowHasFocus && rowFocusedIndex >= 0) {
+                        when (kotlin.math.abs(index - rowFocusedIndex)) {
+                            1 -> 1f
+                            2 -> 0.5f
+                            else -> 0f
+                        }
+                    } else 0f,
                     modifier = Modifier.homeRowNavigation(registry, rows, sectionKey, index, selectedHero, selectedThumbnail),
                     focusRequester = registry.requester(HomeFocusTarget(sectionKey, media.id)),
-                    onFocused = { onItemFocused?.invoke(media.id) },
+                    onFocused = { rowFocusedIndex = index; onItemFocused?.invoke(media.id) },
                     onMenuKey = onItemMenu?.let { callback -> { callback(media) } },
                     onClick = { onClick(media) },
                 )

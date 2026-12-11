@@ -403,7 +403,7 @@ fun SearchScreen(
 
     TvFocusBoundary(entry = inputFocus, modifier = Modifier.fillMaxSize()) {
     Column(
-        Modifier.fillMaxSize().padding(horizontal = TvSafeArea.horizontal(40.dp), vertical = TvSafeArea.vertical(28.dp)),
+        Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = TvSafeArea.vertical(28.dp)),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -506,7 +506,7 @@ fun SearchScreen(
                         columns = GridCells.Adaptive(LuminaSize.SearchCardWidth),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.fillMaxSize().padding(horizontal = TvSafeArea.horizontal(LuminaSpacing.Md)),
+                        modifier = Modifier.fillMaxSize(),
                     ) {
                         itemsIndexed(visibleResults, key = { _, item -> item.id }) { index, item ->
                             val targetId = resultRestoreId?.takeIf { id -> visibleResults.any { it.id == id } }
@@ -550,7 +550,7 @@ fun SearchScreen(
                     columns = GridCells.Adaptive(LuminaSize.SearchCardWidth),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
-                    modifier = Modifier.fillMaxSize().padding(horizontal = TvSafeArea.horizontal(LuminaSpacing.Md)),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     if (history.isNotEmpty()) {
                         item(key = "search-history-heading", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
