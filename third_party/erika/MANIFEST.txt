@@ -1,0 +1,11 @@
+Erika C ABI prebuilt bundle
+bundle:  erika-capi-android
+ref:     v0.3.9
+commit:  ef9916e9b9e8c3cd1df00d83ec0dd5a796d9ec20
+built:   2026-12-09T17:09:05Z
+profile: lgpl
+
+Erika is MPL-2.0. See THIRD_PARTY_NOTICES.md and licenses/ for dependency
+licenses and the LGPL relink note. Linux system bundles use external FFmpeg
+and font libraries; other native bundles statically embed those dependencies.
+Header: include/erika.h. Reference: docs/capi_reference.md.

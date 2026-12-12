@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.BootReceiver
+import com.lumina.tv.BuildConfig
 import com.lumina.tv.data.DynamicRangePref
 import com.lumina.tv.data.NumericPref
 import com.lumina.tv.ui.components.FocusSurface
@@ -99,11 +100,14 @@ fun SettingsBackend(
         }
         item(key = "compat:group") {
             Column(Modifier.fillMaxWidth().background(ThemeRuntime.frostTint, groupShape).glassBorder(groupShape)) {
-                val engineOptions = listOf(
-                    SettingChoiceOption("auto", "自动"),
-                    SettingChoiceOption("media3", "Media3"),
-                    SettingChoiceOption("mpv", "mpv"),
-                )
+                val engineOptions = buildList {
+                    add(SettingChoiceOption("auto", "自动"))
+                    add(SettingChoiceOption("media3", "Media3"))
+                    add(SettingChoiceOption("mpv", "mpv"))
+                    if (BuildConfig.DEBUG || prefs?.devErikaEnabled == true) {
+                        add(SettingChoiceOption("erika", "Erika（实验）"))
+                    }
+                }
                 ChoiceRow("compat:playerEngine", "播放内核", "自动优先 Media3", engineOptions, playerEngine, { key ->
                     playerEngine = key
                     prefs?.playerEngine = key

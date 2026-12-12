@@ -53,7 +53,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 188
         versionName = "1.24.44"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk {
+            // 可选瘦包：./gradlew ... -PabiOnly=arm64-v8a
+            // 不传该属性时保持原有双 ABI 行为。
+            val abiOnly = project.providers.gradleProperty("abiOnly").orNull?.trim().orEmpty()
+            if (abiOnly.isNotEmpty()) {
+                abiFilters.clear()
+                abiFilters += abiOnly
+            } else {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
+        }
         buildConfigField("String", "TMDB_API_KEY", "\"${localProps.getProperty("TMDB_API_KEY", "")}\"")
         buildConfigField("String", "MDBLIST_API_KEY", "\"${localProps.getProperty("MDBLIST_API_KEY", "")}\"")
     }
@@ -83,6 +93,7 @@ android {
             isShrinkResources = true
             signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFile("src/main/java/com/lumina/tv/player/erika/jna-rules.pro")
         }
     }
 
@@ -134,6 +145,7 @@ dependencies {
     // FFmpeg audio extension (GPL-3.0). 1.6.1+2 is built against media3 1.7.1.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+2")
     implementation("dev.jdtech.mpv:libmpv:1.0.0")
+    implementation("net.java.dev.jna:jna:5.14.0@aar")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
 

@@ -370,13 +370,30 @@ private fun AppRoot(
             is Screen.Play -> {
                 // AnimatedContent retains the outgoing page. Release its player in this frame,
                 // before the next page's LaunchedEffect can prepare another video decoder.
-                if (target == screen) PlayerScreen(
-                    item = target.item,
-                    initialSourceId = target.sourceId,
-                    startIntent = target.startIntent,
-                    onBack = { goBack() },
-                    onPlayNext = { next -> replaceCurrent(Screen.Play(next)) },
-                )
+                if (target == screen) {
+                    val useErika = AppRuntime.prefs?.playerEngine == "erika" &&
+                        AppRuntime.prefs?.devErikaEnabled == true
+                    if (useErika) {
+                        val launchContext = LocalContext.current
+                        LaunchedEffect(target) {
+                            com.lumina.tv.ui.screens.player.erika.ErikaPlayerActivity.launch(
+                                context = launchContext,
+                                item = target.item,
+                                sourceId = target.sourceId,
+                                startIntent = target.startIntent,
+                            )
+                            goBack()
+                        }
+                    } else {
+                        PlayerScreen(
+                            item = target.item,
+                            initialSourceId = target.sourceId,
+                            startIntent = target.startIntent,
+                            onBack = { goBack() },
+                            onPlayNext = { next -> replaceCurrent(Screen.Play(next)) },
+                        )
+                    }
+                }
             }
 
             is Screen.Search -> {

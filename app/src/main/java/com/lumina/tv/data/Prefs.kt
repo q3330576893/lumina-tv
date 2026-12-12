@@ -277,12 +277,12 @@ class Prefs internal constructor(
         get() = sp.getString("server_note", null)
         set(v) = sp.edit().putString("server_note", v).apply()
 
-    /** 播放内核：exo（硬解直连） / auto */
     /** Operational rollback flag; no settings UI or audio-track policy change. */
     var autoSoftwareRetry: Boolean
         get() = sp.getBoolean("auto_software_retry", true)
         set(value) { sp.edit().putBoolean("auto_software_retry", value).apply() }
 
+    /** 播放内核：auto（自动优先 Media3） / media3 / mpv / erika（实验）。 */
     var playerEngine: String
         get() {
             val stored = sp.getString("engine", "auto") ?: "auto"
@@ -293,6 +293,11 @@ class Prefs internal constructor(
             return stored
         }
         set(v) = sp.edit().putString("engine", v).apply()
+
+    /** 非 debug 构建中是否显示实验性的 Erika 播放内核选项；默认关闭。 */
+    var devErikaEnabled: Boolean
+        get() = sp.getBoolean("dev_erika_enabled", false)
+        set(v) = sp.edit().putBoolean("dev_erika_enabled", v).apply()
 
     var anime4kMode: String
         get() = sp.getString("anime4k_mode", "off")
