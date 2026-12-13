@@ -41,6 +41,7 @@ import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.PlaybackStartIntent
 import com.lumina.tv.player.erika.ErikaEngine
+import com.lumina.tv.ui.screens.player.PlayerScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -104,6 +105,9 @@ private fun ErikaPlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // 杜比视界片源在 Android 上被内核强制软解（RPU 映射），4K HEVC 软解在电视上必卡。
+    // 命中 DV 就整段交给内置播放器，界面与 Media3 内核完全一致。
+    var builtinFallback by remember { mutableStateOf<ErikaPlaybackHandoff.Pending?>(null) }
 
     DisposableEffect(Unit) {
         onDispose { engine.release() }
@@ -130,6 +134,15 @@ private fun ErikaPlayerScreen(
             error = "解析播放地址失败：${it.message ?: it.javaClass.simpleName}"
             return@LaunchedEffect
         }
+        val video = target.source.streams.firstOrNull { it.type == "Video" }
+        val range = video?.videoRangeType.orEmpty()
+        val isDolbyVision = video?.dvProfile != null || range.contains("DOVI", true) ||
+            range.contains("DOLBY", true) || range.equals("DV", true)
+        if (isDolbyVision) {
+            // Erika 0.3.9 对 DV P5 只能软解；电视硬解不了就卡画面，直接换内置播放器（同一套 UI）。
+            builtinFallback = request
+            return@LaunchedEffect
+        }
         val opened = withContext(Dispatchers.IO) {
             engine.open(target.url, target.headers, target.startPositionMs)
         }
@@ -151,6 +164,19 @@ private fun ErikaPlayerScreen(
     }
 
     BackHandler { onExit() }
+
+    val fallback = builtinFallback
+    if (fallback != null) {
+        // 与 Media3 内核共用同一个播放页：进度条、控件、轨道菜单、字幕全部一致。
+        if (AppRuntime.activePlayerEngine == "erika") AppRuntime.activePlayerEngine = "unknown"
+        PlayerScreen(
+            item = fallback.item,
+            initialSourceId = fallback.sourceId,
+            startIntent = fallback.startIntent,
+            onBack = onExit,
+        )
+        return
+    }
 
     Box(
         modifier = Modifier
