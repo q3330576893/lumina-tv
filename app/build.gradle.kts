@@ -105,6 +105,7 @@ android {
     buildFeatures { compose = true; buildConfig = true }
     packaging {
         jniLibs {
+            // Uncompressed liberika_capi.so alone exceeds the 30 MiB arm64 APK limit.
             useLegacyPackaging = true
             // Erika 自带的 libc++_shared 去重
             pickFirsts += "**/libc++_shared.so"
