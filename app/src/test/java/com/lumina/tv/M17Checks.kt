@@ -58,7 +58,7 @@ object M17Checks {
             check("scale.value" in block && ".graphicsLayer" in block)
         }
         for (effect in listOf(block(surface, "LaunchedEffect(focused, scaleTo, focusSpec)"),
-            block(poster, "LaunchedEffect(focused, focusScale)"), block(hero, "LaunchedEffect(isFocused)"))) {
+            block(poster, "LaunchedEffect(focused, resolvedScale)"), block(hero, "LaunchedEffect(isFocused)"))) {
             check("delay(" !in effect && "withFrameNanos" !in effect)
         }
         check("val duration: Int" in components && "focus animation now uses MotionSpec" in components)
@@ -68,17 +68,17 @@ object M17Checks {
     }
 
     private fun shadowContract() {
-        check(PosterShadowSpec.CONTACT_ELEVATION == 4.dp && PosterShadowSpec.AMBIENT_ELEVATION == 22.dp)
+        check(PosterShadowSpec.CONTACT_ELEVATION == 6.dp && PosterShadowSpec.AMBIENT_ELEVATION == 28.dp)
         for (progress in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
-            check(PosterShadowSpec.contactElevation(progress).value == 4f * progress)
-            check(PosterShadowSpec.ambientElevation(progress).value == 22f * progress)
+            check(PosterShadowSpec.contactElevation(progress).value == 6f * progress)
+            check(PosterShadowSpec.ambientElevation(progress).value == 28f * progress)
         }
         // Springs may overshoot; elevation must stay within its specified range.
         check(PosterShadowSpec.contactElevation(-0.1f) == 0.dp && PosterShadowSpec.ambientElevation(-0.1f) == 0.dp)
-        check(PosterShadowSpec.contactElevation(1.1f) == 4.dp && PosterShadowSpec.ambientElevation(1.1f) == 22.dp)
+        check(PosterShadowSpec.contactElevation(1.1f) == 6.dp && PosterShadowSpec.ambientElevation(1.1f) == 28.dp)
         check(image.countToken("shadowElevation =") == 2 && image.countToken("clip = false") == 2)
-        check("shadowElevation = PosterShadowSpec.ambientElevation(focusProgress()).toPx()" in image)
-        check("shadowElevation = PosterShadowSpec.contactElevation(focusProgress()).toPx()" in image)
+        check("shadowElevation = PosterShadowSpec.ambientElevation(focusProgress(), focusVisual).toPx()" in image)
+        check("shadowElevation = PosterShadowSpec.contactElevation(focusProgress(), focusVisual).toPx()" in image)
         val colors = image.lines().filter { "ShadowColor =" in it }
         check(colors.size == 4 && colors.all { "if (focused) Color.Black.copy(" in it && "else Color.Transparent" in it })
         check("alpha = 0.12f" in colors[0] && "alpha = 0.18f" in colors[1])
@@ -185,6 +185,7 @@ object M17Checks {
         // Calls occur only in deferred graphicsLayer blocks or the deferred glow-strength lambda.
         val deferredReads = poster.replace(Regex("\\.graphicsLayer \\{[^{}]*}"), "")
             .replace(".posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent, glowRingBrush)", "")
+            .replace(".posterFocusHalo({ focusProgress() }, cardCorner, Accent)", "")
         check(deferredReads.countToken("focusProgress()") == 1) // Declaration only.
         println("M17 PERFORMANCE PASS: no blur/RenderEffect in M17 sources; no Brush/Path allocation in focus drawing; animated progress deferred; baseline effects elsewhere are reported separately")
     }

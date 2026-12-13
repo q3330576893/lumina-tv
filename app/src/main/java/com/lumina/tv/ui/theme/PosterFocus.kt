@@ -35,8 +35,9 @@ enum class PosterFocusVisual(val key: String) {
 internal object PosterFocusSpec {
     const val SCALE = 1.10f
     val LIFT = 6.dp
-    val AMBIENT_ELEVATION = 6.dp
-    val CONTACT_ELEVATION = 28.dp
+    // 接触阴影贴边且小，环境阴影扩散且大（与旧 4/22 的关系一致）。
+    val AMBIENT_ELEVATION = 28.dp
+    val CONTACT_ELEVATION = 6.dp
     val OUTER_RING_WIDTH = 2.dp
     const val OUTER_RING_ALPHA = 0.85f
     val INNER_RING_WIDTH = 1.dp

@@ -82,8 +82,8 @@ object M25Checks {
     }
 
     private fun border() {
-        check(".then(if (focused) Modifier.border(1.dp, Accent.copy(alpha = 0.45f), cardShape) else Modifier)" in poster)
-        check(".then(if (focused) Modifier.topLightBorder(focusBorderBrush, cardCorner) else Modifier)" in poster)
+        check(".then(if (focused && focusVisual == PosterFocusVisual.Legacy) Modifier.border(1.dp, Accent.copy(alpha = 0.45f), cardShape) else Modifier)" in poster)
+        check(".then(if (focused && focusVisual == PosterFocusVisual.Legacy) Modifier.topLightBorder(focusBorderBrush, cardCorner) else Modifier)" in poster)
         check("if (isFocused) Box(Modifier.fillMaxSize().topLightBorder(focusBorderBrush, HomeHeroSpec.CORNER.dp))" in thumb)
         check("val cardShape = if (titleOverlay) RoundedCornerShape(10.dp) else ShapeScale.card" in poster)
         check("val cardCorner = if (titleOverlay) 10.dp else 14.dp" in poster)

@@ -93,6 +93,9 @@ import com.lumina.tv.ui.theme.Ink
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
+import com.lumina.tv.ui.theme.LocalPosterFocusEnvironment
+import com.lumina.tv.ui.theme.PosterFocusSpec
+import com.lumina.tv.ui.theme.PosterFocusVisual
 import com.lumina.tv.ui.theme.Radius
 import com.lumina.tv.ui.theme.ShapeScale
 import com.lumina.tv.ui.theme.TypeScale
@@ -447,8 +450,11 @@ fun PosterCard(
     // Row owners provide distance-based depth; the focused card retains its own lift.
     // M17 shares focus motion while retaining lift, image zoom, opacity and clipped glow.
     val scale = remember { Animatable(1f) }
+    // 视觉模式：halo 用白色外环，legacy 保持原强调色柔光；低端机/关闭动画时自动降级。
+    val focusVisual = LocalPosterFocusEnvironment.current.resolve(ThemeRuntime.posterFocusVisual)
+    val resolvedScale = PosterFocusSpec.scale(focusScale, focusVisual)
     fun focusProgress(): Float =
-        ((scale.value - 1f) / (focusScale - 1f).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
+        ((scale.value - 1f) / (resolvedScale - 1f).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
     val cardAlpha by animateFloatAsState(
         targetValue = if (focused) 1f else 0.75f,
         animationSpec = enterSpring(),
@@ -459,9 +465,9 @@ fun PosterCard(
         animationSpec = enterSpring(),
         label = "posterNeighborSink",
     )
-    LaunchedEffect(focused, focusScale) {
+    LaunchedEffect(focused, resolvedScale) {
         scale.animateTo(
-            targetValue = if (focused) focusScale else 1f,
+            targetValue = if (focused) resolvedScale else 1f,
             animationSpec = if (focused) enterSpring() else exitTween(),
         )
     }
@@ -489,7 +495,7 @@ fun PosterCard(
                 scaleX = scale.value * (1f - 0.04f * neighborSink)
                 scaleY = scale.value * (1f - 0.04f * neighborSink)
                 val progress = focusProgress()
-                translationY = (-4f * progress + 6f * neighborSink).dp.toPx()
+                translationY = (-PosterFocusSpec.lift(focusVisual).value * progress + 6f * neighborSink).dp.toPx()
                 alpha = cardAlpha
             }
             .onPreviewKeyEvent { event ->
@@ -511,20 +517,26 @@ fun PosterCard(
                 .graphicsLayer {
                     shape = cardShape
                     clip = false
-                    shadowElevation = PosterShadowSpec.ambientElevation(focusProgress()).toPx()
+                    shadowElevation = PosterShadowSpec.ambientElevation(focusProgress(), focusVisual).toPx()
                     ambientShadowColor = if (focused) Color.Black.copy(alpha = 0.12f) else Color.Transparent
                     spotShadowColor = if (focused) Color.Black.copy(alpha = 0.18f) else Color.Transparent
                 }
                 .graphicsLayer {
                     shape = cardShape
                     clip = false
-                    shadowElevation = PosterShadowSpec.contactElevation(focusProgress()).toPx()
+                    shadowElevation = PosterShadowSpec.contactElevation(focusProgress(), focusVisual).toPx()
                     ambientShadowColor = if (focused) Color.Black.copy(alpha = 0.50f) else Color.Transparent
                     spotShadowColor = if (focused) Color.Black.copy(alpha = 0.65f) else Color.Transparent
                 }
-                .then(if (focused) Modifier.border(1.dp, Accent.copy(alpha = 0.45f), cardShape) else Modifier)
-                .then(if (focused) Modifier.topLightBorder(focusBorderBrush, cardCorner) else Modifier)
-                .posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent, glowRingBrush)
+                .then(if (focused && focusVisual == PosterFocusVisual.Legacy) Modifier.border(1.dp, Accent.copy(alpha = 0.45f), cardShape) else Modifier)
+                .then(if (focused && focusVisual == PosterFocusVisual.Legacy) Modifier.topLightBorder(focusBorderBrush, cardCorner) else Modifier)
+                .then(
+                    if (focusVisual == PosterFocusVisual.Halo) {
+                        Modifier.posterFocusHalo({ focusProgress() }, cardCorner, Accent)
+                    } else {
+                        Modifier.posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent, glowRingBrush)
+                    },
+                )
                 .background(Color(0xFF141B2B))
         ) {
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
