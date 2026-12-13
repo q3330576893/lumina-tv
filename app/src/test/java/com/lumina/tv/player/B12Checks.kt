@@ -27,7 +27,6 @@ object B12Checks {
             PlaybackErrorCategory.CERT_INVALID to "check_certificate",
             PlaybackErrorCategory.AUTH_FAILED to "reauthenticate",
             PlaybackErrorCategory.SOURCE_GONE to "change_source",
-            PlaybackErrorCategory.AUDIO_OUTPUT to "switch_mpv_or_reduce_pcm",
             PlaybackErrorCategory.NETWORK_TRANSIENT to "retry",
             PlaybackErrorCategory.RESOURCE_RECLAIMED to "retry",
             PlaybackErrorCategory.HTTP_PERMISSION to "check_permissions",
@@ -56,7 +55,6 @@ object B12Checks {
             bufferedAge: Long? = 5_000L,
             buffering: Boolean = true,
             loading: Boolean = true,
-            mpv: Boolean = true,
         ) = PlaybackWatchdogInput(
             positionMs = 12_000L,
             durationMs = 120_000L,
@@ -69,7 +67,6 @@ object B12Checks {
             ready = !buffering,
             loading = loading,
             downloadInProgress = download,
-            mpvLoad = mpv,
             playWhenReady = true,
             seeking = false,
             startupComplete = true,
@@ -83,7 +80,7 @@ object B12Checks {
         check(playbackWatchdogReason(input().copy(seeking = true)) == null)
         check(playbackWatchdogReason(input().copy(startupComplete = false)) == null)
         check(playbackWatchdogReason(input().copy(suppressed = true)) == null)
-        check(playbackWatchdogReason(input(buffering = false, loading = false, mpv = false)
+        check(playbackWatchdogReason(input(buffering = false, loading = false)
             .copy(positionAgeMs = 4_000L)) == WatchdogReason.PLAYING_NO_PROGRESS)
     }
 

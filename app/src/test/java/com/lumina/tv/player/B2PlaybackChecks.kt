@@ -33,11 +33,9 @@ internal object B2PlaybackChecks {
         }.apply { start(NanoHTTPD.SOCKET_READ_TIMEOUT, true) }
         val client = EmbyClient("http://127.0.0.1:${server.listeningPort}", userId = "b2-user")
         try {
-            for (engine in listOf("media3", "mpv")) {
-                for (inputs in listOf(listOf(false), listOf(false, true), listOf(false, true, false))) {
-                    latestIntent(engine, client, starts, inputs, waitForSurface = false)
-                    if (engine == "mpv") latestIntent(engine, client, starts, inputs, waitForSurface = true)
-                }
+            for (inputs in listOf(listOf(false), listOf(false, true), listOf(false, true, false))) {
+                latestIntent(client, starts, inputs, waitForSurface = false)
+                latestIntent(client, starts, inputs, waitForSurface = true)
             }
             staleLoad(client, starts)
             softwareRetry(client, starts)
@@ -54,7 +52,7 @@ internal object B2PlaybackChecks {
         } finally { client.close(); server.stop() }
     }
 
-    private suspend fun latestIntent(engine: String, client: EmbyClient, starts: Channel<JSONObject>,
+    private suspend fun latestIntent(client: EmbyClient, starts: Channel<JSONObject>,
         inputs: List<Boolean>, waitForSurface: Boolean) = coroutineScope {
         val coordinator = PlaybackLoadCoordinator()
         val load = coordinator.beginLoad("A")
@@ -63,18 +61,12 @@ internal object B2PlaybackChecks {
         val waitingSurface = CompletableDeferred<Unit>()
         val surface = CompletableDeferred<Unit>()
         var playWhenReady: Boolean? = null
-        var mpvPause: Boolean? = null
         val commit = async {
             negotiation.await()
-            if (engine == "mpv") { waitingSurface.complete(Unit); surface.await() }
-            if (engine == "media3") coordinator.commit(permit) { playing ->
+            if (waitForSurface) { waitingSurface.complete(Unit); surface.await() }
+            coordinator.commit(permit) { playing ->
                 playWhenReady = playing
                 client.reportStart("b2", 600_000, "A", "DirectPlay", "emby", paused = !playing)
-            } else {
-                val playing = coordinator.playingFor(load) ?: return@async false
-                mpvPause = !playing // The provider is sampled at native physical-load commit.
-                client.reportStart("b2", 600_000, "A", "DirectPlay", "emby", paused = !playing)
-                true
             }
         }
         if (waitForSurface) {
@@ -89,7 +81,7 @@ internal object B2PlaybackChecks {
         val wire = withTimeout(3_000) { starts.receive() }
         val desired = inputs.last()
         check(coordinator.desiredPlaying == desired)
-        check(if (engine == "media3") playWhenReady == desired else mpvPause == !desired)
+        check(playWhenReady == desired)
         check(wire.getBoolean("IsPaused") == !desired && wire.getLong("PositionTicks") == 6_000_000_000L)
     }
 

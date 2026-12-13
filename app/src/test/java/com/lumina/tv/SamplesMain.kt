@@ -27,7 +27,6 @@ object SamplesMain {
             "V7 M17 motion and lighting" to { M17Checks.main(emptyArray()) },
             "V6 M15 visual layers and picker bounds" to { M15Checks.main(emptyArray()) },
             "V6 M14 focus and animation" to { M14Checks.main(emptyArray()) },
-            "V6 M13B mpv rendering" to { M13BChecks.main(emptyArray()) },
             "V6 M13 playback reliability" to { M13Checks.main(emptyArray()) },
             "V6 M12 Home Hero" to { M12Checks.main(emptyArray()) },
             "M07 P1 first frame" to { com.lumina.tv.player.P1FirstFrameChecks.run() },
@@ -47,10 +46,10 @@ object SamplesMain {
             "V6 M01 login and notice lifecycle" to { M01Checks.main(emptyArray()) },
             "A1 reliability" to { A1ReliabilityChecks.main(emptyArray()) },
         )
-        check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 23) { "Expected all 23 baseline suites including M16 and M17." }
+        check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 22) { "Expected all 22 baseline suites including M16 and M17." }
         val allSuites = suites + listOf<Pair<String, () -> Unit>>(
             "V7 M23 startup and first screen" to { M23Checks.run() },
-            "V7 M24 grid and subtitle safe areas" to { M24Checks.run() },
+            "V7 M24 grid safe areas" to { M24Checks.run() },
             "V8 M25 Flow home visuals" to { M25Checks.run() },
             "V8 M26 home row focus lift" to { M26Checks.run() },
             "V8 M27 image cache and request sizes" to { M27Checks.run() },

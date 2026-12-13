@@ -94,32 +94,20 @@ internal class PlaybackPathFailures {
     fun clearForManualRetry() { current.clear(); excluded.clear(); manualAttempt++ }
 }
 
-internal fun mpvWasExplicitlyRequested(preference: String?, pinned: String?): Boolean =
-    (pinned ?: preference) == "mpv"
-
-/** A Media3 audio-output failure may trigger one automatic mpv recovery attempt. */
-internal fun shouldAutomaticallyTryMpvAudioFallback(
-    failure: PlaybackFailureReason,
+internal fun selectPlaybackEngine(
     path: PlaybackPath,
     failures: PlaybackPathFailures,
-    mpvAvailable: Boolean,
-    mpvExplicitlyRequested: Boolean,
-    audioUndecodable: Boolean = false,
-): Boolean = failure == PlaybackFailureReason.AUDIO_OUTPUT && path.engine == "media3" &&
-    mpvAvailable && (mpvExplicitlyRequested || audioUndecodable) &&
-    !failures.excludes(path.copy(engine = "mpv"))
+): String? {
+    val media3 = path.copy(engine = "media3")
+    failures.registerPaths(listOf(media3))
+    return media3.engine.takeUnless { failures.excludes(media3) }
+}
 
-/** mpv enters the list only after a user choice. */
 internal fun selectPlaybackEngine(
     preference: String?,
     pinned: String?,
     path: PlaybackPath,
     failures: PlaybackPathFailures,
-    mpvAvailable: Boolean,
-): String? {
-    val mpvRequested = mpvWasExplicitlyRequested(preference, pinned)
-    failures.registerPaths(listOfNotNull(path.copy(engine = "media3"),
-        path.copy(engine = "mpv").takeIf { mpvRequested && mpvAvailable }))
-    if (mpvRequested && mpvAvailable && !failures.excludes(path.copy(engine = "mpv"))) return "mpv"
-    return "media3".takeUnless { failures.excludes(path.copy(engine = it)) }
-}
+    erikaAvailable: Boolean = true,
+): String? = if ((pinned ?: preference) == "erika" && erikaAvailable) "erika"
+    else selectPlaybackEngine(path, failures) ?: if (erikaAvailable) "erika" else null

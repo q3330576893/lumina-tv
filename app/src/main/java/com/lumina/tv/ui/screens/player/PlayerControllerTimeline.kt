@@ -62,7 +62,6 @@ internal fun PlayerController.showTimelineNotice(message: String) {
 
 internal fun PlayerController.observedPlayerPositionMs(): Long? = runCatching { val exo = media3Player; when (activeEngine) {
     "erika" -> erikaBackend?.observedPositionMs()
-    "mpv" -> mpvBackend?.observedPositionMs()
     // Media3 masks its position with the requested seek until a frame is rendered.
     else -> if (media3PositionAvailable && !reloadPending && exo != null && exo.playbackState != Player.STATE_IDLE &&
         exo.currentMediaItem?.mediaId == "${item.id}:$media3LoadGeneration") {
@@ -95,8 +94,8 @@ internal fun PlayerController.confirmSeek(playerMs: Long?, now: Long, commandFai
     val exo = media3Player
     val pending = seekConfirmation ?: return
     val result = if (commandFailed) SeekConfirmation.ROLLED_BACK else pending.evaluate(playerMs, now,
-        playbackSpeed = if (activeEngine == "erika" || activeEngine == "mpv") speedState.effectiveSpeed else exo?.playbackParameters?.speed ?: 1f,
-        paused = if (activeEngine == "erika") !erikaState.playing || erikaState.buffering else if (activeEngine == "mpv") !mpvState.playing || mpvState.buffering else exo?.isPlaying != true)
+        playbackSpeed = if (activeEngine == "erika") speedState.effectiveSpeed else exo?.playbackParameters?.speed ?: 1f,
+        paused = if (activeEngine == "erika") !erikaState.playing || erikaState.buffering else exo?.isPlaying != true)
     if (result == SeekConfirmation.PENDING) return
     seekConfirmation = null
     seekConfirmationJob?.cancel()
@@ -141,8 +140,8 @@ internal fun PlayerController.cancelCreditsCountdown(reason: String, allowRestar
 
 internal fun PlayerController.playbackPaused(): Boolean = playbackContinuationPaused(
     desiredPlaying,
-    if (activeEngine == "erika") erikaState.playing else if (activeEngine == "mpv") mpvState.playing else exo?.playWhenReady == true,
-    if (activeEngine == "erika") erikaState.ended else if (activeEngine == "mpv") mpvState.ended else exo?.playbackState == Player.STATE_ENDED,
+    if (activeEngine == "erika") erikaState.playing else exo?.playWhenReady == true,
+    if (activeEngine == "erika") erikaState.ended else exo?.playbackState == Player.STATE_ENDED,
 )
 
 
@@ -177,7 +176,7 @@ internal fun PlayerController.startAutoNext(reportStop: Boolean = true) {
 
 internal fun PlayerController.checkStrmResume(target: EmbyClient.PlaybackTarget, now: Long) {
     if (target !== currentTarget || reloadPending || !target.isStrmDirectLink) return
-    if (activeEngine == "mpv" && !com.lumina.tv.player.mpvEndAllowsRecovery(mpvState.endKind)) return
+    if (activeEngine == "erika" && erikaState.ended) return
     if (target.timeline.shouldRestartStrmFromZero(lastPlayerPositionMs, now)) {
         strmResumeFallback = JSONObject().put("action", "restart-from-zero")
             .put("requestedStartMs", target.startPositionMs)

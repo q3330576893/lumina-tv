@@ -8,7 +8,6 @@ import com.lumina.tv.data.ORIGIN_AUTH_RESPONSE_HEADER
 import com.lumina.tv.data.closeT07Client
 import fi.iki.elonen.NanoHTTPD
 import okhttp3.Request
-import java.io.File
 import java.io.IOException
 import java.security.cert.CertificateException
 import java.util.concurrent.CopyOnWriteArrayList
@@ -143,6 +142,6 @@ internal object T07PlaybackChecks {
         paths.recordEngineFailure(PlaybackPathFailure(path, PlaybackFailureReason.HTTP, 1, "CDN 403"))
         check(paths.excludes(path) && !paths.excludes(path.copy(sourceId = "other")))
         check(!paths.excludes(path.copy(delivery = PlaybackDelivery.DIRECT_STREAM)))
-        check(!paths.excludes(path.copy(engine = "mpv")))
+        check(!paths.excludes(path.copy(engine = "erika")))
     }
 }

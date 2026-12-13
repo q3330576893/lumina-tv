@@ -118,11 +118,7 @@ internal fun BoxScope.PlayerControlsOverlay(c: PlayerController) = with(c) {
                     color = Color.White.copy(alpha = 0.8f),
                     fontSize = LuminaType.SectionTitle.fontSize,
                 )
-                val networkBytesPerSecond = if (activeEngine == "mpv") {
-                    mpvState.cacheSpeedBytesPerSecond
-                } else {
-                    estimatedBitrate / 8L
-                }
+                val networkBytesPerSecond = estimatedBitrate / 8L
                 if (networkBytesPerSecond > 0L) {
                     val networkSpeed = if (networkBytesPerSecond >= 1_000_000L) {
                         "%.1f MB/s".format(Locale.US, networkBytesPerSecond / 1_000_000.0)

@@ -1,30 +1,11 @@
 package com.lumina.tv.player
 
-import com.lumina.tv.player.MpvPlayerController.LoadIdentity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 
-/** Native readback only; missing or rejected properties must not masquerade as requested defaults. */
-internal fun mpvRenderDiagnostic(properties: Map<String, String>): JSONObject {
-    fun actual(key: String): String? = properties[key]?.trim()?.takeUnless {
-        it.isEmpty() || it in setOf("unavailable", "unknown", "N/A", "(null)")
-    }
-    return JSONObject()
-        .put("toneMapping", actual("options/tone-mapping") ?: JSONObject.NULL)
-        .put("vo", actual("current-vo") ?: JSONObject.NULL)
-        .put("toneMappingFallback", properties["toneMappingFallback"]?.toBooleanStrictOrNull() ?: JSONObject.NULL)
-        .put("targetPeak", actual("options/target-peak") ?: JSONObject.NULL)
-        .put("hdrComputePeak", actual("options/hdr-compute-peak") ?: JSONObject.NULL)
-        .put("targetColorspaceHint", actual("options/target-colorspace-hint") ?: JSONObject.NULL)
-        .put("ditherDepth", actual("options/dither-depth") ?: JSONObject.NULL)
-        .put("videoParams", JSONObject()
-            .put("primaries", actual("video-params/primaries") ?: JSONObject.NULL)
-            .put("gamma", actual("video-params/gamma") ?: JSONObject.NULL)
-            .put("colormatrix", actual("video-params/colormatrix") ?: JSONObject.NULL)
-            .put("sigPeak", actual("video-params/sig-peak") ?: JSONObject.NULL))
-}
+data class LoadIdentity(val generation: Int, val physicalId: Long, val software: Boolean)
 
 /** Per PlayerScreen instance, never global. Only numeric timings and fixed event names enter the log. */
 internal class PlaybackDiagnostics(private val log: (String) -> Unit = {}) {
@@ -48,7 +29,7 @@ internal class PlaybackDiagnostics(private val log: (String) -> Unit = {}) {
 
     fun begin(generation: Int, now: Long): LoadIdentity {
         val previous = identity
-        // Negative IDs identify preparation / Media3 loads; mpv supplies its real positive physical ID.
+        // Keep preparation and Media3 IDs distinct from controller-supplied physical IDs.
         val next = LoadIdentity(generation, -ids.incrementAndGet(), false)
         activate(next, now)
         if (previous != null) {
@@ -151,22 +132,14 @@ internal class PlaybackDiagnostics(private val log: (String) -> Unit = {}) {
         if (load == identity) audioOutput = null
     }
 
-    fun actualDecoder(engine: String, readback: Map<String, String>): JSONObject = JSONObject()
-        .put("audio", observed(if (engine == "mpv") readback["audio-decoder"] else audioDecoder,
-            if (engine == "mpv") "mpv.audio-decoder" else "Media3.onAudioDecoderInitialized"))
-        .put("video", observed(if (engine == "mpv") readback["video-decoder"] else videoDecoder,
-            if (engine == "mpv") "mpv.video-decoder" else "Media3.onVideoDecoderInitialized"))
-        .put("hardwareAcceleration", if (engine == "mpv") observed(readback["hwdec-current"], "mpv.hwdec-current")
-            else observed(null, "unavailable"))
+    /** mpv 已移除。只有 Media3 走回调回读，Erika 的解码信息来自其 stats 接口。 */
+    fun actualDecoder(engine: String = "media3"): JSONObject = JSONObject()
+        .put("audio", if (engine == "media3") observed(audioDecoder, "Media3.onAudioDecoderInitialized") else JSONObject.NULL)
+        .put("video", if (engine == "media3") observed(videoDecoder, "Media3.onVideoDecoderInitialized") else JSONObject.NULL)
+        .put("hardwareAcceleration", observed(null, "unavailable"))
 
-    fun actualAudioOutput(engine: String, readback: Map<String, String>): JSONObject =
-        if (engine == "mpv") JSONObject()
-            .put("driver", observed(readback["current-ao"], "mpv.current-ao"))
-            .put("format", observed(readback["audio-out-params/format"], "mpv.audio-out-params/format"))
-            .put("channels", observed(readback["audio-out-params/channels"], "mpv.audio-out-params/channels"))
-            .put("sampleRate", observed(readback["audio-out-params/samplerate"], "mpv.audio-out-params/samplerate"))
-            .put("deviceWireFormat", "unknown")
-        else audioOutput?.let { JSONObject(it.toString()) }
+    fun actualAudioOutput(): JSONObject =
+        audioOutput?.let { JSONObject(it.toString()) }
             ?: JSONObject().put("value", "unknown").put("evidence", "no AudioTrack initialization callback for this load")
 
     fun snapshot(now: Long): JSONObject = JSONObject().put("sessionId", sessionId)

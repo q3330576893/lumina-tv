@@ -167,19 +167,6 @@
       "raw_pom": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd\" xmlns=\"http://maven.apache.org/POM/4.0.0\"\n    xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>com.github.promeg</groupId>\n  <artifactId>tinypinyin</artifactId>\n  <version>2.0.3</version>\n  <dependencies>\n    <dependency>\n      <groupId>org.ahocorasick</groupId>\n      <artifactId>ahocorasick</artifactId>\n      <version>0.3.0</version>\n      <scope>runtime</scope>\n    </dependency>\n  </dependencies>\n</project>\n"
     },
     {
-      "coordinate": "org.jellycine.mpv:libmpv:1.0.4",
-      "evidence_kind": "local cached POM; no independent publisher signature verification",
-      "pom_sha256": "80462a87fc1182902c6e70dba6ca3486d58d5fb3b357db92d687e85b14e82a7a",
-      "url": "https://github.com/sureshfizzy/libmpv-android",
-      "licenses": [
-        {
-          "name": "MIT license",
-          "url": "https://github.com/sureshfizzy/libmpv-android/blob/main/LICENSE"
-        }
-      ],
-      "raw_pom": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<project xsi:schemaLocation=\"http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd\" xmlns=\"http://maven.apache.org/POM/4.0.0\"\n    xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n  <!-- This module was also published with a richer model, Gradle metadata,  -->\n  <!-- which should be used instead. Do not delete the following line which  -->\n  <!-- is to indicate to Gradle or any Gradle module metadata file consumer  -->\n  <!-- that they should prefer consuming it instead. -->\n  <!-- do_not_remove: published-with-gradle-metadata -->\n  <modelVersion>4.0.0</modelVersion>\n  <groupId>org.jellycine.mpv</groupId>\n  <artifactId>libmpv</artifactId>\n  <version>1.0.4</version>\n  <packaging>aar</packaging>\n  <name>libmpv-android</name>\n  <description>libmpv for Android</description>\n  <url>https://github.com/sureshfizzy/libmpv-android</url>\n  <inceptionYear>2025</inceptionYear>\n  <licenses>\n    <license>\n      <name>MIT license</name>\n      <url>https://github.com/sureshfizzy/libmpv-android/blob/main/LICENSE</url>\n    </license>\n  </licenses>\n  <developers>\n    <developer>\n      <id>jellycine</id>\n      <name>JellyCine</name>\n    </developer>\n  </developers>\n  <scm>\n    <connection>scm:git@github.com:sureshfizzy/libmpv-android.git</connection>\n    <developerConnection>scm:git@github.com:sureshfizzy/libmpv-android.git</developerConnection>\n    <url>https://github.com/sureshfizzy/libmpv-android.git</url>\n  </scm>\n  <issueManagement>\n    <system>GitHub</system>\n    <url>https://github.com/sureshfizzy/libmpv-android/issues</url>\n  </issueManagement>\n  <dependencies>\n    <dependency>\n      <groupId>org.jetbrains.kotlin</groupId>\n      <artifactId>kotlin-stdlib</artifactId>\n      <version>2.2.10</version>\n      <scope>compile</scope>\n    </dependency>\n  </dependencies>\n</project>\n"
-    },
-    {
       "coordinate": "org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+2",
       "evidence_kind": "local cached POM; no independent publisher signature verification",
       "pom_sha256": "e17f67657f07f57cd75160260313b49436ce487094a8c27d52acbcd796903ab6",

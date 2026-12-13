@@ -87,7 +87,7 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
     val bufferedPlayerMsForBar = if (activeEngine == "media3") {
         exo?.bufferedPosition?.takeIf { it >= 0L } ?: -1L
     } else {
-        mpvState.bufferedPositionMs?.takeIf { it > 0L } ?: -1L
+        -1L
     }
     val bufferedMsForBar = bufferedPlayerMsForBar.takeIf { it >= 0L }?.let {
         currentTarget?.playerToContentPositionMs(it)

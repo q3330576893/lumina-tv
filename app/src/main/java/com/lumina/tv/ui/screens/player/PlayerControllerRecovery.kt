@@ -10,25 +10,16 @@ import androidx.compose.ui.input.key.key
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.chooseSimilar
 import com.lumina.tv.data.toSourceOption
-import com.lumina.tv.player.MpvPlayerController
-import com.lumina.tv.player.PlaybackPath
 import com.lumina.tv.player.PlaybackPathFailure
 import com.lumina.tv.player.playbackPathJson
 import com.lumina.tv.player.retryAvailablePath
 import com.lumina.tv.player.PlaybackDelivery
 import com.lumina.tv.player.PlaybackFailureReason
-import com.lumina.tv.player.mpvWasExplicitlyRequested
-import com.lumina.tv.player.selectPlaybackEngine
-import com.lumina.tv.player.shouldAutomaticallyTryMpvAudioFallback
 import com.lumina.tv.player.FirstFrameRecovery
 import com.lumina.tv.player.FirstFrameStage
-import com.lumina.tv.player.ContainerRecovery
-import com.lumina.tv.player.containerRecovery
-import com.lumina.tv.player.containerMpvFallbackAllowed
 import com.lumina.tv.player.serverTranscodingAvailable
 import com.lumina.tv.player.WatchdogReason
 import com.lumina.tv.player.AudioCapabilities
-import com.lumina.tv.player.selectedAudioForRouteChange
 import com.lumina.tv.player.audioRouteNeedsRecovery
 import com.lumina.tv.player.AudioCodecMatrix
 import com.lumina.tv.player.AudioSupport
@@ -66,12 +57,7 @@ internal fun PlayerController.recordPathFailure(reason: PlaybackFailureReason, d
     val failure = PlaybackPathFailure(path, reason, sessionGeneration, detail,
         attemptId = load?.physicalId?.toString() ?: sessionGeneration.toString(), timeMs = now)
     val prior = pathFailures.snapshot().size
-    if (path.engine == "mpv" && reason in setOf(
-            PlaybackFailureReason.INITIALIZATION, PlaybackFailureReason.DECODING)) {
-        pathFailures.recordEngineFailure(failure)
-    } else {
-        pathFailures.record(failure)
-    }
+    pathFailures.record(failure)
     if (pathFailures.snapshot().size != prior && load != null) {
         playbackDiagnostics.failure(load, now, reason.name, JSONObject()
             .put("path", playbackPathJson(path)).put("detail", detail)
@@ -88,8 +74,6 @@ internal fun PlayerController.beginManualAttempt() {
     firstFrameRecovery = FirstFrameRecovery().also { it.beginLoad(sessionGeneration, android.os.SystemClock.elapsedRealtime()) }
     frameObservation = firstFrameRecovery.observation
     pathFailures.clearForManualRetry()
-    audioMpvAttempts.clear()
-    audioMpvFailures.clear()
     audioAlternativeAttempts.clear()
     networkRetryCount = 0
     triedSources = emptySet()
@@ -122,14 +106,13 @@ internal fun PlayerController.recoverAutomatically(
     reason: String,
     generation: Int = sessionGeneration,
     minimumDelayMs: Long = 0L,
-    bypassRecoveryBudget: Boolean = false,
     stillNeeded: () -> Boolean = { true },
     action: () -> Unit,
 ) {
     if (!canStartAutomaticRecovery(generation, reason)) return
-    if (recoveryBudget.exhausted && !bypassRecoveryBudget) {
-        mpvBackend?.release("recovery-budget-exhausted")
-        mpvBackend = null
+    if (recoveryBudget.exhausted) {
+        erikaBackend?.release("recovery-budget-exhausted")
+        erikaBackend = null
         media3LoadGeneration = -1
         exo?.pause()
         updateStalled(false)
@@ -138,8 +121,7 @@ internal fun PlayerController.recoverAutomatically(
         return
     }
     audioRecoveryJob = launchLoadWork launch@ {
-        val waitMs = if (bypassRecoveryBudget) minimumDelayMs
-        else maxOf(minimumDelayMs, recoveryBudget.cooldownRemainingMs(android.os.SystemClock.elapsedRealtime()))
+        val waitMs = maxOf(minimumDelayMs, recoveryBudget.cooldownRemainingMs(android.os.SystemClock.elapsedRealtime()))
         if (waitMs > 0L) {
             playbackStatusNotice = "播放恢复需要稍候，将自动继续尝试"
             delay(waitMs)
@@ -155,12 +137,10 @@ internal fun PlayerController.recoverAutomatically(
             playbackStatusNotice = null
             return@launch
         }
-        if (!bypassRecoveryBudget &&
-            !recoveryBudget.tryAcquire(android.os.SystemClock.elapsedRealtime())
-        ) {
+        if (!recoveryBudget.tryAcquire(android.os.SystemClock.elapsedRealtime())) {
             audioRecoveryJob = null
             playbackStatusNotice = null
-            if (mpvBackend == null && error == null) {
+            if (error == null) {
                 reportError("播放恢复未获准，请重试")
             } else {
                 PageLog.add("automaticRecovery rejected reason=$reason cause=budget")
@@ -217,22 +197,21 @@ internal fun PlayerController.showCertificateError(engine: String) {
 internal fun PlayerController.audioSourceKey(): String = currentSourceId ?: playbackSource?.id ?: item.id
 
 
-internal fun PlayerController.canTryMpvPath(path: PlaybackPath? = currentPath): Boolean = path?.let {
-    com.lumina.tv.player.mpvWasExplicitlyRequested(AppRuntime.prefs?.playerEngine, enginePinned) &&
-    selectPlaybackEngine(AppRuntime.prefs?.playerEngine, "mpv", it, pathFailures,
-        mpvInstalled && !mpvInitializationFailed) == "mpv"
-} == true
-
-
-internal fun PlayerController.canFallbackToMpvPath(): Boolean {
-    val pref = AppRuntime.prefs?.playerEngine ?: "auto"
+internal fun PlayerController.canTryErika(): Boolean {
     val path = currentPath ?: return false
-    return containerMpvFallbackAllowed(pref, enginePinned, path, pathFailures,
-        mpvInstalled && !mpvInitializationFailed)
+    return activeEngine == "media3" && (enginePinned ?: AppRuntime.prefs?.playerEngine ?: "auto") == "auto" &&
+        erikaAvailable && !pathFailures.excludes(path.copy(engine = "erika"))
 }
 
-
-internal fun PlayerController.audioMpvKey(): PlaybackPath? = currentPath?.copy(engine = "mpv")
+internal fun PlayerController.prepareErikaFallback(reason: String) {
+    enginePinned = "erika"
+    reloadForceTranscode = false
+    forceDirectNext = false
+    updateStalled(true)
+    error = null
+    audioDecodeNotice = "Media3 播放失败，正在尝试 Erika"
+    engineSwitchTrace.add("erika-fallback:$reason")
+}
 
 
 internal fun PlayerController.audioFailureMessage(): String {
@@ -245,9 +224,7 @@ internal fun PlayerController.audioFailureMessage(): String {
         !serverTranscodingAvailable(sourceJson) -> "服务器也未提供转码"
         else -> "服务器转码也未能恢复播放"
     }
-    val recoveryMessage = if (audioMpvKey() in audioMpvAttempts || audioMpvKey() in audioMpvFailures)
-        "本机解码路径未能恢复" else "自动恢复次数已用完"
-    return "该片音轨（$codec）本机无法硬解，$recoveryMessage，$serverMessage。请换片源或音轨。"
+    return "该片音轨（$codec）本机解码失败，$serverMessage。请换片源或音轨。"
 }
 
 
@@ -287,21 +264,8 @@ internal fun PlayerController.retryAlternateSource(
 
 internal fun PlayerController.recoverUnsupportedContainer(errorCodeName: String, generation: Int) {
     val canTranscode = serverTranscodingAvailable(currentPlaybackSourceJson())
-    // Recheck mpv even after a transcode attempt, before declaring a terminal container failure.
-    when (containerRecovery(canFallbackToMpvPath(), canTranscode, transcodeFallbackTried)) {
-        ContainerRecovery.MPV -> {
-            PageLog.add("containerRecovery action=mpv reason=$errorCodeName")
-            enginePinned = "mpv"
-            reloadForceTranscode = false
-            forceDirectNext = false
-            updateStalled(true)
-            error = null
-            failurePhase = "解封装"
-            audioDecodeNotice = "直连容器无法解析，正在尝试 mpv"
-            engineSwitchTrace.add("mpv-fallback:container:$errorCodeName")
-            requestAutomaticReload(generation, "media3:$errorCodeName")
-        }
-        ContainerRecovery.TRANSCODE -> {
+    when {
+        canTranscode && !transcodeFallbackTried -> {
             PageLog.add("containerRecovery action=transcode reason=$errorCodeName")
             forceDirectNext = false
             degraded = true
@@ -314,7 +278,7 @@ internal fun PlayerController.recoverUnsupportedContainer(errorCodeName: String,
             engineSwitchTrace.add("transcode-fallback:$errorCodeName")
             requestAutomaticReload(generation, "media3:$errorCodeName")
         }
-        ContainerRecovery.TERMINAL -> {
+        else -> {
             if (retryAlternateSource(generation, errorCodeName, PlaybackFailureReason.PARSING)) {
                 PageLog.add("containerRecovery action=source-fallback reason=$errorCodeName")
                 return
@@ -322,7 +286,7 @@ internal fun PlayerController.recoverUnsupportedContainer(errorCodeName: String,
             PageLog.add("containerRecovery action=terminal reason=$errorCodeName")
             updateStalled(false)
             reportError(if (transcodeFallbackTried) "该片源容器不受支持，转码后仍失败"
-                else "该片源容器不受支持，且无可用的 mpv 或服务器转码路径")
+                else "该片源容器不受支持，且服务器未提供转码")
             engineSwitchTrace.add("container-terminal:direct:$errorCodeName")
         }
     }
@@ -342,19 +306,14 @@ internal fun PlayerController.requestAudioRecovery(reason: String) {
     val exo = media3Player
     if (audioRecoveryJob?.isActive == true) return
     val sourceKey = audioSourceKey()
-    val mpvKey = audioMpvKey() ?: return
-    if (activeEngine == "mpv" && mpvKey !in audioMpvFailures) return
+    if (activeEngine != "media3" || currentPath == null) return
     recordPathFailure(PlaybackFailureReason.AUDIO_OUTPUT, reason)
-    val audioUndecodable = audioSupport == AudioSupport.UNSUPPORTED
-    val automaticMpvFallback = currentPath?.let { path ->
-        shouldAutomaticallyTryMpvAudioFallback(PlaybackFailureReason.AUDIO_OUTPUT, path, pathFailures,
-            mpvInstalled && !mpvInitializationFailed,
-            mpvWasExplicitlyRequested(AppRuntime.prefs?.playerEngine, enginePinned),
-            audioUndecodable)
-    } == true
-    val tryMpv = activeEngine != "mpv" && mpvKey !in audioMpvAttempts && mpvKey !in audioMpvFailures &&
-        (canTryMpvPath() || automaticMpvFallback)
-    if (tryMpv && reason != "manual-unsupported") {
+    if (canTryErika()) {
+        prepareErikaFallback("audio:$reason")
+        requestAutomaticReload(sessionGeneration, "audio:$reason")
+        return
+    }
+    if (reason != "manual-unsupported") {
         // Exclude the track that actually failed. A manual unsupported choice must
         // still be able to return to the previously playing, supported track.
         media3AudioCandidates.filter { candidate ->
@@ -373,101 +332,29 @@ internal fun PlayerController.requestAudioRecovery(reason: String) {
     val sourceJson = currentPlaybackSourceJson()
     val canTranscode = sourceJson?.optBoolean("SupportsTranscoding", false) == true &&
         !sourceJson.optString("TranscodingUrl").isNullOrBlank() && !transcodeFallbackTried
-    if ((recoveryBudget.exhausted && !tryMpv) || (!tryMpv && alternative == null && !canTranscode)) {
+    if (recoveryBudget.exhausted || (alternative == null && !canTranscode)) {
         finishAudioRecovery(if (recoveryBudget.exhausted) "budget-exhausted" else "no-playable-audio")
         return
     }
     val generation = sessionGeneration
-    recoverAutomatically("audio:$reason", generation, bypassRecoveryBudget = tryMpv) {
+    recoverAutomatically("audio:$reason", generation) {
         error = null
         playbackStatusNotice = null
         reloadForceTranscode = false
         updateStalled(true)
-        if (tryMpv) {
-            audioMpvAttempts += mpvKey
-            audioDecodeNotice = "当前音轨本机解码能力未知，已切换至 mpv 播放路径"
-            engineSwitchTrace.add("audio-recovery:mpv:$reason")
-            PageLog.add("audioRecovery route=mpv-auto reason=$reason")
-            enginePinned = "mpv"
-            mpvState = MpvPlayerController.State()
-            requestPlaybackReload(generation)
+        enginePinned = "media3"
+        if (alternative != null) {
+            audioAlternativeAttempts += "$sourceKey:${alternative.group.id}:${alternative.index}"
+            audioRecoveryTrack = alternative
+            audioRecoverySourceId = sourceKey
+            audioDecodeNotice = "当前音轨未能播放，正在切换设备报告支持的音轨"
+            PageLog.add("audioRecovery action=supported-track index=${alternative.index} attempts=${recoveryBudget.attempts}")
         } else {
-            enginePinned = "media3"
-            mpvBackend?.release("audio-recovery")
-            mpvBackend = null
-            if (alternative != null) {
-                audioAlternativeAttempts += "$sourceKey:${alternative.group.id}:${alternative.index}"
-                audioRecoveryTrack = alternative
-                audioRecoverySourceId = sourceKey
-                audioDecodeNotice = "当前音轨未能播放，正在切换设备报告支持的音轨"
-                PageLog.add("audioRecovery action=supported-track index=${alternative.index} attempts=${recoveryBudget.attempts}")
-            } else {
-                reloadForceTranscode = true
-                audioDecodeNotice = "本机无法播放该音轨，正在尝试服务器转码"
-                PageLog.add("audioRecovery action=transcode attempts=${recoveryBudget.attempts}")
-            }
-            requestPlaybackReload(generation)
+            reloadForceTranscode = true
+            audioDecodeNotice = "本机无法播放该音轨，正在尝试服务器转码"
+            PageLog.add("audioRecovery action=transcode attempts=${recoveryBudget.attempts}")
         }
-    }
-}
-
-
-internal fun PlayerController.recordAudioMpvFailure(): Boolean {
-    val key = audioMpvKey() ?: return false
-    // Keep A1's supported-track/transcode chain after an mpv audio-path failure.
-    if (key !in audioMpvAttempts) return false
-    val firstFailure = audioMpvFailures.add(key)
-    if (!firstFailure) return false
-    if (!canStartAutomaticRecovery(sessionGeneration, "audio:mpv-failed")) return false
-    PageLog.add("audioRecovery action=mpv-failed attempts=${recoveryBudget.attempts}")
-    requestAudioRecovery("mpv-failed")
-    return true
-}
-
-
-internal fun PlayerController.handleMpvFailure(kind: MpvPlayerController.FailureKind, detail: String, generation: Int) {
-    if (!isCurrentLoad(generation) || reloadPending) return
-    if (kind == MpvPlayerController.FailureKind.INITIALIZATION) {
-        mpvInitializationFailed = true
-        loadDetails.mpvInitializationError = detail
-    }
-    if (kind == MpvPlayerController.FailureKind.CERT_INVALID) {
-        showCertificateError("mpv")
-        mpvBackend?.release("certificate-invalid")
-        mpvBackend = null
-        return
-    }
-    val reason = when (kind) {
-        MpvPlayerController.FailureKind.INITIALIZATION -> PlaybackFailureReason.INITIALIZATION
-        MpvPlayerController.FailureKind.SURFACE -> PlaybackFailureReason.SURFACE
-        MpvPlayerController.FailureKind.HTTP -> PlaybackFailureReason.HTTP
-        MpvPlayerController.FailureKind.DECODING -> PlaybackFailureReason.DECODING
-        MpvPlayerController.FailureKind.FIRST_FRAME_TIMEOUT -> PlaybackFailureReason.FIRST_FRAME_TIMEOUT
-        MpvPlayerController.FailureKind.LOAD -> PlaybackFailureReason.LOAD
-        MpvPlayerController.FailureKind.CERT_INVALID -> error("Certificate errors are terminal")
-    }
-    recordPathFailure(reason, detail)
-    if (firstFrameRecovery.stage == FirstFrameStage.AlternatePath && !firstFrameRendered) {
-        finishFirstFrameRecovery("alternate-mpv:$reason")
-        return
-    }
-    if (recordAudioMpvFailure()) return
-    enginePinned = "media3"
-    updateStalled(false)
-    failurePhase = when (kind) {
-        MpvPlayerController.FailureKind.HTTP -> "连接"
-        MpvPlayerController.FailureKind.SURFACE -> "显示层"
-        MpvPlayerController.FailureKind.INITIALIZATION -> "内核初始化"
-        MpvPlayerController.FailureKind.FIRST_FRAME_TIMEOUT -> "首帧"
-        else -> "解码"
-    }
-    audioDecodeNotice = "mpv 播放失败（$reason），已切回内置内核 Media3"
-    reloadForceTranscode = currentPath?.delivery == PlaybackDelivery.TRANSCODE
-    val accepted = requestAutomaticReload(generation, "mpv:$reason")
-    if (!accepted) {
-        mpvBackend?.release("mpv-failed:$reason")
-        mpvBackend = null
-        reportError("mpv 播放失败（$reason），请重试或换片源")
+        requestPlaybackReload(generation)
     }
 }
 
@@ -476,13 +363,8 @@ internal fun PlayerController.handleAudioRoute(changedCaps: AudioCapabilities) {
         audioOutputLedger.routeChanged()
         audioCaps = changedCaps
         val source = playbackSource ?: mediaSources.firstOrNull { it.id == currentSourceId }
-        val mpvSelected = if (activeEngine == "mpv") mpvBackend?.currentAudioEmbyIndex() else null
-        val currentAudio = selectedAudioForRouteChange(
-            source?.audioStreams.orEmpty(),
-            activeEngine,
-            selectedAudioStreamIndex,
-            mpvSelected,
-        )
+    val selected = if (activeEngine == "erika") erikaBackend?.currentAudioEmbyIndex() else selectedAudioStreamIndex
+    val currentAudio = selected?.let { index -> source?.audioStreams?.singleOrNull { it.index == index } }
         if (currentAudio == null) {
             PageLog.add("audioRoute selection=unknown action=preserve-user-preference")
             if (currentTarget != null && !reloadPending) requestPlaybackReload(sessionGeneration)
@@ -499,14 +381,14 @@ internal fun PlayerController.handleAudioRoute(changedCaps: AudioCapabilities) {
         }
         if (audioRouteNeedsRecovery(selectionKnown = true, support = audioSupport)) {
             PageLog.add("audioRoute action=recover selectedIndex=${currentAudio.index} support=${audioSupport.name} mode=$audioDecodeMode")
-            if (activeEngine == "mpv") {
+        if (activeEngine == "erika") {
                 audioDecodeNotice = "当前音频输出不支持已选轨道，请选择其他音轨"
                 if (currentTarget != null && !reloadPending) requestPlaybackReload(sessionGeneration)
             } else {
                 requestAudioRecovery("audio-route-unsupported")
             }
         } else if (currentTarget != null && !reloadPending) {
-            // Re-negotiate under the existing load permit so Media3/mpv observes the new route.
+        // Re-negotiate the selected track on the new audio route.
             requestPlaybackReload(sessionGeneration)
         }
 }
@@ -518,23 +400,21 @@ internal fun PlayerController.requestWatchdogRecovery(reason: WatchdogReason) {
     if (firstFrameRecovery.ownsRecovery || recovering || audioRecoveryJob?.isActive == true || optionMenu || error != null || reloadPending) return
     val generation = sessionGeneration
     val recoveryPosition = position
-    val mpvLoad = mpvBackend?.diagnosticLoadIdentity().takeIf { activeEngine == "mpv" }
-    val bufferedAtHit = mpvState.bufferedPositionMs
+    val backend = erikaBackend
     recordPathFailure(PlaybackFailureReason.WATCHDOG, reason.name)
     recoverAutomatically("watchdog:${reason.name}", generation,
         stillNeeded = {
-            val waitingForMpvCache = mpvLoad != null &&
-                (reason == WatchdogReason.BUFFERING_NO_LOAD || reason == WatchdogReason.BUFFERING_NO_PROGRESS)
             !playbackPaused() && seekConfirmation == null && !seekInFlight && !seekHoldActive &&
-                (mpvLoad == null || (mpvBackend?.diagnosticLoadIdentity() == mpvLoad &&
-                    com.lumina.tv.player.mpvEndAllowsRecovery(mpvState.endKind))) &&
-                if (waitingForMpvCache) {
-                    isActuallyStalled && mpvState.cacheSpeedBytesPerSecond == 0L && mpvState.bufferedPositionMs == bufferedAtHit
-                } else position == recoveryPosition || isActuallyStalled || !firstFrameRendered
+                (activeEngine != "erika" || (backend != null && erikaBackend === backend && !erikaState.ended)) &&
+                (position == recoveryPosition || isActuallyStalled || !firstFrameRendered)
         }) {
         val retryPath = currentPath ?: return@recoverAutomatically
+        if (canTryErika()) {
+            prepareErikaFallback("watchdog:$reason")
+            requestPlaybackReload(generation)
+            return@recoverAutomatically
+        }
         if (retryAvailablePath(retryPath, pathFailures) {
-                enginePinned = retryPath.engine
                 reloadForceTranscode = retryPath.delivery == PlaybackDelivery.TRANSCODE
                 requestPlaybackReload(generation)
             }) return@recoverAutomatically

@@ -8,7 +8,6 @@ import com.lumina.tv.player.PlaybackPath
 import com.lumina.tv.player.PlaybackPathFailure
 import com.lumina.tv.player.PlaybackPathFailures
 import com.lumina.tv.player.selectPlaybackEngine
-import com.lumina.tv.player.mpvWasExplicitlyRequested
 import com.lumina.tv.pair.PAIRING_TOKEN_TTL_MS
 import com.lumina.tv.pair.PairingEndpoint
 import com.lumina.tv.pair.refreshPairingAdvertisement
@@ -124,28 +123,11 @@ object UChecks {
     private fun media3Default() {
         val path = PlaybackPath("big-file", "media3", PlaybackDelivery.DIRECT_PLAY, "1", "soft")
         val failures = PlaybackPathFailures()
-        check(!mpvWasExplicitlyRequested("auto", null))
-        check(!mpvWasExplicitlyRequested("media3", null))
-        check(mpvWasExplicitlyRequested("auto", "mpv"))
-        check(mpvWasExplicitlyRequested("mpv", null))
-        check(!mpvWasExplicitlyRequested("mpv", "media3"))
-        check(selectPlaybackEngine("auto", null, path, failures, mpvAvailable = true) == "media3")
-        check(selectPlaybackEngine("auto", "mpv", path, failures, mpvAvailable = true) == "mpv")
-        check(selectPlaybackEngine("auto", "mpv", path, failures, mpvAvailable = false) == "media3")
+        check(selectPlaybackEngine("auto", null, path, failures, true) == "media3")
+        check(selectPlaybackEngine("erika", null, path, failures, false) == "media3")
         failures.record(PlaybackPathFailure(path, PlaybackFailureReason.DECODING, 1, "injected"))
-        check(selectPlaybackEngine("auto", null, path, failures, mpvAvailable = true) == null)
-        check(selectPlaybackEngine("auto", "mpv", path, failures, mpvAvailable = false) == null)
-        check(selectPlaybackEngine("auto", "mpv", path, failures, mpvAvailable = true) == "mpv")
-        val mpv = source("player/MpvPlayerController.kt")
-        check("postForLoad(load, 100L)" in mpv)
-        check("diagnosticLogBuffer.add(line)" in mpv.substringAfter("private fun appendMpvLog").substringBefore("private fun recordPreviousAbnormalSession"))
-        val player = com.lumina.tv.playerScreenSource()
-        check("remember(menuMpv, mpvMenuTrackRevision, subtitlePreference)" in player)
-        check("preferMpvForUnsupportedHdr" !in player && "\"soft\" -> enginePinned" !in player)
-        check("mpvWasExplicitlyRequested(AppRuntime.prefs?.playerEngine, enginePinned)" in player)
-        check("audioDecodeNotice = if (selectedEngine == \"mpv\")" in player && "先尝试 Media3" in player)
-        check("已用 mpv 软解" !in player && "正在尝试软解内核" !in player)
-        println("B14 PASS U10: Media3 default, explicit engine selection plus targeted audio-output recovery, path exclusions and paced mpv diagnostics")
+        check(selectPlaybackEngine("auto", null, path, failures, false) == null)
+        println("B14 PASS U10: Media3 default, unavailable engine fallback and path exclusions")
     }
 
     private fun pairingQr() {

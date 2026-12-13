@@ -4,8 +4,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import com.lumina.tv.player.LoadIdentity
 import com.lumina.tv.player.LoadScopedIo
-import com.lumina.tv.player.MpvRetirementFence
+import com.lumina.tv.player.PlaybackAudioFocusController
+import com.lumina.tv.player.PlaybackRetirementFence
 import com.lumina.tv.player.PlayerLifecycle
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -51,9 +53,9 @@ internal class ErikaPlayerController(
     private var subtitleStyle = SubtitleStyle()
     private var externalSubtitles = emptyList<Pair<Int, String>>()
     private var http: okhttp3.OkHttpClient? = null
-    private val audioFocus = com.lumina.tv.player.MpvAudioFocusController(context)
+    private val audioFocus = PlaybackAudioFocusController(context)
     private var ducked = false
-    private val focusTarget = com.lumina.tv.player.MpvAudioFocusController.PlaybackTarget(
+    private val focusTarget = PlaybackAudioFocusController.PlaybackTarget(
         isCurrent = { !closed.get() && opened }, isPlaying = { state.playing }, userWantsPlayback = desiredPlaying,
         pause = { command(engine::pause) }, resume = { command(engine::play) },
         duck = { ducked = it; command { engine.setVolume(if (it) volume / 5 else volume) }; true },
@@ -187,7 +189,7 @@ internal class ErikaPlayerController(
     }
     fun disableSubtitle() { subtitlesOff = true; command { engine.selectSubtitleTrack(-1) } }
     fun enableSubtitleAuto() { subtitlesOff = false; requestedSubtitle?.let(::setSubtitleTrack) }
-    fun diagnosticLoadIdentity() = com.lumina.tv.player.MpvPlayerController.LoadIdentity(generation, generation.toLong(), false)
+    fun diagnosticLoadIdentity() = LoadIdentity(generation, generation.toLong(), false)
 
     fun seekTo(positionMs: Long) = command { engine.seekTo(positionMs) }
     fun durationMs(): Long = engine.durationMs()
@@ -213,6 +215,6 @@ internal class ErikaPlayerController(
             subtitleFiles.clear()
             PlayerLifecycle.registry.released(this, reason)
         }
-        MpvRetirementFence.track(retirement)
+        PlaybackRetirementFence.track(retirement)
     }
 }

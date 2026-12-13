@@ -106,7 +106,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            // libmpv 自带的 libc++_shared 去重
+            // Erika 自带的 libc++_shared 去重
             pickFirsts += "**/libc++_shared.so"
         }
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
@@ -144,7 +144,6 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.7.1")
     // FFmpeg audio extension (GPL-3.0). 1.6.1+2 is built against media3 1.7.1.
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.6.1+2")
-    implementation("dev.jdtech.mpv:libmpv:1.0.0")
     implementation("net.java.dev.jna:jna:5.14.0@aar")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
@@ -254,15 +253,6 @@ val b16Checks = tasks.register<JavaExec>("b16Checks") {
     timeout.set(Duration.ofMinutes(2))
 }
 verifyOffline.configure { dependsOn(b16Checks) }
-val b17Checks = tasks.register<JavaExec>("b17Checks") {
-    group = "verification"
-    description = "B17 W2/W3/W4 mpv header, end-file and focus-pause assertions."
-    dependsOn(samples)
-    classpath = samples.get().classpath
-    mainClass.set("com.lumina.tv.player.B17Checks")
-    timeout.set(Duration.ofMinutes(2))
-}
-verifyOffline.configure { dependsOn(b17Checks) }
 val e1Checks = tasks.register<JavaExec>("e1Checks") {
     group = "verification"
     description = "Check pairing authorization, Latest response shapes and canonical server identity migration."
@@ -329,7 +319,7 @@ val b4Checks = tasks.register<JavaExec>("b4Checks") {
 verifyOffline.configure { dependsOn(b4Checks) }
 val b5Checks = tasks.register<JavaExec>("b5Checks") {
     group = "verification"
-    description = "Check B5 player headers, renderer publication and host lifecycle regressions."
+    description = "Check B5 renderer publication and host lifecycle regressions."
     dependsOn(samples)
     classpath = samples.get().classpath
     mainClass.set("com.lumina.tv.B5Checks")

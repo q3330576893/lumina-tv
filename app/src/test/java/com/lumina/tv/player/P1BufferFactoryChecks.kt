@@ -9,7 +9,6 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 import com.lumina.tv.data.MediaSource
 import com.lumina.tv.data.MediaStream
 import kotlinx.coroutines.*
-import java.io.File
 
 object P1BufferFactoryChecks {
     fun run() = runBlocking {
@@ -99,8 +98,8 @@ object P1BufferFactoryChecks {
         check("val videoSource = sourceWiring.factory.createMediaSource(videoItem)" in screen)
         check("DefaultMediaSourceFactory(optionalFactory)" !in screen)
         val load = screen.substringAfter("fun PlayerController.loadSource(")
-        check(load.indexOf("Media3DecoderRetirements.finish(exo, exoRetirement)") < load.indexOf("MpvRetirementFence.awaitPermit()"))
-        check(load.indexOf("MpvRetirementFence.awaitPermit()") < load.indexOf("retireMedia3Player(retiringPlayer"))
+        val finish = load.indexOf("Media3DecoderRetirements.finish(exo, exoRetirement)")
+        check(finish >= 0 && finish < load.indexOf("retireMedia3Player(retiringPlayer"))
         check(load.indexOf("retireMedia3Player(retiringPlayer") < load.indexOf("Media3ResourcePlan.resolve(target.source"))
         check(load.indexOf("Media3ResourcePlan.resolve(target.source") < load.indexOf("createMedia3Player(resourcePlan, sourceWiring)"))
         check(load.indexOf("listenersReady.await()") < load.indexOf("exo.prepare()"))

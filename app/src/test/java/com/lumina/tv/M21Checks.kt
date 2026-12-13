@@ -7,8 +7,6 @@ import com.lumina.tv.data.luminaUserAgentInterceptor
 import com.lumina.tv.data.nativePlaybackHeaders
 import com.lumina.tv.data.sourceUserAgent
 import com.lumina.tv.diag.PageLog
-import com.lumina.tv.player.B17HeaderBinding
-import com.lumina.tv.player.applyMpvUserAgent
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -39,7 +37,6 @@ object M21Checks {
             client.dispatcher.executorService.shutdownNow()
         }
         embyClients()
-        mpvUserAgent()
         wiring()
         println("M21 PASS: fixed UA, version header, caller/source overrides and all request paths")
     }
@@ -83,10 +80,6 @@ object M21Checks {
 
                 val native = nativePlaybackHeaders(headers + ("X-Emby-Authorization" to "test-only"))
                 check(native.sourceUserAgent() == sourceUa && "X-Emby-Authorization" !in native)
-                val binding = B17HeaderBinding()
-                check(binding.apply(native).complete)
-                check(binding.elements.count { it.substringBefore(':').equals("User-Agent", true) } == 1)
-                check(binding.elements.any { it.substringAfter(':').trim() == sourceUa })
 
                 val before = PageLog.tail().lineSequence().count { "ua source=source-override" in it }
                 logSourceUserAgent(headers)
@@ -99,7 +92,7 @@ object M21Checks {
             logSourceUserAgent(emptyMap())
             check(PageLog.tail() == before)
             check(emptyMap<String, String>().sourceUserAgent() == null)
-            println("M21 PASS STRM VLC/EXTHTTP source UA is the sole final UA; Referer retained; mpv headers retained; one redacted log per target")
+            println("M21 PASS STRM VLC/EXTHTTP source UA is the sole final UA; Referer retained; one redacted log per target")
         } finally { emby.close() }
     }
 
@@ -136,30 +129,9 @@ object M21Checks {
         val preview = source("ui/components/DetailVideoBackground")
         check(".setUserAgent(LuminaUserAgent.VALUE.takeIf { requestHeaders.sourceUserAgent() == null })" in preview)
         check(".setDefaultRequestProperties(requestHeaders)" in preview && "PREVIEW_USER_AGENT" !in preview)
-        val mpv = source("player/MpvPlayerController")
-        check(mpv.indexOf("engine.setOptionString(\"user-agent\", LuminaUserAgent.VALUE)") < mpv.indexOf("engine.init()"))
-        check("applyMpvUserAgent(requestHeaders.sourceUserAgent() ?: LuminaUserAgent.VALUE" in mpv)
-        check("check(uaApplied)" in mpv)
-        check("LuminaUserAgent.VERSION_HEADER to BuildConfig.VERSION_NAME" in mpv)
         for (path in listOf("data/TmdbClient", "data/MdblistClient", "ui/screens/settings/SettingsAbout", "player/PlaybackNetworkDiagnostics")) {
             check(".header(\"User-Agent\", LuminaUserAgent.VALUE)" in source(path))
         }
-        println("M21 PASS Coil cache unchanged; video/subtitle/preview/probe/TMDB/MDBList/update/mpv UA wiring")
-    }
-
-    private fun mpvUserAgent() {
-        for (ua in listOf(LuminaUserAgent.VALUE, "Source-private-UA")) {
-            var actual: String? = null
-            check(applyMpvUserAgent(ua, { key, value -> check(key == "user-agent"); actual = value },
-                { _, _ -> error("Property readback succeeded") }, { actual }))
-            check(actual == ua)
-            actual = null
-            check(applyMpvUserAgent(ua, { _, _ -> },
-                { key, value -> check(key == "user-agent"); actual = value; 0 }, { actual }))
-            check(!applyMpvUserAgent(ua, { _, _ -> }, { _, _ -> -5 }, { null }))
-            check(!applyMpvUserAgent(ua, { _, _ -> }, { _, _ -> 0 }, { "ignored" }))
-            check(!applyMpvUserAgent(ua, { _, _ -> error("binding failed") }, { _, _ -> -5 }, { null }))
-        }
-        println("M21 PASS mpv property readback; --user-agent option recovery; rejected/ignored setters fail before load")
+        println("M21 PASS Coil cache unchanged; video/subtitle/preview/probe/TMDB/MDBList/update UA wiring")
     }
 }

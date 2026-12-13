@@ -37,23 +37,21 @@ object P2PlaybackChecks {
         check("after-exit" !in delivered)
 
         val failures = PlaybackPathFailures()
-        val dts = PlaybackPath("source-a", "mpv", PlaybackDelivery.DIRECT_PLAY, "dts:1", "auto")
-        fun select(path: PlaybackPath = dts, pin: String? = null, available: Boolean = true) =
-            selectPlaybackEngine("mpv", pin, path, failures, mpvAvailable = available)
-        check(select() == "mpv")
-        check(select(available = false) == "media3")
+        val dts = PlaybackPath("source-a", "media3", PlaybackDelivery.DIRECT_PLAY, "dts:1", "auto")
+        val alternate = dts.copy(engine = "erika")
+        fun select(path: PlaybackPath = dts) = selectPlaybackEngine("media3", null, path, failures, false)
+        check(select() == "media3")
         for (reason in listOf(PlaybackFailureReason.INITIALIZATION, PlaybackFailureReason.FIRST_FRAME_TIMEOUT, PlaybackFailureReason.SURFACE)) {
-            failures.record(PlaybackPathFailure(dts, reason, 1, "injected"))
+            failures.record(PlaybackPathFailure(alternate, reason, 1, "injected"))
+            check(failures.excludes(alternate))
             check(select() == "media3")
-            check(select(pin = "mpv") == "media3")
-            check(select(pin = "mpv", available = false) == "media3")
         }
-        failures.record(PlaybackPathFailure(dts.copy(engine = "media3"), PlaybackFailureReason.DECODING, 2, "DTS failed"))
+        failures.record(PlaybackPathFailure(dts, PlaybackFailureReason.DECODING, 2, "DTS failed"))
         check(select() == null)
-        check(select(dts.copy(audioTrack = "aac:2"), pin = "media3") == "media3")
-        check(select(dts.copy(delivery = PlaybackDelivery.TRANSCODE), pin = "media3") == "media3")
-        check(select(dts.copy(sourceId = "source-b")) == "mpv")
-        check(select(dts.copy(requestVariant = 1)) == "mpv")
+        check(select(dts.copy(audioTrack = "aac:2")) == "media3")
+        check(select(dts.copy(delivery = PlaybackDelivery.TRANSCODE)) == "media3")
+        check(!failures.excludes(alternate.copy(sourceId = "source-b")))
+        check(!failures.excludes(alternate.copy(requestVariant = 1)))
         check(failures.snapshot().map { it.reason }.containsAll(listOf(
             PlaybackFailureReason.INITIALIZATION, PlaybackFailureReason.FIRST_FRAME_TIMEOUT, PlaybackFailureReason.SURFACE)))
 
@@ -79,7 +77,7 @@ object P2PlaybackChecks {
         check(!budget.tryAcquire(24_000) && budget.exhausted)
         failures.clearForManualRetry()
         val manualBudget = PlaybackRecoveryBudget()
-        check(select() == "mpv" && manualBudget.tryAcquire(180_000))
+        check(!failures.excludes(alternate) && select() == "media3" && manualBudget.tryAcquire(180_000))
         println("P2 PASS: queued/late EOF and error isolation; three loads; software retry; exit; path exclusion; shared budget; AudioTrack time/PID/session correlation")
     }
 }

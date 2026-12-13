@@ -23,16 +23,12 @@ import com.lumina.tv.diag.PlaybackFailureStore
 import com.lumina.tv.diag.LogcatCapture
 import com.lumina.tv.diag.AppLog
 import com.lumina.tv.diag.NetLog
-import com.lumina.tv.player.MpvAvailabilityProbe
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import com.lumina.tv.player.AudioCapabilities
 import com.lumina.tv.player.AudioCodecMatrix
 import com.lumina.tv.player.AudioSupport
 import com.lumina.tv.player.AudioOutputSnapshot
-import com.lumina.tv.player.MpvAvailabilitySnapshot
-import com.lumina.tv.player.MpvPlayerController
-import com.lumina.tv.player.nativeVersionDiagnosticProperties
 import com.lumina.tv.player.PlaybackDiagnostics
 import com.lumina.tv.player.PlaybackFailureInput
 import com.lumina.tv.player.PlaybackHttpTrace
@@ -97,8 +93,6 @@ internal fun buildPlayerDiagPayload(
     context: Context,
     outcome: String,
     activeEngine: String,
-    mpvAvailability: MpvAvailabilitySnapshot,
-    mpvBackend: MpvPlayerController?,
     item: MediaItem,
     playbackSource: MediaSource?,
     load: PlaybackLoadDetailSnapshot,
@@ -109,7 +103,6 @@ internal fun buildPlayerDiagPayload(
     engineSwitchTrace: List<String>,
     exo: ExoPlayer?,
     failurePhase: String,
-    mpvState: MpvPlayerController.State,
     showControls: Boolean,
     buffering: Boolean,
     error: String?,
@@ -146,9 +139,8 @@ internal fun buildPlayerDiagPayload(
         .put("sourceId", load.key.sourceId ?: JSONObject.NULL)
     val timeline = phases.optJSONObject("timeline") ?: JSONObject()
     val progress = phases.optJSONObject("progress") ?: JSONObject().put("timelineUnverified", true)
-    val readback = if (activeEngine == "mpv") mpvBackend?.diagnosticReadback(playbackDiagnostics.identity).orEmpty() else emptyMap()
-    val actualDecoder = if (load.current) playbackDiagnostics.actualDecoder(activeEngine, readback) else JSONObject.NULL
-    val actualAudioIndex = if (activeEngine == "mpv") mpvBackend?.currentAudioEmbyIndex() else selectedAudioStreamIndex
+    val actualDecoder = if (load.current) playbackDiagnostics.actualDecoder(activeEngine) else JSONObject.NULL
+    val actualAudioIndex = selectedAudioStreamIndex
     val actualOutputSnapshot = audioOutputSnapshot?.takeIf { snapshot ->
         val binding = snapshot.binding
         load.current && binding.scopeId == playbackDiagnostics.sessionId && binding.itemId == item.id &&
@@ -162,37 +154,20 @@ internal fun buildPlayerDiagPayload(
     val displayHdrTypes = readDisplayHdrTypes(context)
     val audioStream = playbackSource?.audioStreams?.firstOrNull { it.index == actualAudioIndex }
     val audioCapabilitySummary = AudioCodecMatrix.currentAudioSupport(audioCaps)
-    if (activeEngine == "mpv") listOf("decoderInitMs", "compatMappingMs", "firstFrameMs", "stableOutputMs").forEach { key ->
-        if (phases.isNull(key)) phases.put(key, "N/A")
-    }
-    val nativeVersions = JSONObject(mpvBackend?.diagnosticNativeVersions()
-        ?: nativeVersionDiagnosticProperties(false) { null })
     val audioProbe = audioCaps.probe?.json() ?: JSONObject()
         .put("api", JSONObject.NULL).put("input", JSONObject.NULL).put("rawResult", JSONObject.NULL)
         .put("state", "not_collected")
-    val mpvRendering = if (load.current && activeEngine == "mpv") {
-        mpvBackend?.diagnosticRendering(playbackDiagnostics.identity)
-    } else null
-    val meta = DiagExporter.baseMeta(context, outcome, mpvRendering)
+    val meta = DiagExporter.baseMeta(context, outcome)
         .put("load", loadIdentity)
         .put("display", JSONObject().put("hdr", displayHdrDiagnostic(displayHdrTypes)?.let(::JSONArray) ?: JSONObject.NULL))
-        .put("engine", mpvAvailability.addTo(JSONObject()
-            .put("prefs", AppRuntime.prefs?.playerEngine ?: "unknown")
-            .put("active", activeEngine)
-            .put("native", nativeVersions)
-            .put("anime4k", JSONObject()
-                .put("mode", AppRuntime.prefs?.anime4kMode ?: "off")
-                .put("shaders", if (activeEngine == "mpv") mpvBackend?.anime4kShaderCount() ?: 0 else 0)
-                .put("fallback", false))
+        .put("engine", DiagExporter.engineMeta(activeEngine)
             .put("audioSupport", JSONObject()
                 .put("maxChannels", audioCapabilitySummary.maxChannels)
                 .put("passthrough", JSONArray(audioCapabilitySummary.codecs
                     .filterValues { it == AudioSupport.PASSTHROUGH }.keys.sorted()))
                 .put("probe", audioProbe))
-            .put("mpvProperties", JSONObject(mpvBackend?.diagnosticProperties().orEmpty()))
             .put("liveVideoDecoders", PlayerLifecycle.registry.liveVideoDecoders)
-            .put("videoDecoderCountScope", "media3_callbacks;mpv_lifecycle_only")
-            .put("kernels", JSONArray().put("media3").put("mpv").put("erika"))))
+            .put("videoDecoderCountScope", "media3_callbacks"))
         .put("media", JSONObject()
             .put("id", item.id)
             .put("name", item.name)
@@ -267,8 +242,7 @@ internal fun buildPlayerDiagPayload(
             put(JSONObject().put("type", group.type).put("length", group.length).put("formats", formats))
         }
     }
-    val mpvError = mpvState.error ?: load.mpvInitializationError
-    val errors = load.errorsJson(mpvError, error)
+    val errors = load.errorsJson(pageError = error)
         .put("engine", activeEngine)
         .put("failurePhase", failurePhase)
         .put("decoderName", activeVideoDecoder ?: JSONObject.NULL)
@@ -282,11 +256,8 @@ internal fun buildPlayerDiagPayload(
         .put("hasPlaybackError", error != null)
         .put("hasPlaybackNotice", playbackStatusNotice != null)
         .put("finalReason", error ?: playbackStatusNotice ?: JSONObject.NULL)
-        .put("mpvHttpHeaders", mpvState.httpHeadersStatus ?: JSONObject.NULL)
-        .put("mpvHttpHeadersNotice", mpvState.httpHeadersNotice ?: JSONObject.NULL)
-        .put("mpvSoftwareRetryCount", mpvBackend?.softwareRetryCount() ?: 0)
         .put("metrics", if (load.current) playbackDiagnostics.snapshot(android.os.SystemClock.elapsedRealtime())
-            .put("droppedFrames", droppedFrames + (mpvBackend?.diagnosticProperties()?.get("vo-drop-frame-count")?.toLongOrNull() ?: 0L))
+            .put("droppedFrames", droppedFrames)
             .put("droppedFramesScope", "screen-session") else JSONObject().put("state", "stale"))
     val metrics = playbackDiagnostics.snapshot(android.os.SystemClock.elapsedRealtime())
     val metricEvents = metrics.optJSONArray("events") ?: JSONArray()
@@ -332,7 +303,7 @@ internal fun buildPlayerDiagPayload(
             .put("engine", activeEngine).put("support", audioSupport)
             .put("selectedOutput", actualOutput),
         phaseTimeline = failureTimeline,
-        nativeVersions = nativeVersions,
+        nativeVersions = JSONObject(),
         abi = meta.getJSONObject("build").getJSONArray("supportedAbis"),
         hdr = displayHdrTypes?.let(::JSONArray),
         engineSelectionReason = engineSwitchTrace.lastOrNull() ?: "no engine switch recorded; preference=${AppRuntime.prefs?.playerEngine ?: "unknown"}",
@@ -348,7 +319,6 @@ internal fun buildPlayerDiagPayload(
         streamsJson = JSONObject().put("MediaStreams", streams).toString(2),
         tracksJson = JSONObject().put("groups", tracks).toString(2),
         errorsJson = errors.toString(2),
-        mpvLog = mpvBackend?.diagnosticLog().orEmpty(),
         appLog = "",
         playbackFailureJson = playbackFailure.toString(2),
         diagnosticsGapJson = diagnosticsGap.toString(2),
@@ -367,21 +337,8 @@ internal fun buildPlayerDiagPayload(
             appendLine("framesDropped=$droppedFrames framesRendered=$renderedFrames bufferingCount=$bufferingCount bufferingDurationMs=$bufferingDurationMs")
             appendLine("error=${error ?: "none"}")
             appendLine("status=${playbackStatusNotice ?: "none"}")
-            appendLine("mpvError=${mpvError ?: "none"}")
-            appendLine("mpvHttpHeaders=${mpvState.httpHeadersStatus ?: "not-applied"}")
-            appendLine("mpvUnavailableReason=${mpvAvailability.unavailableReason ?: "none"}")
         },
     )
-}
-
-
-/** Called only on IO after the applicationLooper has produced the immutable payload. */
-internal fun completePlayerDiagnosticLogs(context: Context, payload: DiagPayload): DiagPayload {
-    check(Looper.myLooper() != Looper.getMainLooper()) { "Diagnostic file IO requires background" }
-    val previous = readDiagnosticTail(File(context.filesDir, "mpv-previous-abnormal.txt"), 32 * 1024)
-    val current = readDiagnosticTail(File(context.filesDir, "mpv-session.log"), 128 * 1024)
-    return payload.copy(mpvLog = DiagExporter.sanitize(listOf(previous, current, payload.mpvLog)
-        .filter(String::isNotBlank).joinToString("\n\n").ifBlank { "No mpv log messages captured" }))
 }
 
 /** Independent of a disposed composition. Snapshots are immutable strings and writes are serialized. */
@@ -420,24 +377,21 @@ internal object ExitSessionDiagnostics {
 
 /** Environment capture has no player access and leaves log IO to the common bounded export path. */
 internal fun environmentDiagnosticPayload(context: Context, outcome: String): DiagPayload {
-    val engine = MpvAvailabilityProbe.process.snapshot(context).addTo(JSONObject()
-        .put("prefs", AppRuntime.prefs?.playerEngine ?: "unknown").put("active", "unknown")
-        .put("kernels", JSONArray().put("media3").put("mpv").put("erika")))
+    val engine = DiagExporter.engineMeta("unknown")
     val unavailable = JSONObject().put("reason", "No playback in progress").toString()
     return DiagPayload(
         metaJson = DiagExporter.baseMeta(context, outcome).put("engine", engine).toString(),
         playbackInfoJson = unavailable, streamsJson = unavailable, tracksJson = unavailable,
         errorsJson = JSONObject().put("reason", AppRuntime.prefs?.lastPlaybackAudioFailure?.ifBlank { null }
             ?: "No playback error recorded").toString(),
-        mpvLog = "", appLog = "",
+        appLog = "",
         uiText = "screen=${AppRuntime.screenLabel}\nplaying=${AppRuntime.nowPlaying}\nactiveEngine=unknown\nbuffering=unknown\ndegraded=unknown",
     )
 }
 
 /** Both UI entry points use this IO boundary; the ZIP formatter itself remains shared. */
-internal suspend fun exportDiagnosticBundle(context: Context, payload: DiagPayload, kind: String): File =
+internal suspend fun exportDiagnosticBundle(context: Context, logs: DiagPayload, kind: String): File =
     runInterruptible(Dispatchers.IO) {
-        val logs = completePlayerDiagnosticLogs(context, payload)
         val root = context.getExternalFilesDir(null) ?: context.filesDir
         val directory = File(root, "diag").apply { mkdirs() }
         val out = File(directory, DiagExporter.archiveName(kind))
@@ -472,9 +426,7 @@ internal suspend fun exportDiagnosticBundle(context: Context, payload: DiagPaylo
                 "streams.json" to logs.streamsJson, "tracks.json" to logs.tracksJson, "errors.json" to logs.errorsJson,
                 "playback-failure.json" to PlaybackFailureStore.forExport(context, logs.playbackFailureJson),
                 "diagnostics-gap.json" to logs.diagnosticsGapJson,
-                "mpv.log" to logs.mpvLog, "app.log" to appLog,
-                "mpv-audio.jsonl" to tail(context.filesDir, "mpv-audio.jsonl", 384 * 1024),
-                "mpv-audio-system.log" to tail(context.filesDir, "mpv-audio-system.log", 384 * 1024),
+                "app.log" to appLog,
                 "ui.txt" to logs.uiText,
                 "net.json" to NetLog.tail(), "pages.txt" to PageLog.tail(),
                 "crash-stats.json" to json("crash-stats.json"), "lastSession.json" to json("last-session.json"),

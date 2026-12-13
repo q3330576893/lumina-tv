@@ -3,19 +3,6 @@ package com.lumina.tv.player
 import org.json.JSONObject
 
 internal enum class AudioOutputConfidence { OBSERVED, SUSPICIOUS, UNKNOWN }
-internal enum class MpvAudioOutputHealth { CONFIGURED, CONFIRMED_NO_OUTPUT, SUSPICIOUS, UNKNOWN }
-
-internal fun mpvAudioOutputHealth(audioParams: String?, currentAo: String?): MpvAudioOutputHealth {
-    val hasParams = !audioParams.isNullOrBlank() && audioParams !in setOf("null", "{}", "unavailable")
-    val ao = currentAo?.trim().orEmpty()
-    val hasAo = ao.isNotEmpty() && ao.lowercase() !in setOf("null", "unknown", "unavailable")
-    return when {
-        hasParams && ao.equals("no", ignoreCase = true) -> MpvAudioOutputHealth.CONFIRMED_NO_OUTPUT
-        hasParams && hasAo -> MpvAudioOutputHealth.CONFIGURED
-        hasParams || hasAo -> MpvAudioOutputHealth.SUSPICIOUS
-        else -> MpvAudioOutputHealth.UNKNOWN
-    }
-}
 
 /** Runtime output evidence belongs to one exact logical playback/route identity. */
 internal data class AudioOutputBinding(
@@ -124,16 +111,4 @@ internal fun media3AudioPath(encoding: Int): Media3AudioPath = when {
         android.media.AudioFormat.ENCODING_PCM_FLOAT,
     ) -> Media3AudioPath.PCM
     else -> Media3AudioPath.UNKNOWN
-}
-
-internal fun mpvAudioSpdifCodecs(mode: String, caps: AudioCaps): String {
-    if (mode == "soft") return ""
-    val supported = caps.profiles.filterValues { it.isNotEmpty() }.keys
-    return buildList {
-        if (5 in supported) add("ac3")
-        if (6 in supported || 18 in supported) add("eac3")
-        if (7 in supported) add("dts")
-        if (8 in supported) add("dts-hd")
-        if (14 in supported) add("truehd")
-    }.joinToString(",")
 }

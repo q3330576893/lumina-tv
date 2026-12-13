@@ -4,7 +4,6 @@ import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.shouldCacheChapterResult
 import com.lumina.tv.data.tmdbExternalCacheIsFresh
 import com.lumina.tv.player.audioMimeForSourceHint
-import com.lumina.tv.player.shouldSyncMpvAudioTrack
 import com.lumina.tv.ui.screens.libraryCategoryCountLabel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -29,7 +28,7 @@ object B11Checks {
         retryableCaches()
         lifecycleAndPlaybackWiring()
         com.lumina.tv.data.T09Checks.run()
-        println("B11 PASS: Q-050 full category totals; Q-051 request-local page totals; Q-052 foreground Hero; Q-053 paused Aurora; Q-054 retryable chapters/BIF; Q-055 expiring TMDB cache; Q-056 API 30 frame rate overload; Q-057 event-bound mpv track sync; Q-058 FLAC/Vorbis MIME")
+        println("B11 PASS: Q-050 full category totals; Q-051 request-local page totals; Q-052 foreground Hero; Q-053 paused Aurora; Q-054 retryable chapters/BIF; Q-055 expiring TMDB cache; Q-056 API 30 frame rate overload; Q-058 FLAC/Vorbis MIME")
     }
 
     private fun libraryCounts() {
@@ -95,11 +94,6 @@ object B11Checks {
     }
 
     private fun lifecycleAndPlaybackWiring() {
-        check(!shouldSyncMpvAudioTrack(ready = true, becameReady = false, trackListChanged = false, hasPendingManualAudio = true))
-        check(shouldSyncMpvAudioTrack(ready = true, becameReady = true, trackListChanged = false, hasPendingManualAudio = true))
-        check(shouldSyncMpvAudioTrack(ready = true, becameReady = false, trackListChanged = true, hasPendingManualAudio = true))
-        check(!shouldSyncMpvAudioTrack(ready = true, becameReady = true, trackListChanged = true, hasPendingManualAudio = false))
-        check(!shouldSyncMpvAudioTrack(ready = false, becameReady = false, trackListChanged = true, hasPendingManualAudio = true))
         check(audioMimeForSourceHint("flac") == "audio/flac")
         check(audioMimeForSourceHint("vorbis") == "audio/vorbis")
 
@@ -112,9 +106,6 @@ object B11Checks {
         val player = com.lumina.tv.playerScreenSource()
         check("Build.VERSION.SDK_INT >= 31" in player)
         check("surface.setFrameRate(fps, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)" in player)
-        check("shouldSyncMpvAudioTrack(" in player && "hasPendingManualAudio" in player)
-        val mpv = source("player/MpvPlayerController.kt")
-        check("emit(load, trackListChanged = true)" in mpv)
         val hints = source("player/SourcePlaybackHints.kt")
         check("audioMimeForSourceHint(codec)" in hints)
         check("audioMimeForSourceHint(codec.orEmpty())" in player)

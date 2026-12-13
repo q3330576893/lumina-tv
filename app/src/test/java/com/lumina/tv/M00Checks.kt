@@ -5,7 +5,6 @@ import com.lumina.tv.diag.LogcatCapture
 import com.lumina.tv.player.PlaybackFailureInput
 import com.lumina.tv.player.PlaybackHttpTrace
 import com.lumina.tv.player.diagnosticsGap
-import com.lumina.tv.player.nativeVersionDiagnosticProperties
 import com.lumina.tv.player.playbackFailureJson
 import fi.iki.elonen.NanoHTTPD
 import okhttp3.Dns
@@ -46,8 +45,7 @@ object M00Checks {
         http404Evidence()
         missingFieldEvidence()
         logcatDeadline()
-        nativeVersionStates()
-        println("M00 PASS: local HTTP evidence, permission fallback and ZIP redaction, gap validation, single-flight deadline, and native version states")
+        println("M00 PASS: local HTTP evidence, permission fallback and ZIP redaction, gap validation and single-flight deadline")
     }
 
     private fun archivePermissionsAndRedaction() = temporary("m00-archive") { directory ->
@@ -321,19 +319,6 @@ object M00Checks {
         println("M00-6 PASS: blocked read returned timed_out in ${elapsedMs}ms, close ran, reader exited, second sample was dropped; real child process was destroyed at the capture deadline")
     }
 
-    private fun nativeVersionStates() {
-        val notInitialized = JSONObject(nativeVersionDiagnosticProperties(false) { error("must not read before initialization") })
-        check(notInitialized.getJSONObject("mpv-version").getString("state") == "not_initialized")
-        val available = JSONObject(nativeVersionDiagnosticProperties(true) { key ->
-            if (key == "mpv-version") "v0.41.0" else "n8.1"
-        })
-        check(available.getJSONObject("mpv-version").getString("value") == "v0.41.0")
-        check(available.getJSONObject("ffmpeg-version").getString("value") == "n8.1")
-        val failed = JSONObject(nativeVersionDiagnosticProperties(true) { throw IOException("probe failed") })
-        check(failed.getJSONObject("mpv-version").getString("state") == "read_failed")
-        println("M00-4 PASS: readProperty(libmpv.mpv-version, libmpv.ffmpeg-version) -> v0.41.0/n8.1; separate not_initialized/read_failed states verified")
-    }
-
     private fun record(error: Throwable, http: JSONObject): JSONObject = playbackFailureJson(PlaybackFailureInput(
         failure = error,
         playbackException = null,
@@ -351,8 +336,7 @@ object M00Checks {
         audioSelection = JSONObject().put("requestedMode", "auto").put("engine", "media3"),
         phaseTimeline = JSONObject().put("loadStartedMs", 0).put("failureElapsedMs", 14)
             .put("mediaPeriodId", JSONObject.NULL),
-        nativeVersions = JSONObject().put("mpv-version", JSONObject().put("state", "not_initialized"))
-            .put("ffmpeg-version", JSONObject().put("state", "not_initialized")),
+        nativeVersions = JSONObject(),
         abi = JSONArray().put("x86_64"),
         hdr = JSONArray(),
         engineSelectionReason = "fixture",

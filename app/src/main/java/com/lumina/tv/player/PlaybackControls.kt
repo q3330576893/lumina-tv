@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.media3.ui.AspectRatioFrameLayout
 import com.lumina.tv.data.NextEpisodeResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -117,20 +116,4 @@ internal class CreditsCountdown<T>(
             onComplete(item)
         }
     }
-}
-
-internal data class MpvAspectProperties(val keepAspect: Boolean, val videoZoom: Double, val panscan: Double)
-
-internal fun mpvAspectProperties(mode: Int): MpvAspectProperties = when (mode) {
-    AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> MpvAspectProperties(true, 0.0, 1.0)
-    AspectRatioFrameLayout.RESIZE_MODE_FILL -> MpvAspectProperties(false, 0.0, 0.0)
-    else -> MpvAspectProperties(true, 0.0, 0.0)
-}
-
-/** Each property is independent: an unsupported property cannot prevent the others or playback. */
-internal fun applyMpvAspectMode(mode: Int, setBoolean: (String, Boolean) -> Unit, setDouble: (String, Double) -> Unit) {
-    val properties = mpvAspectProperties(mode)
-    runCatching { setBoolean("keepaspect", properties.keepAspect) }
-    runCatching { setDouble("video-zoom", properties.videoZoom) }
-    runCatching { setDouble("panscan", properties.panscan) }
 }

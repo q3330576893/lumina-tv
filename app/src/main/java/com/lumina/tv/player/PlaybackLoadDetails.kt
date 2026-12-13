@@ -24,7 +24,6 @@ internal class PlaybackLoadDetails(key: PlaybackLoadKey) {
         private set
     var rangeProbeDiagnostics = state("pending")
     var lastPlaybackErrorJson: String? = null
-    var mpvInitializationError: String? = null
     private var loadFailure: JSONObject? = null
     var failureThrowable: Throwable? = null
         private set
@@ -103,7 +102,6 @@ internal class PlaybackLoadDetails(key: PlaybackLoadKey) {
             rangeProbe = if (current) rangeProbeDiagnostics else state("stale"),
             media3Error = if (current) lastPlaybackErrorJson?.let { JSONObject(it) } else null,
             loadFailure = if (current) loadFailure else null,
-            mpvInitializationError = if (current) mpvInitializationError else null,
             failureThrowable = if (current) failureThrowable else null,
             media3Failure = if (current) media3Failure else null,
             mediaPeriodId = if (current) mediaPeriodId else null,
@@ -124,7 +122,6 @@ internal data class PlaybackLoadDetailSnapshot(
     val rangeProbe: JSONObject,
     val media3Error: JSONObject?,
     val loadFailure: JSONObject?,
-    val mpvInitializationError: String?,
     val failureThrowable: Throwable?,
     val media3Failure: PlaybackException?,
     val mediaPeriodId: String?,
@@ -133,17 +130,15 @@ internal data class PlaybackLoadDetailSnapshot(
     fun playbackJson(): JSONObject = JSONObject().put("urlType", urlType)
         .put("negotiation", negotiation).put("rangeProbe", rangeProbe)
 
-    fun errorsJson(mpvError: String? = mpvInitializationError, pageError: String? = null): JSONObject =
+    fun errorsJson(pageError: String? = null): JSONObject =
         JSONObject().put("load", key.json())
         .put("state", when {
             !current -> "stale"
-            media3Error != null || loadFailure != null || mpvError != null || pageError != null -> "ready"
+            media3Error != null || loadFailure != null || pageError != null -> "ready"
             playMethod == "pending" -> "pending"
             else -> "unavailable"
         })
         .put("media3", media3Error ?: JSONObject.NULL)
         .put("loadFailure", loadFailure ?: JSONObject.NULL)
         .put("lastPlaybackErrorCodeName", media3Error?.optString("errorCodeName") ?: JSONObject.NULL)
-        .put("mpv", mpvError ?: "No mpv error recorded")
-        .put("mpvErrorPresent", mpvError != null)
 }

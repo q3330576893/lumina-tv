@@ -6,7 +6,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
-import java.io.File
 
 /** B: real sampler/stateful watchdog and actual Progress/Stop HTTP content coordinates. */
 internal object T06WatchdogChecks {
@@ -168,13 +167,8 @@ internal object T06WatchdogChecks {
         val loop = source.substringAfter("val watchdogEngine = activeEngine").substringBefore("val creditsSkipSeconds =")
         check("val nativeTimeline = sampleWatchdogTimeline(" in loop)
         check("position = { observedPlayerPositionMs() }" in loop)
-        // Metadata/retirement may intentionally leave no Media3 instance; preserve unknown duration.
-        check("duration = { if (watchdogEngine == \"mpv\") watchdogBackend?.durationMs() else exo?.duration }" in loop) {
-            "Watchdog duration is disconnected from current native sampling"
-        }
-        check("timeline = nativeTimeline" in loop && "expectedLoad = WatchdogLoadIdentity(sessionGeneration, watchdogMpvLoad?.physicalId)" in loop)
+        check("timeline = nativeTimeline" in loop && "expectedLoad = WatchdogLoadIdentity(" in loop)
         check("!loadCoordinator.accepts(playbackLoadPermit)" in loop && "isCurrentMedia3(exo)" in loop)
-        check("watchdogBackend?.diagnosticLoadIdentity()?.let { WatchdogLoadIdentity(it.generation, it.physicalId) }" in loop)
         check("positionMs = playerPosition ?: 0L" !in loop && "durationMs = duration" !in loop)
         val stop = source.substringAfter("fun PlayerController.reportStopInAppScope()").substringBefore("fun PlayerController.confirmSeek(")
         check("val sample = timelinePosition(playerMs)" in stop && "stopClient.reportStop(session, sample.reportPositionMs" in stop)

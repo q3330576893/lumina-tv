@@ -4,8 +4,6 @@ import com.lumina.tv.player.CreditsCountdown
 import com.lumina.tv.player.PlayerHostLifecycleEvent
 import com.lumina.tv.player.PlayerLifecycleRegistry
 import com.lumina.tv.player.SubtitleOffsetState
-import com.lumina.tv.player.applyMpvHttpHeaders
-import com.lumina.tv.player.B17HeaderBinding
 import com.lumina.tv.player.detailPreviewShouldPlay
 import com.lumina.tv.player.reducePlayerHostLifecycle
 import kotlinx.coroutines.CancellationException
@@ -31,37 +29,11 @@ import java.util.concurrent.atomic.AtomicReference
 object B5Checks {
     @JvmStatic
     fun main(args: Array<String>) = runBlocking {
-        mpvHeaderOptions()
         subtitleOffsetPublication()
         hostLifecycleTransitions()
         weakPlayerRegistry()
         creditsCountdownSelfStop()
-        println("B5 PASS: Q-020 per-item mpv headers; Q-021 volatile subtitle offset; Q-048 host-resumed preview; E7-A1 pause without reload; E7-B2 weak identity registry; E7-B4 countdown internal stop")
-    }
-
-    private fun mpvHeaderOptions() {
-        val headers = linkedMapOf(
-            "Referer" to "https://example.invalid/path?a=1,b=2",
-            "Cookie" to "token=first\\second",
-            "X-Note" to "字幕, 中文",
-            "X-Empty" to "",
-        )
-        val binding = B17HeaderBinding()
-        val clean = binding.apply(headers)
-        // One base-option set (mpv_set_option_string has no -append suffix) + one readback.
-        check(binding.calls.map { it.first } == listOf("option:http-header-fields", "read:options/http-header-fields"))
-        check(binding.elements == headers.map { (name, value) -> "$name: $value" })
-        check(clean.mode == "string-verified" && clean.accepted == 1 && clean.complete && clean.notice == null)
-
-        // Rejection must not fail loadfile; the probe reports it for diagnostics and the UI.
-        val attempted = mutableListOf<Pair<String, String>>()
-        val failure = applyMpvHttpHeaders(headers, { name, value -> attempted += name to value; -1 })
-        check(failure.mode == "string-failed" && failure.accepted == 0 && !failure.complete)
-        check(failure.notice?.contains("4/4") == true) { "rejected headers must remain visible: $failure" }
-        check(failure.failedNames == headers.keys.toList())
-        check(attempted.map { it.first } == listOf("http-header-fields"))
-        val empty = applyMpvHttpHeaders(emptyMap(), { _, _ -> error("must not probe empty headers") })
-        check(empty.mode == "none" && empty.complete)
+        println("B5 PASS: Q-021 volatile subtitle offset; Q-048 host-resumed preview; E7-A1 pause without reload; E7-B2 weak identity registry; E7-B4 countdown internal stop")
     }
 
     private suspend fun subtitleOffsetPublication() {

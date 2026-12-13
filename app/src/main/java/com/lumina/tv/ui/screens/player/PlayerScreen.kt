@@ -135,7 +135,6 @@ fun PlayerScreen(
         PlayerTrackMenus(c)
         PlayerVolumeOsd(c)
     }
-        PlayerMpvConfirmation(c)
     DiagExportDialog(visible = showDiagExport, onDismiss = { showDiagExport = false }) { outcome ->
         val payload = withContext(Dispatchers.Main.immediate) { buildDiagPayload(outcome) }
         exportDiagnosticBundle(context, payload, "playback")

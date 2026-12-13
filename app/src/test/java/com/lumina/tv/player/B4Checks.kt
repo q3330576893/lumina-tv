@@ -9,7 +9,6 @@ object B4Checks {
         audioProfilesAndTracks()
         outputSnapshotEncodingAndDuck()
         errorRoutes()
-        audioFocus()
     }
 
     private fun watchdog() {
@@ -60,9 +59,8 @@ object B4Checks {
             com.lumina.tv.data.MediaStream(1, "Audio", "aac", "eng", "Default", true, false, null, channels = 2),
             com.lumina.tv.data.MediaStream(2, "Audio", "ac3", "jpn", "Surround", false, false, null, channels = 6),
         )
-        check(selectedAudioForRouteChange(streams, "media3", 2, null) == streams[1])
-        check(selectedAudioForRouteChange(streams, "mpv", null, 2) == streams[1])
-        check(selectedAudioForRouteChange(streams, "media3", null, null) == null)
+        check(selectedAudioForRouteChange(streams, 2) == streams[1])
+        check(selectedAudioForRouteChange(streams, null) == null)
         check(!audioRouteNeedsRecovery(selectionKnown = false, support = AudioSupport.UNSUPPORTED))
         check(!audioRouteNeedsRecovery(selectionKnown = true, support = AudioSupport.PASSTHROUGH))
         check(!audioRouteNeedsRecovery(selectionKnown = true, support = AudioSupport.DECODE_ONLY))
@@ -89,18 +87,6 @@ object B4Checks {
         check(!media3DirectOutputDisabled("soft", "audio/raw"))
         check(!media3DirectOutputDisabled("auto", "audio/ac3"))
 
-        val directProfile = listOf(AudioProfileInfo(8, setOf(AudioCodecMatrix.channelMask(8)), setOf(48_000)))
-        val routeCaps = AudioCapabilities(mapOf(
-            5 to directProfile, 6 to directProfile, 7 to directProfile, 14 to directProfile,
-            android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED to emptyList(),
-        ))
-        check(mpvAudioSpdifCodecs("auto", routeCaps) == "ac3,eac3,dts,truehd")
-        check(mpvAudioSpdifCodecs("soft", routeCaps).isEmpty())
-
-        check(mpvOutputVolumePercent(80, true) == 16)
-        check(mpvOutputVolumePercent(35, true) == 7) // User adjustment stays ducked.
-        check(mpvOutputVolumePercent(35, false) == 35) // Unduck uses the latest request.
-
         val ledger = AudioOutputSnapshotLedger()
         val initial = ledger.bind("scope", "item", "source-a", "track-2", "media3", 4)
         val observed = AudioOutputSnapshot(initial, 900L, AudioOutputConfidence.OBSERVED, mapOf("encoding" to "5"))
@@ -116,9 +102,9 @@ object B4Checks {
         val routeSample = AudioOutputSnapshot(checkNotNull(ledger.current()).binding, 1_100L,
             AudioOutputConfidence.OBSERVED)
         check(ledger.record(routeSample))
-        ledger.bind("scope", "item", "source-b", "track-3", "mpv", 5)
+        ledger.bind("scope", "item", "source-b", "track-3", "erika", 5)
         check(ledger.current()?.confidence == AudioOutputConfidence.UNKNOWN)
-        println("B4 PASS T02: PCM/direct separation, route-specific mpv spdif, latest-request ducking and identity-bound snapshots")
+        println("B4 PASS T02: PCM/direct separation and identity-bound snapshots")
     }
 
     private fun errorRoutes() {
@@ -156,19 +142,5 @@ object B4Checks {
             check(playbackErrorRoute(classifyPlaybackError(playbackErrorSample(code)).category) == PlaybackErrorRoute.AUDIO_OUTPUT)
         }
         println("B4 PASS Q-015: direct/nested 401/403/404/410/500, certificate, audio output, permission and bounded retry routes")
-    }
-
-    private fun audioFocus() {
-        val playing = reduceMpvFocus(MpvFocusPolicyState(), MpvFocusSignal.TRANSIENT_LOSS, true, true)
-        check(playing.effect == MpvFocusEffect.PAUSE && playing.state.resumeOnGain)
-        check(reduceMpvFocus(playing.state, MpvFocusSignal.GAIN, true, false).effect == MpvFocusEffect.RESUME)
-        check(reduceMpvFocus(playing.state, MpvFocusSignal.GAIN, false, false).effect == MpvFocusEffect.NONE)
-        check(reduceMpvFocus(MpvFocusPolicyState(resumeOnGain = true), MpvFocusSignal.LOSS, true, true)
-            .let { it.effect == MpvFocusEffect.PAUSE && !it.state.resumeOnGain })
-        val ducked = reduceMpvFocus(MpvFocusPolicyState(), MpvFocusSignal.DUCK, true, true)
-        check(ducked.effect == MpvFocusEffect.DUCK && ducked.state.ducked)
-        check(reduceMpvFocus(ducked.state, MpvFocusSignal.GAIN, true, true).effect == MpvFocusEffect.UNDUCK)
-        check(reduceMpvFocus(ducked.state, MpvFocusSignal.GAIN, false, false).effect == MpvFocusEffect.UNDUCK)
-        println("B4 PASS Q-019: transient resume, permanent loss, duck/unduck and manual-pause gain guard")
     }
 }

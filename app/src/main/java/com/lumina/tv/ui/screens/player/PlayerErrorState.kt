@@ -54,18 +54,6 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
         )
     }
 
-    mpvState.audioSilentCodec?.let { codec ->
-        Text(
-            "当前音轨无音频输出（$codec），按菜单可切换其他音轨",
-            color = LuminaColors.StateWarning,
-            fontSize = LuminaType.Label.fontSize,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = LuminaSpacing.PlayerSeekBottom)
-                .background(LuminaColors.SurfacePlayerNotice, RoundedCornerShape(LuminaRadius.Badge))
-                .padding(horizontal = LuminaSpacing.Md, vertical = LuminaSpacing.Notice),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
 
     error?.let {
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -133,41 +121,4 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
         }
     }
 
-}
-
-@Composable
-internal fun PlayerMpvConfirmation(c: PlayerController) = with(c) {
-    if (showMpvConfirm) {
-        Box(Modifier.fillMaxSize().background(LuminaColors.BackgroundScrimStrong), contentAlignment = Alignment.Center) {
-            // M33C 保留 18.dp：保留 M30 调用参数，包括其中的圆角字面量。
-            GlassPanel(Modifier.width(LuminaSize.CompactDialogWidth).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(18.dp)), corner = LuminaRadius.Poster, fillColor = Color.Transparent) {
-                Column(Modifier.padding(LuminaSpacing.Xxl), verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Lg)) {
-                    Text("Media3 无法播放该片，是否尝试 mpv 内核？", color = TextMain, fontSize = LuminaType.ActionTitle.fontSize)
-                    Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md)) {
-                        FocusSurface(Modifier.width(LuminaSize.PlayerConfirmationWidth).height(LuminaSize.DialogButtonHeight), corner = LuminaRadius.Control, onClick = {
-                            engineSwitchTrace.add("user-confirmed-mpv")
-                            showMpvConfirm = false
-                            beginManualAttempt()
-                            enginePinned = "mpv"
-                            reloadForceTranscode = false
-                            requestPlaybackReload(sessionGeneration)
-                        }) { focused ->
-                            Box(Modifier.fillMaxSize().background(if (focused) Accent else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(LuminaRadius.Control)), contentAlignment = Alignment.Center) {
-                                Text("尝试", color = if (focused) LuminaColors.TextOnAccent else TextMain)
-                            }
-                        }
-                        FocusSurface(Modifier.width(LuminaSize.PlayerConfirmationWidth).height(LuminaSize.DialogButtonHeight), corner = LuminaRadius.Control, onClick = {
-                            engineSwitchTrace.add("user-declined-mpv")
-                            showMpvConfirm = false
-                            reportError("Media3 播放失败。可导出诊断包或手动切换播放内核。")
-                        }) { focused ->
-                            Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceSubtle, RoundedCornerShape(LuminaRadius.Control)), contentAlignment = Alignment.Center) {
-                                Text("取消", color = TextMain)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }

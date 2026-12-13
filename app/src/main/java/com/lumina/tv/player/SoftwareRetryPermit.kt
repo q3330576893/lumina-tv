@@ -3,18 +3,6 @@ package com.lumina.tv.player
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal fun shouldRetryMpvInSoftware(autoSoftwareRetry: Boolean, softwareRetryUsed: Boolean): Boolean =
-    autoSoftwareRetry && !softwareRetryUsed
-
-/** Native ownership and temporary-file hygiene have different failure consequences. */
-internal fun retireNativeResources(destroy: () -> Unit, cleanupFiles: () -> Unit, onFileCleanupFailure: (Throwable) -> Unit) {
-    try {
-        destroy()
-    } finally {
-        runCatching(cleanupFiles).exceptionOrNull()?.let(onFileCleanupFailure)
-    }
-}
-
 /** Called on the owning main coroutine. No suspension is allowed between grant, install and commit. */
 internal suspend fun renewSoftwareRetryPermit(
     retirement: LoadRetirement,

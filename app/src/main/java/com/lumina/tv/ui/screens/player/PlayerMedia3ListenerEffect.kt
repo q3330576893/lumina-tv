@@ -52,7 +52,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                 val errorClass = classifyPlaybackError(err, client?.baseUrl.orEmpty())
                 val rendererFailure = classifyRendererFailure(err, source = currentSourceId,
                     audioSupportUnsupported = audioSupport == AudioSupport.UNSUPPORTED)
-                val decoderReadback = playbackDiagnostics.actualDecoder("media3", emptyMap())
+                val decoderReadback = playbackDiagnostics.actualDecoder("media3")
                     .optJSONObject(if (rendererFailure.route == RendererFailureRoute.AUDIO) "audio" else "video")
                     ?.optString("value")?.takeUnless { it == "unknown" }
                 phaseTimes.put("rendererFailure", rendererFailure.json().apply {
@@ -113,17 +113,19 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                         return
                     }
                     RendererFailureRoute.VIDEO -> {
+                        if (canTryErika()) {
+                            recordPathFailure(PlaybackFailureReason.DECODING, err.errorCodeName)
+                            prepareErikaFallback(err.errorCodeName)
+                            requestAutomaticReload(sessionGeneration, "media3-video:${err.errorCodeName}")
+                            return
+                        }
                         if (!firstFrameRendered) {
                             firstFrameRecovery.videoFailure(sessionGeneration)
                             tickFirstFrameRecovery(android.os.SystemClock.elapsedRealtime())
                             return
                         }
                         recordPathFailure(PlaybackFailureReason.DECODING, err.errorCodeName)
-                        if (canTryMpvPath()) {
-                            enginePinned = "mpv"
-                            reloadForceTranscode = false
-                            requestAutomaticReload(sessionGeneration, "media3-video:${err.errorCodeName}")
-                        } else if (!retryAlternateSource(sessionGeneration, err.errorCodeName, PlaybackFailureReason.DECODING)) {
+                        if (!retryAlternateSource(sessionGeneration, err.errorCodeName, PlaybackFailureReason.DECODING)) {
                             updateStalled(false)
                             reportError("视频解码失败，请更换内核或片源")
                         }
@@ -141,7 +143,10 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     }
                     RendererFailureRoute.UNKNOWN -> {
                         recordPathFailure(PlaybackFailureReason.UNKNOWN, err.errorCodeName)
-                        if (currentPath?.let(pathFailures::excludes) != true) {
+                        if (canTryErika()) {
+                            prepareErikaFallback(err.errorCodeName)
+                            requestAutomaticReload(sessionGeneration, "media3-unknown:${err.errorCodeName}")
+                        } else if (currentPath?.let(pathFailures::excludes) != true) {
                             requestAutomaticReload(sessionGeneration, "media3-unknown:${err.errorCodeName}")
                         } else {
                             updateStalled(false)
@@ -273,6 +278,9 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     audioDecodeNotice = if (badHttpFallbackStage == 1) "HTTP 400，正在尝试移除字幕转码参数" else "字幕参数回退失败，正在尝试服务器直连地址"
                     engineSwitchTrace.add("http-400-fallback:$badHttpFallbackStage")
                     requestAutomaticReload(sessionGeneration, "media3:${err.errorCodeName}")
+                } else if (canTryErika()) {
+                    prepareErikaFallback(err.errorCodeName)
+                    requestAutomaticReload(sessionGeneration, "media3:${err.errorCodeName}")
                 } else if (containerUnsupported && currentIsHls && !directFallbackTried) {
                     directFallbackTried = true
                     forceDirectNext = true
@@ -306,17 +314,6 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     }
                 } else if (retryAlternateSource(sessionGeneration, err.errorCodeName)) {
                     // The existing ordered source fallback has taken ownership of this failure.
-                } else if (decodingUnsupported && canTryMpvPath()) {
-                    enginePinned = "mpv"
-                    updateStalled(true)
-                    error = null
-                    val dvPathMessage = if (playbackSource?.streams?.firstOrNull { it.type == "Video" }?.let {
-                            it.videoRangeType.orEmpty().contains("DOVI", true) || it.dvProfile != null
-                        } == true) "；DV 解码路径=${dvDecoderPath ?: "待确认"}" else ""
-                    audioDecodeNotice = "Media3 无法播放该文件（${err.errorCodeName}$dvPathMessage），已自动切换 mpv"
-                    engineSwitchTrace.add("mpv-auto-fallback:${err.errorCodeName}")
-                    reloadForceTranscode = false
-                    requestAutomaticReload(sessionGeneration, "media3-decoding")
                 } else {
                     updateStalled(false)
                     val cause = generateSequence(err as Throwable?) { it.cause }
@@ -443,8 +440,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     // isTrackSupported() reflects the renderer's sink configuration at this instant and
                     // can report false for a track that then plays fine. Clearing overrides and letting
                     // ExoPlayer select is enough; real audio failures still arrive on onPlayerError and
-                    // route to AUDIO_OUTPUT recovery. Declaring the path failed here costs a working
-                    // engine switch (and used to cascade into a dead end when mpv was also unavailable).
+                            // route to AUDIO_OUTPUT recovery.
                     PageLog.add("audioCapability action=no-override-deferred supported=0 total=${audioCandidates.size}")
                 }
                 val sourceHasAudio = playbackSource?.audioStreams?.isNotEmpty() == true

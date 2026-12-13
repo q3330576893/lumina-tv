@@ -31,8 +31,6 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
     ) {
         val menuErika = erikaBackend.takeIf { activeEngine == "erika" }
         val erikaTracks = remember(menuErika, erikaMenuTrackRevision, subtitlePreference) { menuErika?.menuTracks() }
-        val menuMpv = mpvBackend.takeIf { activeEngine == "mpv" }
-        val mpvTracks = remember(menuMpv, mpvMenuTrackRevision, subtitlePreference) { menuMpv?.menuTracks() }
         OptionMenu(PlayerMenuState(
             exo = exo,
             item = item,
@@ -49,26 +47,22 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                 ?: mediaSources.firstOrNull { it.id == currentSourceId }?.subtitleStreams
                 ?: mediaSources.firstOrNull()?.subtitleStreams.orEmpty(),
             subtitlePreference = subtitlePreference,
-            currentMpvSubtitleIndex = erikaTracks?.subtitleIndex ?: mpvTracks?.subtitleIndex,
-            currentMpvSubtitleDisabled = erikaTracks?.subtitleDisabled == true || mpvTracks?.subtitleDisabled == true,
+            currentErikaSubtitleIndex = erikaTracks?.subtitleIndex,
+            currentErikaSubtitleDisabled = erikaTracks?.subtitleDisabled == true,
             audioStreams = playbackSource?.audioStreams
                 ?: mediaSources.firstOrNull { it.id == currentSourceId }?.audioStreams
                 ?: mediaSources.firstOrNull()?.audioStreams.orEmpty(),
-            selectedAudioStreamIndex = if (activeEngine == "erika") erikaTracks?.audioIndex else if (activeEngine == "mpv") mpvTracks?.audioIndex else selectedAudioStreamIndex,
+            selectedAudioStreamIndex = if (activeEngine == "erika") erikaTracks?.audioIndex else selectedAudioStreamIndex,
             audioMapping = audioMapping,
             subtitleMapping = subtitleMapping,
-            mpvUncertainAudio = erikaTracks?.uncertainAudio ?: mpvTracks?.uncertainAudio.orEmpty(),
-            currentMpvAudioId = erikaTracks?.playerAudioId ?: mpvTracks?.playerAudioId,
-            onPlayerAudioSelected = { key, mpvId ->
+            erikaUncertainAudio = erikaTracks?.uncertainAudio.orEmpty(),
+            currentErikaAudioId = erikaTracks?.playerAudioId,
+            onPlayerAudioSelected = { key, erikaId ->
                 // A real player track is selectable even without an Emby identity; never persist it.
                 pendingManualAudio = null
                 AppRuntime.prefs?.rememberAudioTrack(item.id, -1, playbackSource)
                 audioSelectionApplied = true
-                if (activeEngine == "erika" && mpvId != null) erikaBackend?.selectPlayerAudioTrack(mpvId)
-                if (activeEngine == "mpv" && mpvId != null) {
-                    mpvBackend?.selectPlayerAudioTrack(mpvId)
-                    mpvMenuTrackRevision++
-                }
+                if (activeEngine == "erika" && erikaId != null) erikaBackend?.selectPlayerAudioTrack(erikaId)
                 if (activeEngine == "media3" && key != null && exo != null) {
                     val supported = exo?.currentTracks?.groups.orEmpty().any { it.mediaTrackGroup == key.group &&
                         key.index in 0 until it.length && it.isTrackSupported(key.index) }
@@ -86,8 +80,8 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                     audioRecoveryTrack = null
                     audioRecoverySourceId = null
                     val requiresNegotiation = currentTarget?.direct == false
-                    val mapped = if (activeEngine == "erika") erikaBackend?.hasAudioMapping(streamIndex) == true else if (activeEngine == "mpv")
-                        mpvBackend?.hasAudioMapping(streamIndex) == true else audioMapping.playerFor(streamIndex) != null
+                    val mapped = if (activeEngine == "erika") erikaBackend?.hasAudioMapping(streamIndex) == true
+                        else audioMapping.playerFor(streamIndex) != null
                     if (mapped || requiresNegotiation) currentPath = currentPath?.copy(audioTrack = streamIndex.toString())
                     pendingManualAudio = manualSelection(source, TrackMemoryType.Audio, streamIndex)
                     if (pendingManualAudio?.identity is TrackMemoryIdentity.Unavailable) {
@@ -103,10 +97,6 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                         PageLog.add("trackSelection action=unresolved embyIndex=$streamIndex")
                     } else if (activeEngine == "erika") {
                         erikaBackend?.setAudioTrack(streamIndex)
-                    } else if (activeEngine == "mpv") {
-                        mpvBackend?.setAudioTrack(streamIndex)
-                        mpvMenuTrackRevision++
-                        rememberConfirmedAudio(mpvBackend?.currentAudioEmbyIndex())
                     } else if (unsupported) {
                         audioDecodeNotice = "本机不支持所选音轨，正在尝试兼容播放路径"
                         PageLog.add("audioCapability action=manual-unsupported index=$streamIndex")
@@ -132,9 +122,6 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                         loadSource(forceTranscode = currentTarget?.playMethod == "Transcode")
                     } else if (activeEngine == "erika") {
                         erikaBackend?.setSubtitleTrack(index)
-                    } else if (activeEngine == "mpv") {
-                        mpvBackend?.setSubtitleTrack(index)
-                        rememberConfirmedSubtitle(mpvBackend?.currentSubtitleEmbyIndex())
                     } else if (exo != null && mapped != null && exo?.currentTracks?.groups.orEmpty().any {
                             it.mediaTrackGroup == mapped.group && it.isTrackSupported(mapped.index)
                         }) {
@@ -185,11 +172,6 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                 } else if (activeEngine == "erika") {
                     if (key == null) erikaBackend?.disableSubtitle()
                     else key.removePrefix("emby:").toIntOrNull()?.let { erikaBackend?.setSubtitleTrack(it) }
-                } else if (activeEngine == "mpv") {
-                    if (key == null) mpvBackend?.disableSubtitle()
-                    else if (key == "auto") mpvBackend?.enableSubtitleAuto()
-                    else key.removePrefix("emby:").toIntOrNull()?.let { mpvBackend?.setSubtitleTrack(it) }
-                    rememberConfirmedSubtitle(mpvBackend?.currentSubtitleEmbyIndex())
                 } else if (exo != null) {
                     when {
                         key == null -> exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
@@ -212,15 +194,12 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
             onSubtitleOffset = {
                 subtitleOffsetMs = it.coerceIn(-10_000L, 10_000L)
                 erikaBackend?.setSubtitleOffset(subtitleOffsetMs)
-                mpvBackend?.setSubtitleOffset(subtitleOffsetMs)
                 AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
             },
             onSubScale = {
                 erikaBackend?.setSubtitleScale(it)
                 subScale = it
                 AppRuntime.prefs?.subtitleScale = it
-                val subtitleSp = when { it >= 2.3f -> 38.4f; it >= 1.9f -> 32f; it >= 1.5f -> 25.6f; it >= 1.2f -> 20.8f; else -> 16f }
-                mpvBackend?.setSubtitleFontSize((subtitleSp * context.resources.displayMetrics.density).toInt())
             },
             onAudioDecodeMode = { mode ->
                 audioDecodeMode = mode
@@ -240,8 +219,8 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                 AppRuntime.prefs?.seekStepSeconds = it
             },
             onSwitchEngine = {
-                val next = if (activeEngine == "mpv") "media3" else "mpv"
-                if (next == "media3" || mpvAvailable) {
+                val next = if (activeEngine == "erika") "media3" else "erika"
+                if (next == "media3" || erikaAvailable) {
                     beginManualAttempt()
                     closeOptionMenu()
                     enginePinned = next
@@ -250,7 +229,7 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                     requestPlaybackReload(sessionGeneration)
                 }
             },
-            onlyMedia3Available = !mpvAvailable,
+            onlyMedia3Available = activeEngine == "media3" && !erikaAvailable,
             onResizeMode = { resizeMode = it },
             onSwitchSource = { sid ->
                 closeOptionMenu()

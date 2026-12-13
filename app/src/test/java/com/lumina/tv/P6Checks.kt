@@ -2,7 +2,6 @@ package com.lumina.tv
 
 import com.lumina.tv.data.*
 import fi.iki.elonen.NanoHTTPD
-import com.lumina.tv.player.MpvPlayerController.LoadIdentity
 import com.lumina.tv.player.PlaybackDiagnostics
 import com.lumina.tv.ui.screens.DetailHlsFailureCache
 import com.lumina.tv.ui.screens.HeroImageLayer
@@ -491,9 +490,9 @@ object P6Checks {
         diag.stalled(first, true, 400, true)
         diag.stalled(first, false, 480, true)
         check(diag.snapshot(490).getLong("rebufferDurationMs") == 80L)
-        check(diag.actualDecoder("media3", emptyMap()).getJSONObject("audio").getString("value") == "c2.android.aac.decoder")
-        check(diag.actualAudioOutput("media3", emptyMap()).getInt("encoding") == 2)
-        val next = diag.begin(2, 500)
+        check(diag.actualDecoder("media3").getJSONObject("audio").getString("value") == "c2.android.aac.decoder")
+        check(diag.actualAudioOutput().getInt("encoding") == 2)
+        diag.begin(2, 500)
         diag.firstFrame(first, 510, "stale")
         diag.stalled(first, true, 520, true)
         diag.retry(first, 530)
@@ -501,19 +500,8 @@ object P6Checks {
         diag.decoder(first, true, "stale-decoder")
         check(diag.snapshot(540).isNull("firstFrameMs") && diag.snapshot(540).getInt("rebufferCount") == 0)
         check(diag.snapshot(540).getInt("retryCountInSession") == 1)
-        check(diag.actualAudioOutput("media3", emptyMap()).getString("value") == "unknown")
-        check(diag.actualDecoder("media3", emptyMap()).getJSONObject("audio").getString("value") == "unknown")
-        val mpv = LoadIdentity(next.generation, 42, false)
-        diag.activate(mpv, 550)
-        diag.firstFrame(mpv, 600, "mpv.ready")
-        diag.retry(mpv, 620)
-        val software = mpv.copy(physicalId = 43, software = true)
-        diag.activate(software, 650)
-        diag.firstFrame(mpv, 660, "late-native-frame")
-        check(diag.snapshot(680).isNull("firstFrameMs"))
-        check(diag.actualDecoder("mpv", emptyMap()).getJSONObject("audio").getString("value") == "unknown")
-        val readback = mapOf("audio-decoder" to "aac", "current-ao" to "audiotrack", "audio-out-params/format" to "s16")
-        check(diag.actualAudioOutput("mpv", readback).getJSONObject("format").getString("value") == "s16")
+        check(diag.actualAudioOutput().getString("value") == "unknown")
+        check(diag.actualDecoder("media3").getJSONObject("audio").getString("value") == "unknown")
         val secondSession = PlaybackDiagnostics()
         secondSession.begin(1, 700)
         check(secondSession.sessionId != diag.sessionId && secondSession.snapshot(710).getInt("retryCountInSession") == 0)
@@ -525,6 +513,6 @@ object P6Checks {
             check(event.getJSONObject("loadIdentity").has("physicalId"))
         }
         check(logs.none { it.contains("://") || it.contains("token", true) })
-        println("D15 PASS: readback/unknown, no strategy inference, late events rejected, native software retry, independent sessions, numeric identity-only event logs")
+        println("D15 PASS: readback/unknown, no strategy inference, late events rejected, independent sessions, numeric identity-only event logs")
     }
 }

@@ -208,7 +208,6 @@ internal fun PlayerMedia3AnalyticsEffects(c: PlayerController) = with(c) {
             prewarmJob?.cancel()
             cancelCreditsCountdown("player-disposed")
             watchdog.reset()
-            val backend = mpvBackend
             releaseWithDiagnosticSnapshot(snapshot = {
                 JSONObject()
                     .put("itemId", item.id).put("itemName", item.name).put("engine", activeEngine)
@@ -225,9 +224,7 @@ internal fun PlayerMedia3AnalyticsEffects(c: PlayerController) = with(c) {
             }, release = {
                 erikaBackend?.release("player-disposed")
                 erikaBackend = null
-                backend?.release("player-disposed")
             }, submit = { frozenSession ->
-                if (mpvBackend === backend) mpvBackend = null
                 ExitSessionDiagnostics.enqueue(context, diagnosticSessionId, frozenSession)
             })
         }

@@ -28,8 +28,6 @@ import com.lumina.tv.data.MediaChapter
 import com.lumina.tv.data.PlaybackMarkers
 import com.lumina.tv.data.MediaSource
 import com.lumina.tv.player.AudioOutputRenderersFactory
-import com.lumina.tv.player.MpvPlayerController
-import com.lumina.tv.player.mpvLibrariesInstalled
 import com.lumina.tv.player.PlaybackLoadDetails
 import com.lumina.tv.player.PlaybackLoadKey
 import com.lumina.tv.player.PlaybackHttpTrace
@@ -180,14 +178,6 @@ internal class PlayerController(
     // 保留用户本次播放明确选择的内核，后续重载不覆盖该选择。
     var enginePinned by mutableStateOf<String?>(null)
 
-    val mpvInstalled = mpvLibrariesInstalled(context)
-
-    var mpvInitializationFailed by mutableStateOf(false)
-
-    val mpvAvailable get() = mpvInstalled && !mpvInitializationFailed
-
-    var mpvMenuTrackRevision by mutableIntStateOf(0)
-
     // The resolved path selects the engine before loading; this is only the initial view.
     var activeEngine by mutableStateOf("media3")
 
@@ -196,10 +186,6 @@ internal class PlayerController(
     var erikaMenuTrackRevision by mutableIntStateOf(0)
     var erikaInitializationFailed by mutableStateOf(false)
     val erikaAvailable get() = com.lumina.tv.player.erika.erikaUnavailableReason(context, playbackSource, erikaInitializationFailed) == null
-
-    var mpvBackend by mutableStateOf<MpvPlayerController?>(null)
-
-    var mpvState by mutableStateOf(MpvPlayerController.State())
 
     var currentSurface by mutableStateOf<Surface?>(null)
 
@@ -235,8 +221,6 @@ internal class PlayerController(
 
     var showDiagExport by mutableStateOf(false)
 
-    var showMpvConfirm by mutableStateOf(false)
-
     var playStartAt by mutableLongStateOf(android.os.SystemClock.elapsedRealtime())
 
     var engineSwitchTrace by mutableStateOf(mutableListOf<String>())
@@ -254,8 +238,6 @@ internal class PlayerController(
     val playbackHttpTrace = PlaybackHttpTrace { playbackDiagnostics.identityJson() }
 
     val watchdog = PlaybackWatchdog()
-
-    var mpvBufferProgress by mutableStateOf<Pair<Long, Long>?>(null)
 
     val recoveryBudget = PlaybackRecoveryBudget().apply { resetForNewItem() }
 
@@ -276,10 +258,6 @@ internal class PlayerController(
     var reloadPending by mutableStateOf(false)
 
     var reloadUsesRecoveryAttempt by mutableStateOf(false)
-
-    val audioMpvAttempts = mutableSetOf<PlaybackPath>()
-
-    val audioMpvFailures = mutableSetOf<PlaybackPath>()
 
     val audioAlternativeAttempts = mutableSetOf<String>()
 
@@ -563,8 +541,6 @@ internal class PlayerController(
     val diagnosticSessionId = ExitSessionDiagnostics.newSession()
 
     val hostActiveEngine get() = activeEngine
-
-    val hostMpvBackend get() = mpvBackend
 
     val hostResumedByBackground get() = resumedByBackground
 

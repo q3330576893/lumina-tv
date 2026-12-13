@@ -4,8 +4,7 @@ import com.lumina.tv.data.EmbyException
 import com.lumina.tv.data.LuminaUserAgent
 import com.lumina.tv.data.logSourceUserAgent
 import com.lumina.tv.data.sourceUserAgent
-import com.lumina.tv.player.MpvTlsPolicy
-import com.lumina.tv.player.MpvRetirementFence
+import com.lumina.tv.player.PlaybackRetirementFence
 import com.lumina.tv.player.RetirementBlockedException
 import com.lumina.tv.player.Media3DecoderRetirements
 import com.lumina.tv.player.ServerCertificateErrors
@@ -23,15 +22,11 @@ import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.PlaybackCache
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.DeviceCodecCapabilities
-import com.lumina.tv.player.Anime4kConfig
-import com.lumina.tv.player.MpvPlayerController
 import com.lumina.tv.player.PlaybackLoadDetails
 import com.lumina.tv.player.PlaybackLoadKey
-import com.lumina.tv.player.shouldSyncMpvAudioTrack
 import com.lumina.tv.player.PlaybackRangeProbe
 import com.lumina.tv.player.OptionalVttDataSourceFactory
 import com.lumina.tv.player.PlaybackPath
-import com.lumina.tv.player.renewSoftwareRetryPermit
 import com.lumina.tv.player.readDisplayHdrTypes
 import com.lumina.tv.player.supportsContentHdr
 import com.lumina.tv.player.displayHdrDiagnostic
@@ -142,15 +137,12 @@ internal fun PlayerController.loadSource(
     erikaBackend?.release("external-load-replaced")
     erikaBackend = null
     erikaState = com.lumina.tv.player.erika.ErikaPlayerController.State()
-    mpvBackend?.release("external-load-replaced")
-    mpvBackend = null
-    mpvState = MpvPlayerController.State()
     // Keep decoder callbacks attached until stop/clear has drained the old physical load.
     val retiringPlayer = media3Player
     detachPlaybackAnalytics(retiringPlayer)
     retiringPlayer?.let { exo ->
         val exoRetirement = Media3DecoderRetirements.begin(exo)
-        MpvRetirementFence.track(exoRetirement)
+        PlaybackRetirementFence.track(exoRetirement)
         runCatching {
             exo.pause()
             exo.stop()
@@ -175,13 +167,13 @@ internal fun PlayerController.loadSource(
         updateStalled(true)
         bufferingTimedOut = false
         try {
-            MpvRetirementFence.awaitPermit()
+            PlaybackRetirementFence.awaitPermit()
             if (!isCurrentLoad(generation) || reloadPending) return@launch
             retireMedia3Player(retiringPlayer, "load-replaced")
             media3Player = null
             activeTrackSelector = null
             // release is also fenced; never reuse the authority from before that retirement.
-            val retirementPermit = MpvRetirementFence.awaitPermit()
+            val retirementPermit = PlaybackRetirementFence.awaitPermit()
             val loadPermit = loadCoordinator.grantPermit(generation, retirementPermit) ?: return@launch
             if (!isCurrentLoad(generation) || reloadPending) return@launch
             playbackLoadPermit = loadPermit
@@ -264,7 +256,6 @@ internal fun PlayerController.loadSource(
                 context, audioEncoding, defaultAudio?.channels ?: 2, defaultAudio?.sampleRate ?: 0, audioCaps,
                 codecMime,
             )
-            // Keep format and display capability in diagnostics; mpv requires an explicit engine choice.
             val videoStreamForDv = target.source?.streams?.firstOrNull { it.type == "Video" }
             val rangeType = videoStreamForDv?.videoRangeType.orEmpty().uppercase()
             val isDolbyVision = rangeType.contains("DOVI") || videoStreamForDv?.dvProfile != null
@@ -286,12 +277,16 @@ internal fun PlayerController.loadSource(
             val isHdr = rangeType.contains("HDR") || rangeType.contains("HLG")
             val dvCapability = DeviceCodecCapabilities.supportsDolbyVision
             val hdrCapability = isHdr && supportsContentHdr(displayHdrTypes, rangeType) == true
-            val erikaRequested = (enginePinned ?: AppRuntime.prefs?.playerEngine) == "erika"
+            val preference = AppRuntime.prefs?.playerEngine ?: "auto"
             val erikaUnavailable = com.lumina.tv.player.erika.erikaUnavailableReason(context, target.source, erikaInitializationFailed)
-            val selectedEngine = if (erikaRequested && erikaUnavailable == null && !pathFailures.excludes(path.copy(engine = "erika"))) "erika"
-                else selectPlaybackEngine(AppRuntime.prefs?.playerEngine, enginePinned,
-                    path, pathFailures, mpvInstalled && !mpvInitializationFailed)
-            if (erikaRequested && erikaUnavailable != null) audioDecodeNotice = "$erikaUnavailable，已切回 Media3"
+            val explicitErika = (enginePinned ?: preference) == "erika" && erikaUnavailable == null
+            val selectedEngine = when {
+                explicitErika -> "erika"
+                else -> selectPlaybackEngine(path, pathFailures) ?: if (erikaUnavailable == null) "erika" else null
+            }
+            if ((enginePinned ?: preference) == "erika" && erikaUnavailable != null) {
+                audioDecodeNotice = "$erikaUnavailable，已切回 Media3"
+            }
             if (selectedEngine == null) {
                 throw EmbyException("当前片源的播放路径均已失败，请重试或更换片源、音轨")
             }
@@ -319,11 +314,6 @@ internal fun PlayerController.loadSource(
                 .put("dvProfile7", isDvP7)
                 .put("displaySupportsContentHdr", contentHdr?.let { supportsContentHdr(displayHdrTypes, it) } ?: JSONObject.NULL)
                 .put("engine", selectedEngine))
-            if (isDvP7 && !softDecodeNoticeShown) {
-                audioDecodeNotice = if (selectedEngine == "mpv") "Dolby Vision Profile 7，已按你的选择使用 mpv"
-                    else "Dolby Vision Profile 7，先尝试 Media3；如无法播放可手动切换 mpv"
-                softDecodeNoticeShown = true
-            }
             if (isDolbyVision && !isDvP7 && !DeviceCodecCapabilities.supportsDolbyVision) {
                 dvDecoderPath = "hevc-fallback"
             }
@@ -356,286 +346,6 @@ internal fun PlayerController.loadSource(
             val srcId = target.source?.id
             if (activeEngine == "erika") {
                 openErika(target, generation)
-            } else if (activeEngine == "mpv") {
-                val anime4kMode = AppRuntime.prefs?.anime4kMode ?: "off"
-                val rangeForAnime4k = videoStreamForDv?.videoRangeType.orEmpty().uppercase()
-                val metadataForAnime4k = listOfNotNull(
-                    videoStreamForDv?.profile,
-                    videoStreamForDv?.displayTitle,
-                    videoStreamForDv?.title,
-                ).joinToString(" ").uppercase().filter(Char::isLetterOrDigit)
-                val transferForAnime4k = videoStreamForDv?.colorTransfer.orEmpty().uppercase().filter(Char::isLetterOrDigit)
-                val anime4kIsDolbyVision = isDolbyVision || metadataForAnime4k.contains("DOVI") ||
-                    metadataForAnime4k.contains("DOLBYVISION") || metadataForAnime4k.contains("DVHE") ||
-                    metadataForAnime4k.contains("DVH1")
-                val anime4kIsHdr = isHdr || rangeForAnime4k.contains("PQ") ||
-                    metadataForAnime4k.contains("HDR") || transferForAnime4k == "PQ" ||
-                    transferForAnime4k.contains("2084") || transferForAnime4k.contains("HLG") ||
-                    transferForAnime4k.contains("ARIBSTDB67")
-                val anime4kVideoHeight = video?.height
-                    ?: Regex("\\d{3,4}x(\\d{3,4})", RegexOption.IGNORE_CASE).find(videoResolution.orEmpty())
-                        ?.groupValues?.getOrNull(1)?.toIntOrNull()
-                    ?: Regex("\\b(\\d{3,4})p\\b", RegexOption.IGNORE_CASE).find(videoResolution.orEmpty())
-                        ?.groupValues?.getOrNull(1)?.toIntOrNull()
-                val anime4kShaderNames = when (anime4kMode) {
-                    "efficiency" -> listOf(
-                        "Anime4K_Clamp_Highlights.glsl",
-                        "Anime4K_Restore_CNN_S.glsl",
-                        "Anime4K_Upscale_CNN_x2_S.glsl",
-                    )
-                    "quality" -> listOf(
-                        "Anime4K_Clamp_Highlights.glsl",
-                        "Anime4K_Restore_CNN_M.glsl",
-                        "Anime4K_Upscale_CNN_x2_M.glsl",
-                    )
-                    else -> emptyList()
-                }
-                val anime4kConfig = when {
-                    anime4kMode == "off" -> Anime4kConfig.Off
-                    anime4kIsDolbyVision -> {
-                        PageLog.add("anime4k skip reason=dv")
-                        Anime4kConfig.Off
-                    }
-                    anime4kIsHdr -> {
-                        PageLog.add("anime4k skip reason=hdr")
-                        Anime4kConfig.Off
-                    }
-                    anime4kVideoHeight == null || anime4kVideoHeight > 1080 -> {
-                        PageLog.add("anime4k skip reason=resolution")
-                        Anime4kConfig.Off
-                    }
-                    else -> {
-                        val shaderPaths = ensureAnime4kShaders(context, anime4kShaderNames)
-                        if (shaderPaths.isNullOrEmpty()) {
-                            PageLog.add("anime4k shader copy failed")
-                            Anime4kConfig.Off
-                        } else Anime4kConfig(shaderPaths)
-                    }
-                }
-                mpvBackend?.release("new-external-load")
-                mpvState = MpvPlayerController.State()
-                val caBundle = MpvTlsPolicy.platformCaBundle(context.cacheDir)
-                if (!isCurrentLoad(generation)) { caBundle.delete(); return@launch }
-                val backend = MpvPlayerController(context, generation, caBundle, c.playbackHttpClient, onSoftwareRetry = { owner, load, needed, retry ->
-                    if (mpvBackend === owner && isCurrentLoad(load.generation)) {
-                        recordPathFailure(PlaybackFailureReason.FIRST_FRAME_TIMEOUT, "mpv-native-first-frame-timeout")
-                        val retryWithProgressSession = {
-                            if (needed()) {
-                                playbackDiagnostics.retry(load, android.os.SystemClock.elapsedRealtime())
-                                playbackDiagnostics.recovery(load, android.os.SystemClock.elapsedRealtime(), "mpv-software-retry-retire")
-                                reportStopInAppScope()
-                                speedState = speedState.forNewLoad()
-                                owner.setSpeed(speedState.userSpeed)
-                                retry()
-                            }
-                        }
-                        if (recoveryAlreadyAcquired) {
-                            if (needed()) {
-                                PageLog.add("automaticRecovery reuse=mpv-software-retry gen=$generation attempts=${recoveryBudget.attempts}")
-                                retryWithProgressSession()
-                            }
-                        } else {
-                            recoverAutomatically("mpv-software-retry", generation, stillNeeded = needed, action = retryWithProgressSession)
-                        }
-                    }
-                }, onSoftwareRetryRetired = { owner, load, retirement, needed, start ->
-                    loadJob = instanceScope.launch {
-                        try {
-                            val resumed = renewSoftwareRetryPermit(retirement, MpvRetirementFence, loadCoordinator, load.generation,
-                                isCurrent = { mpvBackend === owner && isCurrentLoad(load.generation) &&
-                                    !reloadPending && loadCoordinator.sourceId == srcId && needed() },
-                                install = { freshPermit -> playbackLoadPermit = freshPermit },
-                                start = start)
-                            if (!resumed && mpvBackend === owner && isCurrentLoad(load.generation) && !reloadPending) {
-                                phaseTimes.put("softwareRetry", "cancelled_before_permit")
-                                updateStalled(false)
-                                reportError("播放恢复已取消，请重试或更换内核、片源")
-                            }
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (failure: com.lumina.tv.player.RetirementBlockedException) {
-                            if (mpvBackend === owner && isCurrentLoad(load.generation) && !reloadPending) {
-                                details.recordFailure(failure)
-                                recordPathFailure(PlaybackFailureReason.INITIALIZATION, "native-retirement-failed")
-                                updateStalled(false)
-                                reportError("播放资源释放失败，请重启应用后重试")
-                            }
-                        }
-                    }
-                }, hasLoadPermit = {
-                    isCurrentLoad(generation) && !reloadPending && loadCoordinator.accepts(playbackLoadPermit)
-                }, autoSoftwareRetry = AppRuntime.prefs?.autoSoftwareRetry ?: true, desiredPlaying = {
-                    loadCoordinator.playingFor(generation)?.takeIf { isCurrentLoad(generation) && !reloadPending }
-                }, onPhysicalLoad = { owner, load, paused ->
-                    if (mpvBackend === owner && isCurrentLoad(load.generation) && !reloadPending) {
-                        progressSession = c.reportStart(item.id, target.startPositionMs, srcId, target.playMethod,
-                            target.playSessionId, paused = paused)
-                    }
-                }, onState = { owner, load, state ->
-                    if (!isCurrentLoad(load.generation) || reloadPending || mpvBackend !== owner || activeEngine != "mpv") {
-                        PageLog.add("stale callback dropped gen=$generation/cur=$sessionGeneration")
-                        return@MpvPlayerController
-                    }
-                    if (playbackDiagnostics.identity != load && (playbackDiagnostics.identity?.physicalId ?: 0L) > 0L) {
-                        target.resetTimeline()
-                        lastPlayerPositionMs = null
-                        position = 0L
-                        duration = 0L
-                        firstFrameRendered = false
-                        firstFrameAt = 0L
-                        seekConfirmationJob?.cancel()
-                        seekConfirmation = null
-                    }
-                    playbackDiagnostics.activate(load, android.os.SystemClock.elapsedRealtime())
-                    playbackDiagnostics.buffering(load, state.buffering, android.os.SystemClock.elapsedRealtime(), "mpv.buffering")
-                    phaseTimes.put("identity", playbackDiagnostics.identityJson())
-                    audioOutputLedger.bindTrack(owner.currentAudioEmbyIndex()?.toString())
-                    val outputBinding = audioOutputLedger.current()?.binding
-                    if (outputBinding != null) {
-                        val outputReadback = owner.diagnosticReadback(load)
-                        val outputParams = listOf("audio-out-params/format", "audio-out-params/channels", "audio-out-params/samplerate")
-                            .filter { !outputReadback[it].isNullOrBlank() && outputReadback[it] !in setOf("null", "unknown", "unavailable") }
-                        val ao = outputReadback["current-ao"]?.takeIf { it.isNotBlank() && it !in setOf("null", "unknown", "unavailable") }
-                        val confidence = when {
-                            ao != null && outputParams.isNotEmpty() -> AudioOutputConfidence.OBSERVED
-                            ao != null || outputParams.isNotEmpty() -> AudioOutputConfidence.SUSPICIOUS
-                            else -> AudioOutputConfidence.UNKNOWN
-                        }
-                        audioOutputLedger.record(AudioOutputSnapshot(
-                            binding = outputBinding,
-                            sampledAtElapsedRealtimeMs = android.os.SystemClock.elapsedRealtime(),
-                            confidence = confidence,
-                            values = outputReadback,
-                        ))
-                    }
-                    val becameReady = state.ready && !mpvState.ready
-                    if (becameReady || state.trackListChanged) mpvMenuTrackRevision++
-                    val pendingAudio = pendingManualAudio
-                    val mappedSource = playbackSource
-                    val hasPendingManualAudio = pendingAudio != null && mappedSource != null &&
-                        matchesCurrentManual(pendingAudio, mappedSource)
-                    mpvState = state
-                    if (shouldSyncMpvAudioTrack(
-                            state.ready,
-                            becameReady,
-                            state.trackListChanged,
-                            hasPendingManualAudio,
-                        )) {
-                        rememberConfirmedAudio(owner.currentAudioEmbyIndex())
-                    }
-                    if (state.ready && (becameReady || state.trackListChanged || pendingManualSubtitle != null)) {
-                        rememberConfirmedSubtitle(owner.currentSubtitleEmbyIndex())
-                    }
-                    if (state.subtitleNotice != null) {
-                        playbackStatusNotice = state.subtitleNotice
-                        if (state.subtitleNotice.contains("CERT_INVALID")) ServerCertificateErrors.record(c.baseUrl)
-                        if (state.subtitleFallbackToAuto) subtitlePreference = "auto"
-                    }
-                    state.httpHeadersNotice?.let { playbackStatusNotice = it }
-                    if (state.endKind == com.lumina.tv.player.MpvEndKind.UNKNOWN) {
-                        playbackStatusNotice = "播放已停止（结束原因未知），可重试或更换片源"
-                    }
-                    if (state.ready && !state.buffering) {
-                        onTimelineFirstFrame(target, android.os.SystemClock.elapsedRealtime())
-                        playbackDiagnostics.firstFrame(load, android.os.SystemClock.elapsedRealtime(), "mpv.ready (no rendered-frame callback)")
-                    }
-                    if (state.ready && !state.buffering && !firstFrameRendered) {
-                        firstFrameRecovery.frame(firstFrameRecovery.observation, android.os.SystemClock.elapsedRealtime())
-                        firstFrameRendered = true
-                        matchDisplayFrameRate(currentSurface, mpvBackend?.containerFps())
-                        firstFrameAt = android.os.SystemClock.elapsedRealtime()
-                        if (readyAt == 0L) readyAt = firstFrameAt
-                        val loadToReadyMs = (readyAt - loadStartedAt).coerceAtLeast(0L)
-                        val loadToFirstFrameMs = (firstFrameAt - loadStartedAt).coerceAtLeast(0L)
-                        val readyToFirstFrameMs = (firstFrameAt - readyAt).coerceAtLeast(0L)
-                        phaseTimes.put("loadToReadyMs", loadToReadyMs)
-                            .put("loadToFirstFrameMs", loadToFirstFrameMs)
-                            .put("readyToFirstFrameMs", readyToFirstFrameMs)
-                            .put("firstFrameMs", loadToFirstFrameMs)
-                    }
-                    observeTimelinePosition(target, owner.observedPositionMs(), state.durationMs,
-                        android.os.SystemClock.elapsedRealtime())
-                    isPlaying = state.playing && !state.buffering
-                    // mpv buffering means paused-for-cache/startup, not background cache fill.
-                    updateStalled(state.buffering && (state.playing || !state.ready) && !state.ended && state.error == null)
-                    updateLoading(state.cacheSpeedBytesPerSecond > 0L)
-                    watchdog.onPlaybackStateChanged(if (isActuallyStalled) Player.STATE_BUFFERING else if (state.ready) Player.STATE_READY else Player.STATE_IDLE)
-                    if (state.audioSilentCodec != null && audioMpvKey() in audioMpvAttempts) {
-                        recordPathFailure(PlaybackFailureReason.AUDIO_OUTPUT, "audio-output-unavailable")
-                        if (!recordAudioMpvFailure()) {
-                            handleMpvFailure(MpvPlayerController.FailureKind.DECODING,
-                                "mpv audio path failed (${state.audioSilentCodec})", generation)
-                        }
-                        return@MpvPlayerController
-                    }
-                    if (state.ended) {
-                        reportStopInAppScope()
-                        startAutoNext()
-                    }
-                    if (state.error != null) {
-                        handleMpvFailure(state.failureKind ?: MpvPlayerController.FailureKind.LOAD, state.error, generation)
-                    }
-                }, anime4k = anime4kConfig, audioDecodeMode = audioDecodeMode, audioCaps = audioCaps).also { mpvBackend = it }
-                if (!loadCoordinator.accepts(loadPermit)) return@launch
-                val initialization = backend.initialize()
-                if (initialization is MpvPlayerController.InitializationResult.Failed) {
-                    handleMpvFailure(MpvPlayerController.FailureKind.INITIALIZATION, initialization.reason, generation)
-                    return@launch
-                }
-                backend.setVolumePercent(playerVolumePercent)
-                backend.diagnosticLoadIdentity()?.let { load ->
-                    playbackDiagnostics.activate(load, android.os.SystemClock.elapsedRealtime())
-                    phaseTimes.put("identity", playbackDiagnostics.identityJson())
-                }
-                val mpvAudioStreams = playbackSource?.audioStreams
-                    ?: mediaSources.firstOrNull { it.id == currentSourceId }?.audioStreams
-                    ?: mediaSources.firstOrNull()?.audioStreams.orEmpty()
-                backend.setTrackMappingContext(TrackMappingContext(originalFile = target.originalFile,
-                    negotiatedIndex = target.audioStreamIndex, singleOutput = !target.direct), target.trackIntent?.subtitleIndex)
-                backend.setAudioStreams(mpvAudioStreams)
-                val mpvSubtitleStreams = playbackSource?.subtitleStreams
-                    ?: mediaSources.firstOrNull { it.id == currentSourceId }?.subtitleStreams
-                    ?: mediaSources.firstOrNull()?.subtitleStreams.orEmpty()
-                backend.setSubtitleStreams(mpvSubtitleStreams)
-                val subtitleSp = when { subScale >= 2.3f -> 38.4f; subScale >= 1.9f -> 32f; subScale >= 1.5f -> 25.6f; subScale >= 1.2f -> 20.8f; else -> 16f }
-                backend.setSubtitleFontSize((subtitleSp * context.resources.displayMetrics.density).toInt())
-                backend.setSubtitleStyle(subtitleColor, subtitleOutline, subtitlePosition, subtitleBg)
-                backend.setAudioTrack(target.audioStreamIndex ?: -1)
-                val resolvedSubtitle = target.trackIntent?.subtitlePreference ?: "auto"
-                subtitlePreference = resolvedSubtitle
-                when {
-                    resolvedSubtitle == "off" || target.trackIntent?.requestedSubtitleIndex == -1 -> backend.disableSubtitle()
-                    resolvedSubtitle.startsWith("track:") -> {
-                        val index = resolvedSubtitle.removePrefix("track:").removePrefix("emby:").toIntOrNull()
-                        if (index != null && mpvSubtitleStreams.any { it.index == index }) backend.setSubtitleTrack(index)
-                        else backend.enableSubtitleAuto()
-                    }
-                    target.trackIntent?.subtitleIndex != null -> backend.setSubtitleTrack(target.trackIntent.subtitleIndex)
-                    else -> backend.enableSubtitleAuto()
-                }
-                pendingStartIntent = null
-                val surfaceDeadline = android.os.SystemClock.elapsedRealtime() + 1_500L
-                while (currentSurface?.isValid != true && android.os.SystemClock.elapsedRealtime() < surfaceDeadline) {
-                    delay(50)
-                    if (!isCurrentLoad(generation)) return@launch
-                }
-                val surface = currentSurface?.takeIf { it.isValid }
-                if (surface == null) {
-                    handleMpvFailure(MpvPlayerController.FailureKind.SURFACE, "播放画面未就绪（Surface 未创建）", generation)
-                    return@launch
-                }
-                if (!isCurrentLoad(generation) || !loadCoordinator.accepts(loadPermit)) { PageLog.add("stale callback dropped gen=$generation/cur=$sessionGeneration"); return@launch }
-                backend.attachSurface(surface)
-                if (!isCurrentLoad(generation) || reloadPending || mpvBackend !== backend) return@launch
-                val externalSubtitles = subs.mapNotNull { stream ->
-                    srcId?.let { c.subtitleUrl(item.id, it, stream.index, "vtt") }
-                }
-                backend.setExternalSubtitleIdentities(externalSubtitles.zip(subs.map { it.index }).toMap())
-                backend.setSpeed(speedState.effectiveSpeed)
-                backend.setAspectMode(resizeMode)
-                if (!isCurrentLoad(generation) || !loadCoordinator.accepts(loadPermit)) { PageLog.add("stale callback dropped gen=$generation/cur=$sessionGeneration"); return@launch }
-                backend.load(target.url, target.playerStartPositionMs, externalSubtitles, target.headers, paused = !desiredPlaying)
-                pendingStartIntent = null
             } else {
                 val configs = if (srcId == null) emptyList() else subs.map { st ->
                     androidx.media3.common.MediaItem.SubtitleConfiguration.Builder(

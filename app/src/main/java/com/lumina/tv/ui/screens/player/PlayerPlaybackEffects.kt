@@ -111,7 +111,7 @@ internal fun PlayerPlaybackEffects(c: PlayerController) = with(c) {
                 if (transition.pausePlayback) {
                     desiredPlaying = false
                     cancelCreditsCountdown("host-stop")
-                    if (hostActiveEngine == "erika") erikaBackend?.pause() else if (hostActiveEngine == "mpv") hostMpvBackend?.pause() else exo?.pause()
+                    if (hostActiveEngine == "erika") erikaBackend?.pause() else exo?.pause()
                     isPlaying = false
                     PageLog.add("playbackLifecycle event=ON_STOP action=pause engine=$hostActiveEngine generation=$hostSessionGeneration")
                 }
@@ -171,48 +171,25 @@ internal fun PlayerPlaybackEffects(c: PlayerController) = with(c) {
             }
             tickFirstFrameRecovery(now)
             val watchdogEngine = activeEngine
-            val watchdogBackend = mpvBackend
-            val watchdogMpvLoad = if (watchdogEngine == "mpv") watchdogBackend?.diagnosticLoadIdentity() else null
+            val watchdogBackend = erikaBackend.takeIf { watchdogEngine == "erika" && it?.generation == sessionGeneration }
             val nativeTimeline = sampleWatchdogTimeline(
                 sessionGeneration = sessionGeneration,
                 loadIdentity = {
                     if (reloadPending || activeEngine != watchdogEngine || !loadCoordinator.accepts(playbackLoadPermit)) null
                     else if (watchdogEngine == "media3") {
                         if (isCurrentMedia3(exo)) WatchdogLoadIdentity(media3LoadGeneration) else null
-                    } else if (mpvBackend === watchdogBackend) {
-                        watchdogBackend?.diagnosticLoadIdentity()?.let { WatchdogLoadIdentity(it.generation, it.physicalId) }
+                    } else if (watchdogBackend != null && erikaBackend === watchdogBackend) {
+                        WatchdogLoadIdentity(watchdogBackend.generation)
                     } else null
                 },
                 position = { observedPlayerPositionMs() },
-                duration = { if (watchdogEngine == "mpv") watchdogBackend?.durationMs() else exo?.duration },
+                duration = { if (watchdogEngine == "erika") watchdogBackend?.durationMs() else exo?.duration },
             )
             val playerPosition = nativeTimeline?.positionMs
             val playerDuration = nativeTimeline?.durationMs
             target?.let { observeTimelinePosition(it, playerPosition, playerDuration, now) }
             target?.let { checkStrmResume(it, now) }
-            val mpvBufferedPosition = mpvState.bufferedPositionMs.takeIf { watchdogMpvLoad != null }
-            val previousMpvBuffer = mpvBufferProgress
-            val mpvBufferGrowthAtMs = when {
-                mpvBufferedPosition == null -> {
-                    mpvBufferProgress = null
-                    0L
-                }
-                previousMpvBuffer == null || mpvBufferedPosition < previousMpvBuffer.first -> {
-                    mpvBufferProgress = mpvBufferedPosition to 0L
-                    0L
-                }
-                mpvBufferedPosition > previousMpvBuffer.first -> {
-                    mpvBufferProgress = mpvBufferedPosition to now
-                    now
-                }
-                else -> previousMpvBuffer.second.also {
-                    mpvBufferProgress = mpvBufferedPosition to it
-                }
-            }
-            // cacheSpeed also drives isLoading, so it cannot independently prove buffered media is advancing.
-            val mpvDownloadInProgress = watchdogMpvLoad != null && mpvBufferedPosition != null &&
-                mpvBufferGrowthAtMs > 0L && now - mpvBufferGrowthAtMs <= 3_000L
-            if (activeEngine == "mpv" && strmRestartNoticePending && mpvState.ready && !reloadPending && target?.startPositionMs == 0L) {
+            if (activeEngine == "erika" && strmRestartNoticePending && erikaState.ready && !reloadPending && target?.startPositionMs == 0L) {
                 strmRestartNoticePending = false
                 strmRestartNoticeShown = true
                 showTimelineNotice("此片源未能续播，已从头播放")
@@ -220,19 +197,18 @@ internal fun PlayerPlaybackEffects(c: PlayerController) = with(c) {
             val contentTimelineKnown = !reloadPending && lastPlayerPositionMs != null &&
                 target?.timelineOrigin == TimelineOrigin.CONTENT &&
                 (if (activeEngine == "media3") isCurrentMedia3(exo)
-                else mpvBackend?.diagnosticLoadIdentity()?.generation == sessionGeneration)
-            val ownsEngine = if (activeEngine == "media3") isCurrentMedia3(exo) else watchdogMpvLoad != null && !reloadPending &&
-                com.lumina.tv.player.mpvEndAllowsRecovery(mpvState.endKind)
+                    else watchdogBackend != null && erikaBackend === watchdogBackend)
+            val ownsEngine = if (activeEngine == "media3") isCurrentMedia3(exo)
+                else watchdogBackend != null && erikaBackend === watchdogBackend && !reloadPending && !erikaState.ended
             val reason = if (ownsEngine) watchdog.onTick(
                 timeline = nativeTimeline,
-                expectedLoad = WatchdogLoadIdentity(sessionGeneration, watchdogMpvLoad?.physicalId),
-                bufferedMs = if (activeEngine == "media3") runCatching { exo?.bufferedPosition?.takeIf { it >= 0L } }.getOrNull() else mpvState.bufferedPositionMs,
-                state = if (activeEngine == "media3") exo?.playbackState ?: Player.STATE_IDLE else if (isActuallyStalled) Player.STATE_BUFFERING else if (mpvState.ready) Player.STATE_READY else Player.STATE_IDLE,
-                playWhenReady = if (activeEngine == "media3") exo?.playWhenReady == true else mpvState.playing,
+                expectedLoad = WatchdogLoadIdentity(sessionGeneration),
+                bufferedMs = if (activeEngine == "media3") runCatching { exo?.bufferedPosition?.takeIf { it >= 0L } }.getOrNull() else null,
+                state = if (activeEngine == "media3") exo?.playbackState ?: Player.STATE_IDLE else if (isActuallyStalled) Player.STATE_BUFFERING else if (erikaState.ready) Player.STATE_READY else Player.STATE_IDLE,
+                playWhenReady = if (activeEngine == "media3") exo?.playWhenReady == true else desiredPlaying,
                 isSeeking = seekConfirmation != null || seekInFlight || seekHint != null || seekHoldActive || previewActive,
                 bytesLoaded = bytesLoaded,
                 isLoading = isLoading,
-                downloadInProgress = mpvDownloadInProgress,
                 nowMs = now,
             ) else null
             if (reason != null) {
@@ -320,7 +296,7 @@ internal fun PlayerPlaybackEffects(c: PlayerController) = with(c) {
             if (error == null && !reloadPending && reportSession != null && !reportSession.isClosed &&
                 sinceReport >= 10 && lastPlayerPositionMs != null) {
                 sinceReport = 0
-                val paused = if (activeEngine == "mpv") !mpvState.playing else exo?.isPlaying != true
+                val paused = if (activeEngine == "erika") !erikaState.playing else exo?.isPlaying != true
                 val sample = timelinePosition(lastPlayerPositionMs)
                 client?.reportProgress(reportSession, sample.reportPositionMs, paused,
                     timelineUnverified = sample.timelineUnverified, playerPositionMs = sample.playerPositionMs)

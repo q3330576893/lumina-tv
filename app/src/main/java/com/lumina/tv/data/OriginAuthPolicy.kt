@@ -35,6 +35,6 @@ internal class OriginAuthInterceptor(private val credentials: () -> OriginCreden
     }
 }
 
-/** libmpv has no per-hop header hook. Never give its global header list an Emby credential. */
+/** Global native headers can follow cross-origin redirects. Keep Emby credentials per-origin. */
 internal fun nativePlaybackHeaders(headers: Map<String, String>): Map<String, String> =
     headers.filterKeys { !it.equals("X-Emby-Authorization", ignoreCase = true) }

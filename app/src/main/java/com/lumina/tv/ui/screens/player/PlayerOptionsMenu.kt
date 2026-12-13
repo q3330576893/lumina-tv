@@ -93,14 +93,14 @@ internal class PlayerMenuState(
     val audioCaps: com.lumina.tv.player.AudioCaps,
     val subtitleStreams: List<MediaStream>,
     val subtitlePreference: String?,
-    val currentMpvSubtitleIndex: Int?,
-    val currentMpvSubtitleDisabled: Boolean,
+    val currentErikaSubtitleIndex: Int?,
+    val currentErikaSubtitleDisabled: Boolean,
     val audioStreams: List<MediaStream>,
     val selectedAudioStreamIndex: Int?,
     val audioMapping: TrackMapping<Media3TrackKey>,
     val subtitleMapping: TrackMapping<Media3TrackKey>,
-    val mpvUncertainAudio: List<Pair<Int, String>>,
-    val currentMpvAudioId: Int?,
+    val erikaUncertainAudio: List<Pair<Int, String>>,
+    val currentErikaAudioId: Int?,
     val onPlayerAudioSelected: (Media3TrackKey?, Int?) -> Unit,
     val onServerSubtitleSelected: (Int) -> Unit,
     val onAudioStreamSelected: (Int, TrackSelectionOverride?, Boolean) -> Unit,
@@ -155,7 +155,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
         audioMapping.embyFor(Media3TrackKey(group.mediaTrackGroup, index)) == null
     } else emptyList()
     val hasAudioControls = audioStreams.isNotEmpty() || playerAudioTracks.isNotEmpty() ||
-        (activeEngine != "media3" && mpvUncertainAudio.isNotEmpty())
+        (activeEngine != "media3" && erikaUncertainAudio.isNotEmpty())
 
     var selectedText: Pair<String, Int>? = null
     var selectedAudio: Pair<String, Int>? = null
@@ -284,7 +284,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         // M33C 保留 104.dp：关闭字幕选项的专用文案宽度。
                         label = "关闭字幕", width = 104.dp,
                         active = subtitlePreference == "off" || (subtitlePreference == null &&
-                            if (activeEngine != "media3") currentMpvSubtitleDisabled else textDisabled),
+                            if (activeEngine != "media3") currentErikaSubtitleDisabled else textDisabled),
                         activeColor = Accent,
                         onClick = {
                             textDisabled = true
@@ -297,7 +297,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         MenuChip(
                             label = label, width = LuminaSize.TrackChipWidth,
                             active = subtitlePreference == "track:$key" ||
-                                (subtitlePreference != "off" && if (activeEngine != "media3") currentMpvSubtitleIndex == stream.index
+                                (subtitlePreference != "off" && if (activeEngine != "media3") currentErikaSubtitleIndex == stream.index
                                  else subtitleMapping.playerFor(stream.index)?.let { selectedText == (it.group.id to it.index) } == true),
                             activeColor = Accent,
                             onClick = { onServerSubtitleSelected(stream.index) },
@@ -386,9 +386,9 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                             onFocusChanged = if (firstControl) ({ contentHasFocus = it }) else null,
                             onClick = { onPlayerAudioSelected(key, null) })
                     }
-                    if (activeEngine != "media3") mpvUncertainAudio.forEachIndexed { index, (id, label) ->
+                    if (activeEngine != "media3") erikaUncertainAudio.forEachIndexed { index, (id, label) ->
                         val firstControl = audioStreams.isEmpty() && index == 0
-                        MenuChip(label = "播放器音轨 $label（对应不确定）", width = LuminaSize.FallbackTrackChipWidth, active = currentMpvAudioId == id, activeColor = Accent,
+                        MenuChip(label = "播放器音轨 $label（对应不确定）", width = LuminaSize.FallbackTrackChipWidth, active = currentErikaAudioId == id, activeColor = Accent,
                             focusRequester = if (firstControl) contentFocus else null,
                             onFocusChanged = if (firstControl) ({ contentHasFocus = it }) else null,
                             onClick = { onPlayerAudioSelected(null, id) })
@@ -448,7 +448,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     Row(Modifier.fillMaxSize().padding(horizontal = LuminaSpacing.Md), verticalAlignment = Alignment.CenterVertically) {
                         Text("播放内核", color = TextSub, fontSize = LuminaType.Label.fontSize)
                         Spacer(Modifier.weight(1f))
-                        Text("M3（当前设备仅支持此内核）", color = TextSub, fontSize = TvTypeFloor.Secondary)
+                        Text("Media3（Erika 不可用）", color = TextSub, fontSize = TvTypeFloor.Secondary)
                     }
                 } else FocusSurface(
                     modifier = Modifier.fillMaxWidth().height(LuminaSize.MenuChipHeight)
@@ -465,7 +465,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     ) {
                         Text("播放内核", color = if (focused) Accent else TextMain, fontSize = LuminaType.Label.fontSize)
                         Spacer(Modifier.weight(1f))
-                        Text(if (activeEngine != "media3") "mpv" else "M3", color = TextSub, fontSize = LuminaType.Label.fontSize)
+                        Text(if (activeEngine != "media3") "Erika" else "Media3", color = TextSub, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 Spacer(Modifier.height(LuminaSpacing.Compact))

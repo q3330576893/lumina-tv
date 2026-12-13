@@ -22,7 +22,7 @@ internal fun playbackErrorRoute(category: PlaybackErrorCategory): PlaybackErrorR
 }
 
 internal fun playbackErrorAction(category: PlaybackErrorCategory): String = when (category) {
-    PlaybackErrorCategory.AUDIO_OUTPUT -> "switch_mpv_or_reduce_pcm"
+    PlaybackErrorCategory.AUDIO_OUTPUT -> "reduce_pcm"
     PlaybackErrorCategory.RESOURCE_RECLAIMED -> "retry"
     PlaybackErrorCategory.SOURCE_GONE -> "change_source"
     PlaybackErrorCategory.HTTP_CONTENT_INVALID -> "retry_or_change_source"

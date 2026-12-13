@@ -7,55 +7,51 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import com.lumina.tv.diag.PageLog
 
-internal enum class MpvFocusSignal { GAIN, LOSS, TRANSIENT_LOSS, DUCK }
-internal enum class MpvFocusEffect { NONE, PAUSE, PAUSE_AND_UNDUCK, RESUME, DUCK, UNDUCK, UNDUCK_AND_RESUME }
+internal enum class PlaybackFocusSignal { GAIN, LOSS, TRANSIENT_LOSS, DUCK }
+internal enum class PlaybackFocusEffect { NONE, PAUSE, PAUSE_AND_UNDUCK, RESUME, DUCK, UNDUCK, UNDUCK_AND_RESUME }
 
-internal data class MpvFocusPolicyState(val resumeOnGain: Boolean = false, val ducked: Boolean = false)
+internal data class PlaybackFocusPolicyState(val resumeOnGain: Boolean = false, val ducked: Boolean = false)
 
-internal data class MpvFocusPolicyResult(val state: MpvFocusPolicyState, val effect: MpvFocusEffect)
+internal data class PlaybackFocusPolicyResult(val state: PlaybackFocusPolicyState, val effect: PlaybackFocusEffect)
 
-/** Render/load restoration must respect both independent pause owners. */
-internal fun shouldPauseMpv(pauseIntent: Boolean, audioFocusHold: Boolean): Boolean = pauseIntent || audioFocusHold
-
-internal fun reduceMpvFocus(
-    state: MpvFocusPolicyState,
-    signal: MpvFocusSignal,
+internal fun reducePlaybackFocus(
+    state: PlaybackFocusPolicyState,
+    signal: PlaybackFocusSignal,
     desiredPlaying: Boolean,
     currentlyPlaying: Boolean,
-): MpvFocusPolicyResult = when (signal) {
-    MpvFocusSignal.GAIN -> {
+): PlaybackFocusPolicyResult = when (signal) {
+    PlaybackFocusSignal.GAIN -> {
         val resume = state.resumeOnGain && desiredPlaying
-        MpvFocusPolicyResult(
-            MpvFocusPolicyState(),
+        PlaybackFocusPolicyResult(
+            PlaybackFocusPolicyState(),
             when {
-                state.ducked && resume -> MpvFocusEffect.UNDUCK_AND_RESUME
-                state.ducked -> MpvFocusEffect.UNDUCK
-                resume -> MpvFocusEffect.RESUME
-                else -> MpvFocusEffect.NONE
+                state.ducked && resume -> PlaybackFocusEffect.UNDUCK_AND_RESUME
+                state.ducked -> PlaybackFocusEffect.UNDUCK
+                resume -> PlaybackFocusEffect.RESUME
+                else -> PlaybackFocusEffect.NONE
             },
         )
     }
-    MpvFocusSignal.LOSS -> MpvFocusPolicyResult(
-        MpvFocusPolicyState(),
-        if (state.ducked) MpvFocusEffect.PAUSE_AND_UNDUCK else MpvFocusEffect.PAUSE,
+    PlaybackFocusSignal.LOSS -> PlaybackFocusPolicyResult(
+        PlaybackFocusPolicyState(),
+        if (state.ducked) PlaybackFocusEffect.PAUSE_AND_UNDUCK else PlaybackFocusEffect.PAUSE,
     )
-    MpvFocusSignal.TRANSIENT_LOSS -> MpvFocusPolicyResult(
-        MpvFocusPolicyState(resumeOnGain = desiredPlaying && currentlyPlaying, ducked = false),
+    PlaybackFocusSignal.TRANSIENT_LOSS -> PlaybackFocusPolicyResult(
+        PlaybackFocusPolicyState(resumeOnGain = desiredPlaying && currentlyPlaying, ducked = false),
         when {
-            desiredPlaying && currentlyPlaying && state.ducked -> MpvFocusEffect.PAUSE_AND_UNDUCK
-            desiredPlaying && currentlyPlaying -> MpvFocusEffect.PAUSE
-            state.ducked -> MpvFocusEffect.UNDUCK
-            else -> MpvFocusEffect.NONE
+            desiredPlaying && currentlyPlaying && state.ducked -> PlaybackFocusEffect.PAUSE_AND_UNDUCK
+            desiredPlaying && currentlyPlaying -> PlaybackFocusEffect.PAUSE
+            state.ducked -> PlaybackFocusEffect.UNDUCK
+            else -> PlaybackFocusEffect.NONE
         },
     )
-    MpvFocusSignal.DUCK -> MpvFocusPolicyResult(state.copy(ducked = true), MpvFocusEffect.DUCK)
+    PlaybackFocusSignal.DUCK -> PlaybackFocusPolicyResult(state.copy(ducked = true), PlaybackFocusEffect.DUCK)
 }
 
-/** Owns one platform focus request for one mpv controller and never changes user play intent. */
-class MpvAudioFocusController(context: Context) {
+/** Owns one platform focus request for one playback controller and never changes user play intent. */
+class PlaybackAudioFocusController(context: Context) {
     data class PlaybackTarget(
         val isCurrent: () -> Boolean,
         val isPlaying: () -> Boolean,
@@ -71,7 +67,7 @@ class MpvAudioFocusController(context: Context) {
     private var focusRequest: AudioFocusRequest? = null
     private var legacyListener: AudioManager.OnAudioFocusChangeListener? = null
     private var target: PlaybackTarget? = null
-    private var policy = MpvFocusPolicyState()
+    private var policy = PlaybackFocusPolicyState()
     private var hasFocus = false
     private var focusRequested = false
     private var released = false
@@ -80,39 +76,39 @@ class MpvAudioFocusController(context: Context) {
         main.post {
             if (released || !focusRequested) return@post
             val signal = when (change) {
-                AudioManager.AUDIOFOCUS_GAIN -> MpvFocusSignal.GAIN
-                AudioManager.AUDIOFOCUS_LOSS -> MpvFocusSignal.LOSS
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> MpvFocusSignal.TRANSIENT_LOSS
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> MpvFocusSignal.DUCK
+                AudioManager.AUDIOFOCUS_GAIN -> PlaybackFocusSignal.GAIN
+                AudioManager.AUDIOFOCUS_LOSS -> PlaybackFocusSignal.LOSS
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> PlaybackFocusSignal.TRANSIENT_LOSS
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> PlaybackFocusSignal.DUCK
                 else -> return@post
             }
-            hasFocus = signal == MpvFocusSignal.GAIN || signal == MpvFocusSignal.DUCK
-            if (signal == MpvFocusSignal.LOSS) {
+            hasFocus = signal == PlaybackFocusSignal.GAIN || signal == PlaybackFocusSignal.DUCK
+            if (signal == PlaybackFocusSignal.LOSS) {
                 focusRequested = false
                 abandonPlatformFocus()
             }
             val owner = target?.takeIf { it.isCurrent() } ?: return@post
-            val result = reduceMpvFocus(policy, signal, owner.userWantsPlayback(), owner.isPlaying())
+            val result = reducePlaybackFocus(policy, signal, owner.userWantsPlayback(), owner.isPlaying())
             policy = result.state
             when (result.effect) {
-                MpvFocusEffect.NONE -> Unit
-                MpvFocusEffect.PAUSE -> owner.pause()
-                MpvFocusEffect.PAUSE_AND_UNDUCK -> {
+                PlaybackFocusEffect.NONE -> Unit
+                PlaybackFocusEffect.PAUSE -> owner.pause()
+                PlaybackFocusEffect.PAUSE_AND_UNDUCK -> {
                     owner.duck(false)
                     owner.pause()
                 }
-                MpvFocusEffect.RESUME -> owner.resume()
-                MpvFocusEffect.DUCK -> if (!owner.duck(true)) {
+                PlaybackFocusEffect.RESUME -> owner.resume()
+                PlaybackFocusEffect.DUCK -> if (!owner.duck(true)) {
                     policy = policy.copy(resumeOnGain = owner.userWantsPlayback() && owner.isPlaying())
                     owner.pause()
                 }
-                MpvFocusEffect.UNDUCK -> owner.duck(false)
-                MpvFocusEffect.UNDUCK_AND_RESUME -> {
+                PlaybackFocusEffect.UNDUCK -> owner.duck(false)
+                PlaybackFocusEffect.UNDUCK_AND_RESUME -> {
                     owner.duck(false)
                     owner.resume()
                 }
             }
-            PageLog.add("mpvAudioFocus action=${signal.name} desired=${owner.userWantsPlayback()} playing=${owner.isPlaying()}")
+            PageLog.add("playbackAudioFocus action=${signal.name} desired=${owner.userWantsPlayback()} playing=${owner.isPlaying()}")
         }
     }
 
@@ -132,7 +128,7 @@ class MpvAudioFocusController(context: Context) {
                             .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
                             .build(),
                     )
-                    // Let mpv handle AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK using its own volume.
+                    // Let the player handle AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK using its own volume.
                     .setWillPauseWhenDucked(false)
                     .setAcceptsDelayedFocusGain(true)
                     .setOnAudioFocusChangeListener(focusListener, main)
@@ -150,16 +146,16 @@ class MpvAudioFocusController(context: Context) {
         }
         if (!hasFocus) {
             owner.pause()
-            PageLog.add("mpvAudioFocus action=request-$result")
+            PageLog.add("playbackAudioFocus action=request-$result")
         } else {
-            PageLog.add("mpvAudioFocus action=request-granted")
+            PageLog.add("playbackAudioFocus action=request-granted")
         }
         return hasFocus
     }
 
     @Synchronized
     fun play(owner: PlaybackTarget): Boolean {
-        policy = MpvFocusPolicyState()
+        policy = PlaybackFocusPolicyState()
         val acquired = acquire(owner)
         if (acquired && owner.isCurrent() && owner.userWantsPlayback()) owner.resume()
         return acquired
@@ -168,14 +164,14 @@ class MpvAudioFocusController(context: Context) {
     @Synchronized
     fun pauseByUser() {
         val wasDucked = policy.ducked
-        policy = MpvFocusPolicyState()
+        policy = PlaybackFocusPolicyState()
         target?.takeIf { it.isCurrent() }?.let { owner -> if (wasDucked) owner.duck(false) }
         val request = focusRequest
         val listener = legacyListener
         hasFocus = false
         focusRequested = false
         abandonPlatformFocus(request, listener)
-        PageLog.add("mpvAudioFocus action=user-pause")
+        PageLog.add("playbackAudioFocus action=user-pause")
     }
 
     private fun abandonPlatformFocus(

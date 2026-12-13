@@ -28,9 +28,8 @@ fun sourceHint(source: MediaSource, engine: String, caps: AudioCaps,
     val audio = source.audioStreams.firstOrNull { it.isDefault } ?: source.audioStreams.firstOrNull()
 
     var hint = when {
-        isDvP7 && engine != "mpv" -> SourceHint(3, "DV P7 需 mpv")
-        isDvP7 -> SourceHint(-2, null)
-        isDv && engine != "mpv" && !DeviceCodecCapabilities.supportsDolbyVision -> SourceHint(2, "DV 可能不兼容")
+        isDvP7 -> SourceHint(3, "DV P7 可能不兼容")
+        isDv && !DeviceCodecCapabilities.supportsDolbyVision -> SourceHint(2, "DV 可能不兼容")
         audio != null -> {
             val codec = listOfNotNull(audio.codec, audio.profile).joinToString(" ").lowercase()
             val mime = audioMimeForSourceHint(codec)

@@ -58,29 +58,21 @@ object P0PermitChecks {
             if (boundary in listOf("success", "later-retirement"))
                 check(events == listOf("install", "commit-paused", "create-software", "attach-latest-surface", "start"))
         }
-        var cleanupFailure: Throwable? = null
-        retireNativeResources(destroy = {}, cleanupFiles = { error("fixture file cleanup failed") },
-            onFileCleanupFailure = { cleanupFailure = it })
-        check(cleanupFailure != null) { "File failure must remain observable without poisoning native retirement" }
-        check(runCatching { retireNativeResources(destroy = { error("fixture destroy failed") },
-            cleanupFiles = {}, onFileCleanupFailure = {}) }.isFailure)
         for (destroyFails in listOf(false, true)) {
             val io = LoadScopedIo("physical", { true }, { it() })
-            var fileFailureObserved = false
+            val failure = IllegalStateException("fixture native destroy failed")
             val retired = io.retire {
-                retireNativeResources(destroy = { if (destroyFails) error("fixture native destroy failed") },
-                    cleanupFiles = { error("fixture temp-file deletion failed") },
-                    onFileCleanupFailure = { fileFailureObserved = true })
+                if (destroyFails) throw failure
             }
             val fence = LoadRetirementFence().apply { track(retired) }
             val result = withTimeout(3_000) { runCatching { fence.awaitPermit() } }
-            check(fileFailureObserved)
-            check(result.isSuccess != destroyFails)
-            if (destroyFails) check(result.exceptionOrNull() is RetirementBlockedException)
+            if (destroyFails) {
+                val blocked = result.exceptionOrNull()
+                check(blocked is RetirementBlockedException && blocked.cause === failure)
+            } else {
+                check(result.getOrThrow().isValid())
+            }
         }
-        check(!shouldRetryMpvInSoftware(autoSoftwareRetry = false, softwareRetryUsed = false))
-        check(shouldRetryMpvInSoftware(autoSoftwareRetry = true, softwareRetryUsed = false))
-        check(!shouldRetryMpvInSoftware(autoSoftwareRetry = true, softwareRetryUsed = true))
-        println("P0PermitChecks PASS: revision invalidation; retirement success then fresh permit/install/commit/start; destroy fail-closed; file cleanup separate; cancel/source/generation/Surface/intent; feature flag")
+        println("P0PermitChecks PASS: revision invalidation; retirement success then fresh permit/install/commit/start; destroy fail-closed; cancel/source/generation/Surface/intent")
     }
 }

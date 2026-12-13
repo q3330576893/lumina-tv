@@ -532,7 +532,7 @@ fun PosterCard(
                 .then(if (focused && focusVisual == PosterFocusVisual.Legacy) Modifier.topLightBorder(focusBorderBrush, cardCorner) else Modifier)
                 .then(
                     if (focusVisual == PosterFocusVisual.Halo) {
-                        Modifier.posterFocusHalo({ focusProgress() }, cardCorner, Accent)
+                        Modifier.posterFocusHalo({ focusProgress() }, cardCorner, Accent).clip(cardShape)
                     } else {
                         Modifier.posterFocusGlow({ 0.55f * focusProgress() }, cardCorner, Accent, glowRingBrush)
                     },

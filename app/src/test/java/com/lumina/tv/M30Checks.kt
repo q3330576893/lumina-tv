@@ -138,7 +138,6 @@ object M30Checks {
             "ui/screens/player/PlayerQuickPanel.kt" to 1,
             "ui/screens/player/PlayerOptionsMenu.kt" to 1,
             "ui/screens/player/PlayerEpisodePrompts.kt" to 1,
-            "ui/screens/player/PlayerErrorState.kt" to 1,
             "ui/screens/player/PlayerOsd.kt" to 1,
             "ui/components/TvFocusGuard.kt" to 2,
             "ui/screens/DetailScreen.kt" to 2,

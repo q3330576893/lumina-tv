@@ -4,11 +4,12 @@ package com.lumina.tv.player
 object M13WatchdogChecks {
     fun run() {
         val input = PlaybackWatchdogInput(
-            positionMs = 1_000, durationMs = 3_600_000, bufferedPositionMs = 727_799,
+            positionMs = 1_000, durationMs = 3_600_000,
             positionAgeMs = 7_000, bufferedAgeMs = 4_000, stateAgeMs = 7_000,
             bytesUnchangedForMs = 4_000, loadingAgeMs = 10_000,
             buffering = true, ready = false, loading = true, downloadInProgress = false,
-            mpvLoad = false, playWhenReady = true, seeking = false, startupComplete = true, suppressed = false,
+            playWhenReady = true, seeking = false, startupComplete = true, suppressed = false,
+            bufferedPositionMs = 727_799,
         )
         check(playbackWatchdogReason(input) == WatchdogReason.RENDER_STALL)
         check(playbackWatchdogReason(input.copy(loading = false)) == WatchdogReason.RENDER_STALL)

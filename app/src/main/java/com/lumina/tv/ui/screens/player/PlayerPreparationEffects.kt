@@ -54,7 +54,7 @@ internal fun PlayerPreparationEffects(c: PlayerController) = with(c) {
         if (exo == null) return@DisposableEffect onDispose { }
         exo.setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-            activeEngine != "mpv",
+            activeEngine == "media3",
         )
         onDispose { }
     }

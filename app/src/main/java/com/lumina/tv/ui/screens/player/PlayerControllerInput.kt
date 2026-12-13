@@ -59,22 +59,6 @@ internal fun PlayerController.seekPlayerTo(targetMs: Long, chapter: Boolean = fa
     if (shouldCancelCreditsForSeek(position, displayTarget, creditsWindow, chapter)) {
         cancelCreditsCountdown(if (chapter) "chapter-before-credits" else "seek-before-credits")
     }
-    if (activeEngine == "mpv" && (mpvState.ended || mpvState.endKind == com.lumina.tv.player.MpvEndKind.EOF)) {
-        // END_FILE retires the native load permanently. Restore creates a fresh physical load.
-        cancelCreditsCountdown("eof-seek")
-        seekConfirmationJob?.cancel()
-        seekConfirmation = null
-        seekTimeoutJob?.cancel()
-        pendingSeekTarget = null
-        seekInFlight = false
-        seekHint = null
-        if (!seekHoldActive) {
-            previewFrame = null
-            previewTargetMs = null
-        }
-        requestPlaybackReload(sessionGeneration, PlaybackStartIntent.Restore(displayTarget))
-        return
-    }
     val playerPosition = target.contentToPlayerPositionMs(displayTarget) ?: displayTarget
     val now = android.os.SystemClock.elapsedRealtime()
     val beforeSeek = observedPlayerPositionMs() ?: lastPlayerPositionMs
@@ -83,15 +67,14 @@ internal fun PlayerController.seekPlayerTo(targetMs: Long, chapter: Boolean = fa
     frameObservation = firstFrameRecovery.observation
     seekConfirmationJob?.cancel()
     seekConfirmation = PendingSeekConfirmation(displayTarget, playerPosition, beforeSeek, now,
-        playbackSpeed = if (activeEngine == "erika" || activeEngine == "mpv") speedState.effectiveSpeed else exo?.playbackParameters?.speed ?: 1f,
-        paused = if (activeEngine == "erika") !erikaState.playing || erikaState.buffering else if (activeEngine == "mpv") !mpvState.playing || mpvState.buffering else exo?.isPlaying != true)
+        playbackSpeed = if (activeEngine == "erika") speedState.effectiveSpeed else exo?.playbackParameters?.speed ?: 1f,
+        paused = if (activeEngine == "erika") !erikaState.playing || erikaState.buffering else exo?.isPlaying != true)
     phaseTimes.put("seekConfirmation", JSONObject().put("state", SeekConfirmation.PENDING.name)
         .put("targetMs", displayTarget).put("playerTargetMs", playerPosition)
         .put("timelineUnverified", target?.timeline?.calibration?.offsetMs == null))
     val attempted = runCatching {
         when (activeEngine) {
             "erika" -> checkNotNull(erikaBackend).seekTo(playerPosition)
-            "mpv" -> checkNotNull(mpvBackend).seekTo(playerPosition)
             else -> {
                 media3PositionAvailable = false
                 exo?.seekTo(playerPosition)
@@ -125,7 +108,6 @@ internal fun PlayerController.togglePlayback(src: String = "player") {
     if (!desiredPlaying) cancelCreditsCountdown("pause")
     when (activeEngine) {
         "erika" -> if (desiredPlaying) erikaBackend?.play() else erikaBackend?.pause()
-        "mpv" -> if (desiredPlaying) mpvBackend?.play() else mpvBackend?.pause()
         else -> if (desiredPlaying) exo?.play() else exo?.pause()
     }
     pauseIndicatorUntil = android.os.SystemClock.elapsedRealtime() + 1200L
@@ -139,7 +121,7 @@ internal fun PlayerController.setPlayerVolume(percent: Int) {
     playerVolumePercent = value
     if (value > 0) lastAudibleVolumePercent = value
     AppRuntime.prefs?.playerVolume = value
-    if (activeEngine == "erika") erikaBackend?.setVolumePercent(value) else if (activeEngine == "mpv") mpvBackend?.setVolumePercent(value) else exo?.volume = value / 100f
+    if (activeEngine == "erika") erikaBackend?.setVolumePercent(value) else exo?.volume = value / 100f
     volumeOsdUntil = android.os.SystemClock.elapsedRealtime() + 1_500L
     volumeOsdVisible = true
     if (activeAudioPassthrough) {
@@ -160,7 +142,7 @@ internal fun PlayerController.switchToSoftAudio() {
     passthroughPromptVisible = false
     audioDecodeMode = "soft"
     AppRuntime.prefs?.audioDecodeMode = "soft"
-    enginePinned = "mpv"
+    enginePinned = "media3"
     reloadForceTranscode = false
     PageLog.add("audioSink action=soft-decode engine=$enginePinned")
     requestPlaybackReload(sessionGeneration)
@@ -169,8 +151,6 @@ internal fun PlayerController.switchToSoftAudio() {
 
 internal fun PlayerController.currentVolumePercent(): Int = if (activeEngine == "erika") {
     erikaBackend?.volumePercent() ?: playerVolumePercent
-} else if (activeEngine == "mpv") {
-    mpvBackend?.volumePercent() ?: playerVolumePercent
 } else {
     ((exo?.volume ?: playerVolumePercent / 100f) * 100f + 0.5f).toInt().coerceIn(0, 100)
 }
@@ -180,7 +160,6 @@ internal fun PlayerController.setPlaybackSpeed(value: Float) {
     val exo = media3Player
     when (activeEngine) {
         "erika" -> erikaBackend?.setSpeed(value)
-        "mpv" -> mpvBackend?.setSpeed(value)
         else -> exo?.setPlaybackSpeed(value)
     }
 }
@@ -359,7 +338,7 @@ internal fun PlayerController.exitPlayback() {
     showExitPrompt = false
     exitPromptAt = 0L
     reportStopInAppScope()
-    if (activeEngine == "erika") erikaBackend?.pause() else if (activeEngine == "mpv") mpvBackend?.pause() else exo?.stop()
+    if (activeEngine == "erika") erikaBackend?.pause() else exo?.stop()
     scope.launch {
         // Graceful exit gives the Stop disk barrier at most 2s without blocking the UI.
         client?.awaitProgressPersistence()

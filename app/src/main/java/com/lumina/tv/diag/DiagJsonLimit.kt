@@ -117,7 +117,7 @@ internal class DiagnosticLogBuffer(
         var schedule = false
         val accepted = synchronized(lock) {
             // Do not cut inside a credential before the IO worker can redact it.
-            val line = if (text.length <= 8192) text else "mpv log omitted: input exceeds 8192 characters"
+            val line = if (text.length <= 8192) text else "log omitted: input exceeds 8192 characters"
             if (line !== text) dropped++
             val size = line.toByteArray(Charsets.UTF_8).size + 1
             if (closed || pending.size >= capacity || pendingBytes + size > maxPendingBytes) {
@@ -150,7 +150,7 @@ internal class DiagnosticLogBuffer(
         }
         if (schedule) scheduleDrain() // Queue a final counter flush; never wait for disk on release.
     }
-    private fun status() = "mpvLog dropped=$dropped evicted=$evicted ioFailures=$failures pending=${pending.size}"
+    private fun status() = "log dropped=$dropped evicted=$evicted ioFailures=$failures pending=${pending.size}"
 
     private fun scheduleDrain() {
         try { execute(::drain) } catch (_: Exception) {

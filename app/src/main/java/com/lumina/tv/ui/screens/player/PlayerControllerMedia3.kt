@@ -1,6 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
-import com.lumina.tv.player.MpvRetirementFence
+import com.lumina.tv.player.PlaybackRetirementFence
 import com.lumina.tv.player.Media3DecoderRetirements
 import androidx.media3.common.C
 import androidx.media3.common.AudioAttributes
@@ -106,7 +106,7 @@ internal fun PlayerController.createMedia3Player(resourcePlan: Media3ResourcePla
             PlayerLifecycle.registry.created(this, "media3", "playback:${item.id}")
             volume = playerVolumePercent / 100f
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-                activeEngine != "mpv")
+                true)
             playWhenReady = false
             val selectionParams = trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, resolveSubtitlePreference(
@@ -156,7 +156,7 @@ internal fun PlayerController.retireMedia3Player(player: ExoPlayer?, reason: Str
     detachPlaybackAnalytics(exo)
     if (!media3Owner.compareAndSet(exo, null)) return
     val retirement = Media3DecoderRetirements.begin(exo)
-    MpvRetirementFence.track(retirement)
+    PlaybackRetirementFence.track(retirement)
     var cleanupFailure: Throwable? = null
     runCatching {
         attachedPlayerView.get()?.takeIf { it.player === exo }?.player = null

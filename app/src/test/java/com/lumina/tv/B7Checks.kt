@@ -425,20 +425,9 @@ object B7Checks {
 
         val path = PlaybackPath("hdr", "media3", PlaybackDelivery.DIRECT_PLAY, "1", "auto")
         val failures = PlaybackPathFailures()
-        check(selectPlaybackEngine("media3", null, path, failures, mpvAvailable = true) == "media3")
-        failures.record(com.lumina.tv.player.PlaybackPathFailure(path.copy(engine = "mpv"),
-            com.lumina.tv.player.PlaybackFailureReason.INITIALIZATION, 1, "injected"))
-        check(selectPlaybackEngine("media3", "mpv", path, failures, mpvAvailable = true) == "media3")
-        check(selectPlaybackEngine("media3", null, path, failures, mpvAvailable = false) == "media3")
+        check(selectPlaybackEngine("media3", null, path, failures, true) == "media3")
+        check(selectPlaybackEngine("media3", null, path.copy(audioMode = "soft"), failures, false) == "media3")
         check(hdr10Plus != hdr10)
-        val clean = PlaybackPathFailures()
-        check(selectPlaybackEngine("media3", "mpv", path, clean, mpvAvailable = true) == "mpv")
-        check(selectPlaybackEngine("mpv", null, path.copy(audioMode = "soft"), clean, mpvAvailable = true) == "mpv")
-        check(selectPlaybackEngine("mpv", "media3", path, clean, mpvAvailable = true) == "media3")
-        check(selectPlaybackEngine("media3", null, path.copy(audioMode = "soft"), clean, mpvAvailable = true) == "media3")
-        failures.record(com.lumina.tv.player.PlaybackPathFailure(path,
-            com.lumina.tv.player.PlaybackFailureReason.DECODING, 2, "injected"))
-        check(selectPlaybackEngine("media3", "mpv", path, failures, mpvAvailable = true) == null)
     }
 
     private suspend fun searchContinuation() = coroutineScope {
@@ -604,8 +593,8 @@ object B7Checks {
         check(player.contains("val contentHdr = rangeType.takeUnless { isDolbyVision }"))
         check(player.contains("contentHdr?.let { supportsContentHdr(displayHdrTypes, it) }"))
         check(player.contains(".put(\"dvProfile7\", isDvP7)"))
-        check("isDolbyVision" !in engines && "isDvP7" !in engines && "preferMpvForUnsupportedHdr" !in engines)
-        check("path.audioMode ==" !in engines && "mpvRequested && mpvAvailable" in engines)
+        check("isDolbyVision" !in engines && "isDvP7" !in engines)
+        check("path.audioMode ==" !in engines)
         check(diagnostics.contains(".put(\"display\", JSONObject().put(\"hdr\", displayHdrDiagnostic(displayHdrTypes)"))
     }
 

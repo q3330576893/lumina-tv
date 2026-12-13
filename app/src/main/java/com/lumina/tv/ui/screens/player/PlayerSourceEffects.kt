@@ -4,7 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import com.lumina.tv.AppRuntime
-import com.lumina.tv.player.MpvAudioDiagnostics
 import com.lumina.tv.player.StabilityMetrics
 import com.lumina.tv.player.AudioRouteMonitor
 import com.lumina.tv.ui.screens.*
@@ -36,7 +35,6 @@ internal fun PlayerSourceEffects(c: PlayerController) = with(c) {
 
     LaunchedEffect(item.id) {
         StabilityMetrics.reset()
-        MpvAudioDiagnostics.beginSession(context)
         degraded = false
         AppRuntime.screenLabel = "播放"
         AppRuntime.nowPlaying = item.seriesName?.let { "${it} · ${item.name}" } ?: item.name
@@ -55,16 +53,11 @@ internal fun PlayerSourceEffects(c: PlayerController) = with(c) {
         }
     }
 
-    LaunchedEffect(exo, mpvBackend, subtitleOffsetMs) {
+    LaunchedEffect(exo, erikaBackend, subtitleOffsetMs) {
         subtitleRenderersFactory.subtitleOffsetMs = subtitleOffsetMs
-        mpvBackend?.setSubtitleOffset(subtitleOffsetMs)
+        erikaBackend?.setSubtitleOffset(subtitleOffsetMs)
         AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
     }
-
-    LaunchedEffect(activeEngine, mpvBackend, resizeMode) {
-        if (activeEngine == "mpv") mpvBackend?.setAspectMode(resizeMode)
-    }
-
 
     // One entry point for initial load, rebuild, engine switch and explicit reload.
     LaunchedEffect(item.id, reloadKey) {

@@ -113,7 +113,6 @@ import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.TypeScale
 import com.lumina.tv.player.SubtitleRenderersFactory
-import com.lumina.tv.player.MpvPlayerController
 import com.lumina.tv.diag.DiagExporter
 import com.lumina.tv.diag.DiagPayload
 import com.lumina.tv.ui.components.DiagExportDialog

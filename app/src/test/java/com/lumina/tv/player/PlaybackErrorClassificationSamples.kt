@@ -86,7 +86,7 @@ fun runPlaybackErrorClassificationAssertions() {
     })
     for (code in listOf(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED, PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED)) {
         check(classify(code, IOException("wrapped audio error")).let {
-            it.category == PlaybackErrorCategory.AUDIO_OUTPUT && it.action == "switch_mpv_or_reduce_pcm"
+            it.category == PlaybackErrorCategory.AUDIO_OUTPUT && playbackErrorRoute(it.category) == PlaybackErrorRoute.AUDIO_OUTPUT
         })
     }
 }

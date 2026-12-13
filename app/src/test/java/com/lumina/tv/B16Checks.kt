@@ -12,8 +12,6 @@ import com.lumina.tv.data.TimelineOrigin
 import com.lumina.tv.data.resolvePlaybackTrackIntent
 import com.lumina.tv.data.withRequestBudget
 import com.lumina.tv.diag.DiagExporter
-import com.lumina.tv.player.MpvAvailabilityProbe
-import com.lumina.tv.player.MpvAvailabilitySnapshot
 import com.lumina.tv.player.PlaybackLoadDetails
 import com.lumina.tv.player.PlaybackLoadKey
 import com.lumina.tv.ui.screens.SEARCH_REQUEST_TIMEOUT_SECONDS
@@ -68,7 +66,7 @@ object B16Checks {
                 }
             }
             verify("W1 nested timeout and successful null") { budgetOwnership() }
-            verify("W17 four exports and stale load keys") { diagnosticOwnership() }
+            verify("W17 three exports and stale load keys") { diagnosticOwnership() }
             verify("W-B3 user flag thrown and returned failures") { userFlagFailures() }
             verify("W-B3 user flag cancellation rollback") { userFlagCancellation() }
             verify("W-B3 bounded identity-based crash causes") { crashCauseChains() }
@@ -168,14 +166,11 @@ object B16Checks {
                 }
             }
         }.use { fixture ->
-            val probe = MpvAvailabilityProbe()
-            fun availability() = probe.snapshot(true, listOf("arm64-v8a"), process64Bit = true)
-
             val first = newLoad(1, "first")
             check(first.snapshot(first.key).playbackJson().getString("urlType") == "pending")
             val firstFailure = runCatching { fixture.client.preparePlaybackTracks("first", SOURCE.id, null) }.exceptionOrNull()
             first.recordFailure(checkNotNull(firstFailure as? EmbyException))
-            export(first, availability(), "media3").assertNegotiationFailure(401)
+            export(first).assertNegotiationFailure(401)
             println("B16 PASS W17 first load failure")
 
             val old = newLoad(2, "old")
@@ -188,7 +183,7 @@ object B16Checks {
                 fixture.negotiate(replacement.key.itemId, replacement.playbackInfoCapture)
             }.exceptionOrNull()
             replacement.recordFailure(checkNotNull(replaceFailure as? EmbyException))
-            val replaced = export(replacement, availability(), "media3")
+            val replaced = export(replacement)
             replaced.assertNegotiationFailure(503)
             check("old-" !in replaced.playback.toString() + replaced.info.toString() + replaced.errors.toString())
             val wrongKeys = listOf(
@@ -214,31 +209,15 @@ object B16Checks {
             val mismatchedResponse = JSONObject(redirected.snapshot(redirected.key).playbackInfoJson)
             check(mismatchedResponse.getString("state") == "stale" && !mismatchedResponse.has("MediaSources"))
 
-            val init = newLoad(5, "init")
-            fixture.captureResponse(init)
-            init.acceptTarget(targetWithCapturedResponse(init))
-            probe.recordInitialization("fixture-abi-init-failure")
-            init.mpvInitializationError = "fixture-abi-init-failure"
-            val initialized = export(init, availability(), "mpv") // No live controller after release.
-            initialized.assertOwnedResponse("init")
-            check(initialized.engine.getString("mpvAvailable") == "unavailable:fixture-abi-init-failure")
-            val native = initialized.engine.getJSONObject("mpvAvailability")
-            check(native.getBoolean("installed") && native.getBoolean("process64Bit"))
-            check(native.getJSONArray("supportedAbis").getString(0) == "arm64-v8a" && native.getString("initialization") == "failed")
-            check(initialized.errors.getBoolean("mpvErrorPresent") && initialized.errors.getString("mpv") == "fixture-abi-init-failure")
-            println("B16 PASS W17 mpv initialization failure after release")
-
-            probe.recordInitialization()
-            val media3 = newLoad(6, "media3")
+            val media3 = newLoad(5, "media3")
             fixture.captureResponse(media3)
             media3.acceptTarget(targetWithCapturedResponse(media3))
-            val switched = export(media3, availability(), "media3")
-            switched.assertOwnedResponse("media3")
-            check(switched.engine.getString("active") == "media3" && switched.engine.getString("mpvAvailable") == "available")
-            check(switched.engine.getJSONObject("mpvAvailability").getString("initialization") == "ready")
-            check(switched.errors.getString("state") == "unavailable" && !switched.errors.getBoolean("mpvErrorPresent"))
-            check(switched.errors.isNull("loadFailure") && switched.errors.isNull("media3"))
-            println("B16 PASS W17 successful mpv initialization followed by Media3")
+            val exported = export(media3)
+            exported.assertOwnedResponse("media3")
+            check(exported.engine.getString("active") == "media3")
+            check(exported.errors.getString("state") == "unavailable")
+            check(exported.errors.isNull("loadFailure") && exported.errors.isNull("media3"))
+            println("B16 PASS W17 successful Media3 load")
         }
     }
 
@@ -377,10 +356,10 @@ object B16Checks {
         }
     }
 
-    private fun export(load: PlaybackLoadDetails, availability: MpvAvailabilitySnapshot, engine: String): Export {
+    private fun export(load: PlaybackLoadDetails): Export {
         val snapshot = load.snapshot(load.key)
         val meta = JSONObject().put("playback", snapshot.playbackJson())
-            .put("engine", availability.addTo(JSONObject().put("active", engine)))
+            .put("engine", JSONObject().put("active", "media3"))
         val zip = Files.createTempFile("lumina-b16-diag-", ".zip").toFile()
         try {
             DiagExporter.writeArchive(zip, mapOf(

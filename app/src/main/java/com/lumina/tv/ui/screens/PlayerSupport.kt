@@ -18,9 +18,7 @@ import androidx.media3.common.Tracks
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.MediaStream
 import com.lumina.tv.player.audioMimeForSourceHint
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -118,32 +116,6 @@ internal fun prewarmNextSkipReason(context: Context, next: MediaItem): String? {
     ) return "high_bitrate"
     return null
 }
-
-internal suspend fun ensureAnime4kShaders(context: Context, names: List<String>): List<String>? =
-    withContext(Dispatchers.IO) {
-        runCatching {
-            val shaderDirectory = java.io.File(context.cacheDir, "anime4k")
-            if (!shaderDirectory.isDirectory && !shaderDirectory.mkdirs()) {
-                error("anime4k cache directory unavailable")
-            }
-            names.map { name ->
-                val target = java.io.File(shaderDirectory, name)
-                val assetLength = runCatching {
-                    context.assets.openFd("anime4k/$name").use { it.length }
-                }.getOrNull()?.takeIf { it >= 0L }
-                val targetIsFile = target.isFile
-                val sameLength = targetIsFile && assetLength != null && target.length() == assetLength
-                if (!sameLength) {
-                    val contents = context.assets.open("anime4k/$name").use { it.readBytes() }
-                    val sameCompressedContents = assetLength == null && targetIsFile &&
-                        target.readBytes().contentEquals(contents)
-                    if (!sameCompressedContents) target.writeBytes(contents)
-                }
-                target.absolutePath
-            }
-        }.getOrNull()
-    }
-
 
 internal fun media3AudioTracks(tracks: Tracks): List<MediaStream> = tracks.groups
     .filter { it.type == C.TRACK_TYPE_AUDIO }

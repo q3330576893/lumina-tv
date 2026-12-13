@@ -9,8 +9,6 @@ import com.lumina.tv.diag.DiagExporter
 import com.lumina.tv.player.PlaybackFailureInput
 import com.lumina.tv.diag.PlaybackFailureStore
 import com.lumina.tv.AppRuntime
-import com.lumina.tv.player.MpvPlayerController
-import com.lumina.tv.player.MpvAvailabilityProbe
 import com.lumina.tv.player.PlaybackLoadKey
 import com.lumina.tv.diag.DiagPayload
 import com.lumina.tv.player.playbackPathJson
@@ -26,18 +24,18 @@ internal fun PlayerController.failureObservation(event: String, reason: String? 
     val player = media3Player?.takeIf { isCurrentMedia3() }
     val state = runCatching {
         if (activeEngine == "media3") player?.playbackState else when {
-            mpvBackend == null -> null
-            mpvState.buffering -> Player.STATE_BUFFERING
-            mpvState.ready -> Player.STATE_READY
+            erikaBackend == null -> null
+            erikaState.ended -> Player.STATE_ENDED
+            erikaState.buffering -> Player.STATE_BUFFERING
+            erikaState.ready -> Player.STATE_READY
             else -> Player.STATE_IDLE
         }
     }.getOrNull()
     val ages = failureObservationClock.sample(sessionGeneration, now, state, bytesLoaded.takeIf { player != null })
     return PlaybackFailureObservation(event, activeEngine, state,
         runCatching { if (activeEngine == "media3") player?.currentPosition?.takeIf { it >= 0 }
-            else mpvBackend?.observedPositionMs() }.getOrNull(),
-        runCatching { if (activeEngine == "media3") player?.bufferedPosition?.takeIf { it >= 0 }
-            else mpvState.bufferedPositionMs }.getOrNull(),
+            else erikaBackend?.observedPositionMs() }.getOrNull(),
+        runCatching { player?.bufferedPosition?.takeIf { it >= 0 } }.getOrNull(),
         reason, ages.first, ages.second,
         playbackAnalytics?.bandwidthBps?.takeIf { it > 0 }?.div(1_000_000.0), requestedBitrateBps)
 }
@@ -64,7 +62,7 @@ internal fun PlayerController.capturePlaybackFailure(event: String, watchdogReas
             phaseTimeline = JSONObject().put("loadStartedMs", if (loadStartedAt > 0) 0L else JSONObject.NULL)
                 .put("failureElapsedMs", if (loadStartedAt > 0) now - loadStartedAt else JSONObject.NULL)
                 .put("mediaPeriodId", loadDetails.mediaPeriodId ?: JSONObject.NULL),
-            nativeVersions = JSONObject(mpvBackend?.diagnosticNativeVersions().orEmpty()),
+            nativeVersions = JSONObject(),
             abi = JSONArray(android.os.Build.SUPPORTED_ABIS), hdr = null,
             engineSelectionReason = engineSwitchTrace.lastOrNull() ?: "preference=${AppRuntime.prefs?.playerEngine}",
         )
@@ -138,10 +136,9 @@ internal fun PlayerController.buildDiagPayload(outcome: String): DiagPayload {
     val load = loadDetails.snapshot(currentLoadKey())
     val source = playbackSource?.takeIf { load.current && load.urlType in setOf("static", "hls") && it.id == load.key.sourceId }
     val payload = buildPlayerDiagPayload(
-        context, outcome, activeEngine, MpvAvailabilityProbe.process.snapshot(context),
-        mpvBackend.takeIf { load.current }, item, source, load,
+        context, outcome, activeEngine, item, source, load,
         audioDecodeMode, audioSupport.name, audioCaps, degraded, engineSwitchTrace, exo,
-        if (load.current) failurePhase else "stale", mpvState.takeIf { load.current } ?: MpvPlayerController.State(),
+        if (load.current) failurePhase else "stale",
         controlsVisible, isActuallyStalled, error.takeIf { load.current }, position,
         activeVideoDecoder.takeIf { load.current }, dvDecoderPath.takeIf { load.current }, playbackStatusNotice.takeIf { load.current },
         phaseTimes.takeIf { load.current } ?: JSONObject(), droppedFrames, renderedFrames, bufferingCount, bufferingDurationMs,

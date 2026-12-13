@@ -44,10 +44,10 @@ object P4TrackChecks {
         check(transcoded.entries.single { it.playerKey != null }.basis == TrackMatchBasis.NEGOTIATED_OUTPUT)
         check(buildTrackMapping(streams, tracks, TrackMappingContext(negotiatedIndex = 2, singleOutput = true))
             .entries.all { it.confidence == TrackConfidence.UNCERTAIN })
-        val mpv = buildTrackMapping(streams, listOf(tracks[1].copy(ffIndex = 2), tracks[0].copy(ffIndex = 1)),
+        val indexed = buildTrackMapping(streams, listOf(tracks[1].copy(ffIndex = 2), tracks[0].copy(ffIndex = 1)),
             TrackMappingContext(originalFile = true))
-        check(mpv.playerFor(2) == "g2:0" && mpv.embyFor("g2:0") == 2)
-        check(mpv.entries.all { it.basis == TrackMatchBasis.FFMPEG_INDEX })
+        check(indexed.playerFor(2) == "g2:0" && indexed.embyFor("g2:0") == 2)
+        check(indexed.entries.all { it.basis == TrackMatchBasis.FFMPEG_INDEX })
         val duplicate = buildTrackMapping(streams, tracks.map { it.copy(ffIndex = 1) }, original)
         check(duplicate.entries.all { it.confidence == TrackConfidence.UNCERTAIN })
         val source = MediaSource("v1", "version", "mkv", true, true, streams)
@@ -58,7 +58,7 @@ object P4TrackChecks {
         check(trackMemoryIdentity(source, "Audio") == TrackMemoryIdentity.Unavailable(TrackInvalidReason.UNATTESTED_VERSION))
         codecAliasesAndCues()
         audioProfiles()
-        println("P4 B04 PASS: DTS bijection, codec aliases/cues, ambiguity, languages, reduced output, mpv conflicts, paired audio profiles")
+        println("P4 B04 PASS: DTS bijection, codec aliases/cues, ambiguity, languages, reduced output, FFmpeg index conflicts, paired audio profiles")
     }
 
     private fun codecAliasesAndCues() {

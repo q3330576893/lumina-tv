@@ -12,9 +12,7 @@ import android.util.Log
 import android.view.WindowManager
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.BuildConfig
-import com.lumina.tv.player.MpvAvailabilityProbe
 import com.lumina.tv.player.diagnosticsGap
-import com.lumina.tv.player.mpvRenderDiagnostic
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -37,7 +35,6 @@ data class DiagPayload(
     val streamsJson: String,
     val tracksJson: String,
     val errorsJson: String,
-    val mpvLog: String,
     val appLog: String,
     val uiText: String,
     val playbackFailureJson: String = "{}",
@@ -55,42 +52,36 @@ object DiagExporter {
 
     fun environmentPayload(context: Context, outcome: String): DiagPayload {
         val prefs = AppRuntime.prefs
-        val engine = MpvAvailabilityProbe.process.snapshot(context).addTo(JSONObject()
-            .put("prefs", prefs?.playerEngine ?: "unknown")
-            .put("active", "unknown")
-            .put("kernels", JSONArray().put("media3").put("mpv").put("erika")))
-        val meta = baseMeta(context, outcome).put("engine", engine)
+        val meta = baseMeta(context, outcome).put("engine", engineMeta("unknown"))
         return DiagPayload(
             metaJson = meta.toString(2),
             playbackInfoJson = JSONObject().put("reason", "No playback in progress; playback-info unavailable").toString(2),
             streamsJson = JSONObject().put("reason", "No playback in progress").toString(2),
             tracksJson = JSONObject().put("reason", "No playback in progress").toString(2),
             errorsJson = JSONObject().put("reason", prefs?.lastPlaybackAudioFailure?.ifBlank { null } ?: "No playback error recorded").toString(2),
-            mpvLog = runCatching { File(context.filesDir, "mpv-session.log").takeIf(File::exists)?.let { readPrefix(it, 512 * 1024) } }
-                .getOrNull()?.ifBlank { "No mpv log messages captured" } ?: "mpv log unavailable: no session log file",
             appLog = "",
             uiText = "screen=${AppRuntime.screenLabel}\nplaying=${AppRuntime.nowPlaying}\nactiveEngine=${AppRuntime.activePlayerEngine}\nbuffering=unknown\ndegraded=unknown\n视频动态范围: ${AppRuntime.currentVideoRange} / 引擎: ${AppRuntime.activePlayerEngine}",
         )
     }
 
-    /** Rendering is captured from the current load on main before export moves to a worker. */
-    internal fun withMpvRendering(meta: JSONObject, rendering: JSONObject?): JSONObject =
-        meta.put("mpv", rendering ?: mpvRenderDiagnostic(emptyMap()))
+    internal fun engineMeta(active: String): JSONObject = JSONObject()
+        .put("prefs", AppRuntime.prefs?.playerEngine ?: "unknown")
+        .put("active", active)
+        .put("kernels", JSONArray().put("media3").put("erika"))
 
     internal fun withCredentialStorage(meta: JSONObject): JSONObject =
         meta.put("credentialStorage", AppRuntime.prefs?.credentialStorage ?: "failed")
             .put("keystoreReliable", AppRuntime.prefs?.keystoreReliable ?: false)
             .put("ciphertextOrphaned", AppRuntime.prefs?.ciphertextOrphaned ?: false)
 
-    fun baseMeta(context: Context, outcome: String, mpvRendering: JSONObject? = null): JSONObject {
+    fun baseMeta(context: Context, outcome: String): JSONObject {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         val manager = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
         @Suppress("DEPRECATION")
         manager?.defaultDisplay?.getRealMetrics(metrics)
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-        return withMpvRendering(JSONObject(), mpvRendering)
-            .also { withCredentialStorage(it) }
+        return withCredentialStorage(JSONObject())
             .put("app", JSONObject()
                 .put("versionName", BuildConfig.VERSION_NAME)
                 .put("versionCode", if (Build.VERSION.SDK_INT >= 28) packageInfo.longVersionCode else packageInfo.versionCode)
@@ -155,10 +146,7 @@ object DiagExporter {
             "errors.json" to payload.errorsJson,
             "playback-failure.json" to PlaybackFailureStore.forExport(context, payload.playbackFailureJson),
             "diagnostics-gap.json" to payload.diagnosticsGapJson,
-            "mpv.log" to payload.mpvLog,
             "app.log" to (AppLog.snapshot() + "\n[logcat]\n" + appLogTail()),
-            "mpv-audio.jsonl" to File(context.filesDir, "mpv-audio.jsonl").takeIf(File::exists)?.let { readPrefix(it, 384 * 1024) }.orEmpty(),
-            "mpv-audio-system.log" to File(context.filesDir, "mpv-audio-system.log").takeIf(File::exists)?.let { readPrefix(it, 384 * 1024) }.orEmpty(),
             "ui.txt" to (payload.uiText + "\n视频动态范围: ${AppRuntime.currentVideoRange} / 引擎: ${AppRuntime.activePlayerEngine}"),
             "net.json" to NetLog.tail(),
             "pages.txt" to PageLog.tail(),
@@ -339,7 +327,6 @@ object DiagExporter {
             val source = when (name) {
                 "playback-failure.json", "errors.json", "meta.json", "playback-info.json", "streams.json", "tracks.json" -> "current"
                 "lastSession.json" -> "lastSession"
-                "mpv.log" -> "current"
                 else -> "historical"
             }
             fileSources.put(name, JSONObject().put("source", source))
@@ -371,12 +358,7 @@ object DiagExporter {
         try {
             ZipOutputStream(out.outputStream().buffered()).use { zip ->
                 files.forEach { (name, original) ->
-                    val limit = when (name) {
-                        "app.log", "app-prev.log" -> 120 * 1024
-                        "mpv.log" -> 512 * 1024
-                        "mpv-audio.jsonl", "mpv-audio-system.log" -> 384 * 1024
-                        else -> 120 * 1024
-                    }
+                    val limit = 120 * 1024
                     val isJson = name.endsWith(".json", ignoreCase = true)
                     val sanitized = if (isJson) {
                         LogRedactor.redactJson(original, currentToken())

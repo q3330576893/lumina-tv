@@ -110,6 +110,15 @@ class Prefs internal constructor(
             }
             edit.remove("end_skip_seconds").apply()
         }
+        val obsoleteKeys = listOf("dv_p7_use_mpv", "anime4k_mode", "dev_erika_enabled")
+        val engine = sp.getString("engine", "auto")
+        val normalized = normalizedEngine(engine)
+        if (engine != normalized || obsoleteKeys.any(sp::contains)) {
+            val edit = sp.edit()
+            if (engine != normalized) edit.putString("engine", normalized)
+            obsoleteKeys.forEach(edit::remove)
+            edit.apply()
+        }
         migrateLegacySecrets()
     }
 
@@ -282,27 +291,15 @@ class Prefs internal constructor(
         get() = sp.getBoolean("auto_software_retry", true)
         set(value) { sp.edit().putBoolean("auto_software_retry", value).apply() }
 
-    /** 播放内核：auto（自动优先 Media3） / media3 / mpv / erika（实验）。 */
+    private fun normalizedEngine(value: String?): String = when (value) {
+        "media3", "erika" -> value
+        else -> "auto"
+    }
+
+    /** 自动模式优先 Media3，失败或不支持时尝试 Erika。 */
     var playerEngine: String
-        get() {
-            val stored = sp.getString("engine", "auto") ?: "auto"
-            if (stored == "ijk") {
-                sp.edit().putString("engine", "auto").apply()
-                return "auto"
-            }
-            return stored
-        }
-        set(v) = sp.edit().putString("engine", v).apply()
-
-    /** 非 debug 构建中是否显示实验性的 Erika 播放内核选项；默认关闭。 */
-    var devErikaEnabled: Boolean
-        get() = sp.getBoolean("dev_erika_enabled", false)
-        set(v) = sp.edit().putBoolean("dev_erika_enabled", v).apply()
-
-    var anime4kMode: String
-        get() = sp.getString("anime4k_mode", "off")
-            ?.takeIf { it in setOf("off", "efficiency", "quality") } ?: "off"
-        set(v) = sp.edit().putString("anime4k_mode", v.takeIf { it in setOf("off", "efficiency", "quality") } ?: "off").apply()
+        get() = normalizedEngine(sp.getString("engine", "auto"))
+        set(v) = sp.edit().putString("engine", normalizedEngine(v)).apply()
 
     var seekStepSeconds: Int
         get() = sp.getInt("seek_step_seconds", 10).takeIf { it in setOf(5, 10, 15, 30) } ?: 10
@@ -772,11 +769,6 @@ class Prefs internal constructor(
     var defaultSpeed: Float
         get() = sp.getFloat("default_speed", 1.0f)
         set(v) = sp.edit().putFloat("default_speed", v).apply()
-
-    /** DV Profile 7 直接用 mpv 软解 */
-    var dvP7UseMpv: Boolean
-        get() = sp.getBoolean("dv_p7_use_mpv", true)
-        set(v) = sp.edit().putBoolean("dv_p7_use_mpv", v).apply()
 
     /** 自动连播下一集 */
     /** 海报上显示观看状态（已看 ✓） */

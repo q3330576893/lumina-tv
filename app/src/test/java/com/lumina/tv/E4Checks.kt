@@ -18,14 +18,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import androidx.media3.ui.AspectRatioFrameLayout
 import org.json.JSONObject
 
 /** E4 uses the same recovery and control decisions as the app, without a device or credentials. */
 object E4Checks {
     @JvmStatic fun main(args: Array<String>) = runBlocking {
         containerFallbacks()
-        mpvDiagnostics()
         stopSamples()
         heroRecomposition()
         decoderLifetimes()
@@ -39,40 +37,23 @@ object E4Checks {
         pathFailureScope()
         watchdogEndWait()
         audioModeEngineOrder()
-        mpvAspectModes()
-        println("E4 PASS: container fallback priority/exclusions, mpv tri-state, Stop sample gate, real Compose hero recomposition, decoder lifetimes, boost/selection/reload, countdown cancellation/resume, soft-mode engine exclusions and mpv aspect properties")
+        println("E4 PASS: container transcoding, Stop sample gate, real Compose hero recomposition, decoder lifetimes, boost/selection/reload, countdown cancellation/resume and soft-mode engine exclusions")
     }
 
     private fun containerFallbacks() {
         val path = PlaybackPath("blurayiso", "media3", PlaybackDelivery.DIRECT_PLAY, "1", "auto")
-        check(containerMpvFallbackAllowed("auto", null, path, PlaybackPathFailures(), mpvAvailable = true))
-        check(!containerMpvFallbackAllowed("media3", null, path, PlaybackPathFailures(), mpvAvailable = true))
-        val excludedMpv = PlaybackPathFailures().apply {
-            record(PlaybackPathFailure(path.copy(engine = "mpv"), PlaybackFailureReason.PARSING, 1, "mpv-failed"))
-        }
-        check(!containerMpvFallbackAllowed("auto", null, path, excludedMpv, mpvAvailable = true))
-        for (mpvExcluded in listOf(false, true)) for (serverSupportsTranscoding in listOf(false, true)) {
+        for (serverSupportsTranscoding in listOf(false, true)) {
             val failures = PlaybackPathFailures()
             failures.record(PlaybackPathFailure(path, PlaybackFailureReason.PARSING, 1, "container-unsupported"))
-            if (mpvExcluded) failures.record(PlaybackPathFailure(path.copy(engine = "mpv"),
-                PlaybackFailureReason.PARSING, 2, "mpv-failed"))
             val source = JSONObject().put("Id", "blurayiso")
                 .put("SupportsTranscoding", serverSupportsTranscoding).put("TranscodingUrl", "/transcode.m3u8")
             val info = JSONObject().put("MediaSources", org.json.JSONArray().put(source)).toString()
             val canTranscode = serverTranscodingAvailable(playbackSourceJson(info, "blurayiso"))
             check(canTranscode == serverSupportsTranscoding)
-            val canMpv = selectPlaybackEngine("media3", "mpv", path, failures, mpvAvailable = true) == "mpv"
-            check(canMpv == !mpvExcluded)
-            val result = containerRecovery(canMpv, canTranscode, transcodeTried = false)
-            val expected = when {
-                !mpvExcluded -> ContainerRecovery.MPV
-                serverSupportsTranscoding -> ContainerRecovery.TRANSCODE
-                else -> ContainerRecovery.TERMINAL
-            }
-            check(result == expected) { "mpvExcluded=$mpvExcluded transcode=$canTranscode: $result" }
-            check(failures.excludes(path)) // Changing engine never clears the failed media3 DIRECT_PLAY path.
-            check(containerRecovery(canMpv, canTranscode, transcodeTried = true) ==
-                if (canMpv) ContainerRecovery.MPV else ContainerRecovery.TERMINAL)
+            val expected = if (canTranscode) ContainerRecovery.TRANSCODE else ContainerRecovery.TERMINAL
+            check(containerRecovery(canTranscode, transcodeTried = false) == expected)
+            check(containerRecovery(canTranscode, transcodeTried = true) == ContainerRecovery.TERMINAL)
+            check(failures.excludes(path))
         }
         check(!serverTranscodingAvailable(null))
         check(!serverTranscodingAvailable(JSONObject().put("SupportsTranscoding", true)))
@@ -80,12 +61,6 @@ object E4Checks {
         check(!serverTranscodingAvailable(JSONObject().put("SupportsTranscoding", false).put("TranscodingUrl", "/exists")))
         check(playbackSourceJson("invalid", "source") == null)
         check(playbackSourceJson("{\"MediaSources\":[]}", "source") == null)
-    }
-
-    private fun mpvDiagnostics() {
-        check(mpvAvailabilityDiagnostic(false, null) == "not_probed")
-        check(mpvAvailabilityDiagnostic(true, null) == "available")
-        check(mpvAvailabilityDiagnostic(true, "missing-library") == "unavailable:missing-library")
     }
 
     private fun stopSamples() {
@@ -168,7 +143,7 @@ object E4Checks {
         val lifecycle = PlayerLifecycleRegistry(logs::add)
         val preview = Any()
         val playback = Any()
-        val mpv = Any()
+        val erika = Any()
         check(lifecycle.created(preview, "media3", "detail-preview") == 1L)
         check(lifecycle.created(preview, "media3", "detail-preview") == 1L)
         lifecycle.decoderInitialized(preview, "hevc")
@@ -183,9 +158,9 @@ object E4Checks {
         lifecycle.released(playback, "exit") // Teardown may suppress the final analytics callback.
         lifecycle.decoderReleased(playback, "hevc")
         check(lifecycle.liveVideoDecoders == 0)
-        check(lifecycle.created(mpv, "mpv", "playback") == 3L)
-        lifecycle.released(mpv, "exit")
-        lifecycle.released(mpv, "duplicate")
+        check(lifecycle.created(erika, "erika", "playback") == 3L)
+        lifecycle.released(erika, "exit")
+        lifecycle.released(erika, "duplicate")
         check(logs.count { it.startsWith("playerLifecycle event=create") } == 3)
         check(logs.count { it.startsWith("playerLifecycle event=release") } == 3)
         logs.clear()
@@ -407,7 +382,7 @@ object E4Checks {
     }
 
     private fun pathFailureScope() {
-        val path = PlaybackPath("source", "mpv", PlaybackDelivery.DIRECT_PLAY, "dts", "auto")
+        val path = PlaybackPath("source", "erika", PlaybackDelivery.DIRECT_PLAY, "dts", "auto")
         for (reason in listOf(PlaybackFailureReason.HTTP, PlaybackFailureReason.LOAD)) {
             val failures = PlaybackPathFailures()
             failures.recordEngineFailure(PlaybackPathFailure(path, reason, 1, "one request failed"))
@@ -432,7 +407,7 @@ object E4Checks {
             positionMs = 115_000L, durationMs = 120_000L, positionAgeMs = 4_000L,
             bufferedAgeMs = 10_000L, stateAgeMs = 10_000L, bytesUnchangedForMs = 10_000L,
             loadingAgeMs = 10_000L, buffering = false, ready = true, loading = false,
-            downloadInProgress = false, mpvLoad = false, playWhenReady = true,
+            downloadInProgress = false, playWhenReady = true,
             seeking = false, startupComplete = true, suppressed = false,
         )
         for (buffering in listOf(false, true)) for (loading in listOf(false, true)) {
@@ -451,37 +426,10 @@ object E4Checks {
     private fun audioModeEngineOrder() {
         val path = PlaybackPath("source", "media3", PlaybackDelivery.DIRECT_PLAY, "1", "soft")
         val failures = PlaybackPathFailures()
-        fun select(preference: String? = "media3", pinned: String? = null, available: Boolean = true) =
-            selectPlaybackEngine(preference, pinned, path, failures, mpvAvailable = available)
-        check(select() == "media3")
-        check(select(pinned = "media3") == "media3")
-        check(select(pinned = "mpv", available = false) == "media3")
-        check(select(pinned = "mpv") == "mpv")
-        failures.record(PlaybackPathFailure(path.copy(engine = "mpv"), PlaybackFailureReason.INITIALIZATION, 1, "excluded"))
-        check(select() == "media3" && select(preference = "mpv") == "media3")
-        failures.record(PlaybackPathFailure(path, PlaybackFailureReason.DECODING, 2, "excluded"))
-        check(select() == null)
-        check(selectPlaybackEngine("mpv", null, path.copy(sourceId = "other"), failures, mpvAvailable = true) == "mpv")
-        check(selectPlaybackEngine("media3", null, path.copy(sourceId = "other"), failures, mpvAvailable = true) == "media3")
-    }
-
-    private fun mpvAspectModes() {
-        val expected = listOf(
-            AspectRatioFrameLayout.RESIZE_MODE_FIT to MpvAspectProperties(true, 0.0, 0.0),
-            AspectRatioFrameLayout.RESIZE_MODE_ZOOM to MpvAspectProperties(true, 0.0, 1.0),
-            AspectRatioFrameLayout.RESIZE_MODE_FILL to MpvAspectProperties(false, 0.0, 0.0),
-        )
-        for ((mode, properties) in expected) {
-            check(mpvAspectProperties(mode) == properties)
-            val applied = linkedMapOf<String, Any>()
-            repeat(2) { // Every physical load can reapply the complete state.
-                applied.clear()
-                applyMpvAspectMode(mode, { key, value -> applied[key] = value }, { key, value -> applied[key] = value })
-                check(applied == mapOf("keepaspect" to properties.keepAspect, "video-zoom" to properties.videoZoom, "panscan" to properties.panscan))
-            }
-            val attempted = mutableListOf<String>()
-            applyMpvAspectMode(mode, { key, _ -> attempted += key; error("unsupported") }, { key, _ -> attempted += key; error("unsupported") })
-            check(attempted == listOf("keepaspect", "video-zoom", "panscan")) // Each failure is isolated.
-        }
+        check(selectPlaybackEngine("media3", null, path, failures, true) == "media3")
+        check(selectPlaybackEngine("auto", "media3", path, failures, true) == "media3")
+        failures.record(PlaybackPathFailure(path, PlaybackFailureReason.DECODING, 1, "excluded"))
+        check(selectPlaybackEngine("media3", null, path, failures, false) == null)
+        check(selectPlaybackEngine("media3", null, path.copy(sourceId = "other"), failures, false) == "media3")
     }
 }

@@ -57,7 +57,7 @@ internal class LoadScopedIo<I>(
     private val lock = Any()
     private val closed = AtomicBoolean()
     private val cancellations = ConcurrentHashMap.newKeySet<() -> Unit>()
-    private val executor = Executors.newSingleThreadExecutor { task -> Thread(task, "mpv-subtitle-io").apply { isDaemon = true } }
+    private val executor = Executors.newSingleThreadExecutor { task -> Thread(task, "playback-subtitle-io").apply { isDaemon = true } }
     private val retired = LoadRetirement()
 
     fun checkCurrent() { if (closed.get() || !isCurrent(identity)) throw CancellationException("Retired subtitle load") }
@@ -147,7 +147,7 @@ internal open class LoadRetirementFence {
         permit.revision == revision && pending.none { it.outcome !is RetirementOutcome.Succeeded }
 }
 
-internal object MpvRetirementFence : LoadRetirementFence()
+internal object PlaybackRetirementFence : LoadRetirementFence()
 
 /** Tracks only Media3 video-decoder callbacks needed to prove an old load has drained. */
 internal object Media3DecoderRetirements {

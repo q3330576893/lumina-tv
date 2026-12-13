@@ -44,7 +44,7 @@ private class IdentityWeakReference(
         (other is IdentityWeakReference && get() != null && get() === other.get())
 }
 
-/** Media3 exposes decoder callbacks. libmpv only exposes controller lifetime through this API. */
+/** Track controller lifetime and decoder callbacks where available. */
 internal class PlayerLifecycleRegistry(private val log: (String) -> Unit) {
     private data class Entry(val id: Long, val engine: String, val owner: String, val decoders: MutableList<String>)
     private val playerQueue = ReferenceQueue<Any>()

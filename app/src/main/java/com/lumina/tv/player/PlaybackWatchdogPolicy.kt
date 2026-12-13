@@ -35,12 +35,12 @@ internal data class PlaybackWatchdogInput(
     val ready: Boolean,
     val loading: Boolean,
     val downloadInProgress: Boolean,
-    val mpvLoad: Boolean,
     val playWhenReady: Boolean,
     val seeking: Boolean,
     val startupComplete: Boolean,
     val suppressed: Boolean,
     val bufferedPositionMs: Long? = null,
+    val requireBufferedStall: Boolean = false,
 )
 
 internal fun playbackWatchdogReason(input: PlaybackWatchdogInput): WatchdogReason? {
@@ -59,7 +59,7 @@ internal fun playbackWatchdogReason(input: PlaybackWatchdogInput): WatchdogReaso
         input.buffering && bufferedAhead != null && bufferedAhead >= 30_000L &&
             input.stateAgeMs >= 6_000L && !input.downloadInProgress -> WatchdogReason.RENDER_STALL
         input.buffering && !input.loading && !input.downloadInProgress && input.stateAgeMs >= 4_000L &&
-            input.bytesUnchangedForMs >= 4_000L && (!input.mpvLoad || bufferedAge != null && bufferedAge >= 4_000L) ->
+            input.bytesUnchangedForMs >= 4_000L && (!input.requireBufferedStall || bufferedAge != null && bufferedAge >= 4_000L) ->
             WatchdogReason.BUFFERING_NO_LOAD
         input.buffering && input.loading && !input.downloadInProgress && bufferedAge != null && bufferedAge >= 4_000L &&
             (bufferedAhead == null || bufferedAhead < 30_000L) ->

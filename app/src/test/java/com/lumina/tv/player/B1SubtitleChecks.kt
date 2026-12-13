@@ -38,12 +38,13 @@ internal object B1SubtitleChecks {
             work.submit({ queuedRan.set(true) }, { completed.incrementAndGet() })
             val before = System.nanoTime()
             val retired = work.retire { destroyed.set(true) }
-            MpvRetirementFence.track(retired)
+            val fence = LoadRetirementFence()
+            fence.track(retired)
             check((System.nanoTime() - before) / 1_000_000L < 500L) { "Retirement blocked the caller ($scenario)" }
             check(cancelled.get() && !destroyed.get() && !retired.isCompleted)
             check(!work.submit({ error("retired submit") }, {}))
             finish.countDown()
-            runBlocking { withTimeout(2_000) { MpvRetirementFence.await() } }
+            runBlocking { withTimeout(2_000) { fence.await() } }
             while (callbacks.isNotEmpty()) callbacks.remove().invoke()
             check(destroyed.get() && !queuedRan.get() && completed.get() == 0)
         }

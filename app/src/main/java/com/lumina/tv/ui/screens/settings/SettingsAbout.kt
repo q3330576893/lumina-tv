@@ -63,10 +63,6 @@ private val aboutLicenseNotices = listOf(
     AboutLicenseNotice("ZXing Core 3.5.3", "Apache-2.0（上游 LICENSE）", "https://github.com/zxing/zxing/blob/zxing-3.5.3/LICENSE"),
     AboutLicenseNotice("ZXing Android Embedded 4.3.0", "Apache-2.0（POM 声明）", "https://github.com/journeyapps/zxing-android-embedded"),
     AboutLicenseNotice("TinyPinyin 2.0.3", "Apache-2.0（上游 LICENSE）", "https://github.com/promeG/TinyPinyin/blob/c4c65b9c0c82cc8e60ef081e91f3cc66b7829dcc/LICENSE"),
-    AboutLicenseNotice("Anime4K shaders", "MIT；Copyright (c) 2019-2021 bloc97（随附 shader 头部）", "https://github.com/bloc97/Anime4K"),
-    AboutLicenseNotice("dev.jdtech.mpv:libmpv:1.0.0 / libplayer", "MIT（wrapper 代码）；所含 mpv / FFmpeg native 按 GPL-3.0-or-later 声明，完整静态依赖许可待核实", "https://github.com/jarnedemeulemeester/libmpv-android/tree/v1.0.0"),
-    AboutLicenseNotice("mpv v0.41.0（产物自报）", "随附 native 按 GPL-3.0-or-later 声明；上游默认 GPL-2.0-or-later，完整许可组合待核实", "https://github.com/mpv-player/mpv/blob/v0.41.0/Copyright"),
-    AboutLicenseNotice("FFmpeg n8.1（libmpv 内产物自报）", "GPL-3.0-or-later（产物自报）；构建脚本及源码渠道已取得，完整源码交付与静态依赖许可待核实", "https://github.com/FFmpeg/FFmpeg/tree/n8.1"),
     AboutLicenseNotice("Jellyfin Media3 FFmpeg decoder 1.6.1+2", "GPL-3.0（POM 声明）；libffmpegJNI 产物与源码对应关系待核实", "https://github.com/jellyfin/jellyfin-androidx-media/tree/414d3fca8321b4875a5272f852a2abebe24b1bfe"),
     AboutLicenseNotice("LLVM libc++_shared", "Apache-2.0 WITH LLVM-exception（上游）；确切 NDK / revision 待核实", "https://github.com/llvm/llvm-project/blob/main/libcxx/LICENSE.TXT"),
 )
@@ -201,7 +197,7 @@ fun SettingsAbout(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item {
-                    Text("技术来源核对，不构成法律合规结论。旧 JellyCine 来源不可得问题已通过更换 dev.jdtech.mpv 1.0.0 解决；完整对应源码交付与 NOTICE 仍待核实，整体发布门禁保留 BLOCKED。完整清单见仓库 THIRD-PARTY-NOTICES.md 与 docs/native-sources.md。")
+                    Text("技术来源核对，不构成法律合规结论。完整对应源码交付与 NOTICE 仍待核实，整体发布门禁保留 BLOCKED。完整清单见仓库 THIRD-PARTY-NOTICES.md 与 docs/native-sources.md。")
                 }
                 items(aboutLicenseNotices.size, key = { aboutLicenseNotices[it].library }) { index ->
                     val notice = aboutLicenseNotices[index]

@@ -6,7 +6,6 @@ import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
 import java.net.InetAddress
 import java.net.SocketException
 import java.security.KeyStore
@@ -237,18 +236,10 @@ object B1Checks {
                     }
                 } finally { server.close(); worker.join(3_000); check(!worker.isAlive) }
             }
-            for (message in listOf("certificate verify failed", "Peer certificate cannot be authenticated", "SSL peer certificate or SSH remote key was not OK", "TLS certificate verification failed", "hostname does not match", "The certificate is NOT trusted.", "Peer certificate failed verification", "Error in the certificate verification.", "Failed to verify server certificate")) {
-                check(isMpvCertificateFailure(message)) { message }
-            }
-            check(!isMpvCertificateFailure("HTTP 403 server returned error"))
-            check(!isMpvCertificateFailure("TLS certificate verification succeeded"))
-            check(!isMpvCertificateFailure("The certificate is trusted."))
-            check(!isMpvCertificateFailure("Failed to open https://example.invalid/certificate.mp4"))
             ServerCertificateErrors.record("https://EMBY.invalid:443/Base/")
             check(ServerCertificateErrors.get("https://emby.invalid/Base") == "CERT_INVALID")
             check(ServerCertificateErrors.get("https://emby.invalid/Other") == null)
             check(ServerCertificateErrors.get("https://other.invalid/Base") == null)
-            check(MpvTlsPolicy.options(File("fixture.pem"))["tls-verify"] == "yes")
             println("B1 Q-002 PASS: trusted CA, expired, hostname mismatch, unauthorized self-signed, CERT_INVALID and server identity isolation (JVM TLS; native handshake requires device)")
         } finally { plain.stop(); client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll() }
     }

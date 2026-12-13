@@ -68,11 +68,10 @@ internal class PlaybackWatchdog {
         val positionMs = timeline.positionMs?.takeIf { it >= 0L }
         val durationMs = timeline.durationMs?.takeIf { it > 0L }
         val sessionGeneration = expectedLoad.generation
-        val mpvLoadId = expectedLoad.physicalId
         onPlaybackStateChanged(state, now)
-        if (generation != sessionGeneration || physicalLoadId != mpvLoadId) {
+        if (generation != sessionGeneration || physicalLoadId != expectedLoad.physicalId) {
             generation = sessionGeneration
-            physicalLoadId = mpvLoadId
+            physicalLoadId = expectedLoad.physicalId
             generationAt = now
             stateSince = now
             onLoadingChanged(isLoading, now)
@@ -106,7 +105,7 @@ internal class PlaybackWatchdog {
             ready = state == 3,
             loading = loading,
             downloadInProgress = downloadInProgress,
-            mpvLoad = mpvLoadId != null,
+            requireBufferedStall = expectedLoad.physicalId != null,
             playWhenReady = playWhenReady,
             seeking = isSeeking,
             startupComplete = now - generationAt >= 3_000L,

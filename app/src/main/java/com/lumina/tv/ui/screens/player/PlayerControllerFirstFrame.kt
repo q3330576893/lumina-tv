@@ -112,8 +112,8 @@ internal fun PlayerController.finishFirstFrameRecovery(reason: String) {
     audioRecoveryJob = null
     loadJob?.cancel()
     media3Player?.pause()
-    mpvBackend?.release("first-frame-terminal")
-    mpvBackend = null
+    erikaBackend?.release("first-frame-terminal")
+    erikaBackend = null
     updateStalled(false)
     playbackStatusNotice = null
     failurePhase = "首帧"
@@ -181,9 +181,9 @@ internal fun PlayerController.tickFirstFrameRecovery(now: Long) {
                         tunnelingFallbackTried = true
                         setTunnelingEnabled(false)
                     }
-                    canTryMpvPath() -> {
+                    canTryErika() -> {
                         recordPathFailure(PlaybackFailureReason.FIRST_FRAME_TIMEOUT, "ready-no-frame")
-                        enginePinned = "mpv"
+                        prepareErikaFallback("first-frame")
                     }
                     next != null -> {
                         recordPathFailure(PlaybackFailureReason.FIRST_FRAME_TIMEOUT, "ready-no-frame")
@@ -202,7 +202,6 @@ internal fun PlayerController.tickFirstFrameRecovery(now: Long) {
             }
             if (action == FirstFrameAction.RECREATE) {
                 recordPathFailure(PlaybackFailureReason.FIRST_FRAME_TIMEOUT, "ready-no-frame")
-                enginePinned = currentPath?.engine
                 reloadForceTranscode = currentPath?.delivery == PlaybackDelivery.TRANSCODE
             }
             // tick acquired exactly one shared-budget permit; reload must not charge again.

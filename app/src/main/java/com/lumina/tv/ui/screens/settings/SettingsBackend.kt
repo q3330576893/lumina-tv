@@ -99,13 +99,12 @@ fun SettingsBackend(
         }
         item(key = "compat:group") {
             Column(Modifier.fillMaxWidth().background(ThemeRuntime.frostTint, groupShape).glassBorder(groupShape)) {
-                val engineOptions = buildList {
-                    add(SettingChoiceOption("auto", "自动"))
-                    add(SettingChoiceOption("media3", "Media3"))
-                    add(SettingChoiceOption("mpv", "mpv"))
-                    add(SettingChoiceOption("erika", "Erika（实验）"))
-                }
-                ChoiceRow("compat:playerEngine", "播放内核", "自动优先 Media3", engineOptions, playerEngine, { key ->
+                val engineOptions = listOf(
+                    SettingChoiceOption("auto", "自动（优先 Media3）"),
+                    SettingChoiceOption("media3", "Media3"),
+                    SettingChoiceOption("erika", "Erika（备用）"),
+                )
+                ChoiceRow("compat:playerEngine", "播放内核", "自动模式下，Media3 播放失败或不支持时尝试 Erika", engineOptions, playerEngine, { key ->
                     playerEngine = key
                     prefs?.playerEngine = key
                 }, requesters.getValue("compat:playerEngine"), railRequester, onFocused,
@@ -118,7 +117,7 @@ fun SettingsBackend(
                     matchDisplayFrameRate = it; prefs?.matchDisplayFrameRate = it
                 }, requesters.getValue("compat:matchDisplayFrameRate"), railRequester, onFocused,
                     upRequester = requesters.getValue("compat:decoderPreference"), downRequester = requesters.getValue("compat:declareDtsDirectPlay"))
-                ToggleRow("compat:declareDtsDirectPlay", "声明 DTS/TrueHD 直放（实验）", "开启后服务器可能直接给原轨；若本机解不了会退回 mpv，可能出现黑画面/无声，建议先导出诊断对比", declareDtsDirectPlay, {
+                ToggleRow("compat:declareDtsDirectPlay", "声明 DTS/TrueHD 直放", "开启后服务器可能直接提供原音轨，设备不支持时可能无声", declareDtsDirectPlay, {
                     declareDtsDirectPlay = it; prefs?.declareDtsDirectPlay = it
                 }, requesters.getValue("compat:declareDtsDirectPlay"), railRequester, onFocused,
                     upRequester = requesters.getValue("compat:matchDisplayFrameRate"), downRequester = requesters.getValue("compat:bootLaunch"))
