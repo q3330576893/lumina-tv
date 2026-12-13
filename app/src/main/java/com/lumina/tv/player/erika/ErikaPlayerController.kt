@@ -126,7 +126,7 @@ internal class ErikaPlayerController(
         override fun run() {
             if (closed.get()) return
             publish()
-            handler.postDelayed(this, 250L)
+            if (!closed.get()) handler.postDelayed(this, 250L)
         }
     }
     init { PlayerLifecycle.registry.created(this, "erika", "playback:$generation") }
@@ -140,6 +140,7 @@ internal class ErikaPlayerController(
                 onState(this, state)
             } else {
                 publish()
+                if (closed.get()) return@submit
                 initializeControls()
                 onOpened(this)
                 if (desiredPlaying()) play() else pause()
@@ -147,7 +148,8 @@ internal class ErikaPlayerController(
             }
         }
     }
-    private fun publish() {
+    fun publish() {
+        if (closed.get()) return
         val native = engine.state.value
         updateMappings(engine.tracks)
         state = State(
@@ -194,10 +196,15 @@ internal class ErikaPlayerController(
     fun seekTo(positionMs: Long) = command { engine.seekTo(positionMs) }
     fun durationMs(): Long = engine.durationMs()
     fun observedPositionMs(): Long? = engine.positionMs().takeIf { opened && engine.positionObserved }
-    fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0) {
-        if (closed.get() || attachedSurface === surface) return
+    fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0): Boolean {
+        if (closed.get()) return false
+        if (attachedSurface === surface) return true
         attachedSurface = surface
-        engine.setSurface(surface)
+        if (engine.setSurface(surface)) return true
+        state = state.copy(buffering = false, renderedFrames = engine.renderedVideoFrames,
+            error = engine.lastError ?: "Erika surface attach failed")
+        onState(this, state)
+        return false
     }
     fun detachSurface() {
         if (attachedSurface == null) return

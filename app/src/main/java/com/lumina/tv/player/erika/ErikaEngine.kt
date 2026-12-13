@@ -3,16 +3,25 @@ package com.lumina.tv.player.erika
 import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Surface
+import com.lumina.tv.diag.PageLog
 import com.sun.jna.JNIEnv
 import com.sun.jna.Pointer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+// Release leaves the final sample in the flow. Keep only the read-only flow, not the engine.
+@Volatile internal var lastErikaDiagnostics: StateFlow<ErikaEngine.VideoStats>? = null
+    private set
 
 /**
  * Owns one presenter on a dedicated Looper. Native operations, error retrieval and rendering
@@ -39,14 +48,16 @@ class ErikaEngine(context: Context) {
         private set
     @Volatile var buffering = false
         private set
-    @Volatile var renderedVideoFrames = 0L
-        private set
+    internal data class VideoStats(val frames: Long? = null, val decoder: String? = null, val renderer: String? = null)
+    private val videoStats = MutableStateFlow(VideoStats())
+    internal val diagnostics = videoStats.asStateFlow()
+    val renderedVideoFrames: Long get() = videoStats.value.frames ?: 0L
     @Volatile var positionObserved = false
         private set
     private val stats by lazy { ErikaNative.PresenterStats() }
 
     private val submissionLock = Any()
-    private var acceptingCommands = true
+    @Volatile private var acceptingCommands = true
     private var releaseTask: FutureTask<Unit>? = null
     private val worker = HandlerThread("ErikaEngine").apply { start() }
     private val handler = Handler(worker.looper)
@@ -66,6 +77,7 @@ class ErikaEngine(context: Context) {
     private var pumping = false
     private var choreographer: Choreographer? = null
     private var framePosted = false
+    private var nextDiagnosticsAt = 0L
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -95,15 +107,47 @@ class ErikaEngine(context: Context) {
                 }
                 drainEvents()
                 if (checkStatus(native().erika_presenter_get_stats(handle, stats), "stats")) {
-                    renderedVideoFrames = stats.rendered_video_frames
+                    updateVideoStats(handle)
                 }
             }
             if (canPump()) handler.postDelayed(this, POLL_INTERVAL_MS)
         }
     }
 
+    private fun updateVideoStats(handle: Pointer) {
+        val previous = videoStats.value
+        var decoder = previous.decoder
+        var renderer = previous.renderer
+        val now = SystemClock.elapsedRealtime()
+        if (now >= nextDiagnosticsAt) {
+            nextDiagnosticsAt = now + DIAGNOSTICS_INTERVAL_MS
+            // Optional ABI. Never let a missing symbol or malformed snapshot fail playback.
+            val snapshot = runCatching {
+                ErikaNative.diagnostics(native(), handle).json?.let { JSONObject(it) }
+            }.getOrNull()
+            decoder = when (snapshot?.optJSONObject("decoder")?.optString("activeBackend")?.lowercase()) {
+                "mediacodec", "media_codec" -> "mediacodec"
+                "software" -> "software"
+                else -> null
+            }
+            val adapter = snapshot?.optJSONObject("presenter")?.optString("gpuAdapter").orEmpty().lowercase()
+            renderer = when {
+                "vulkan" in adapter -> "vulkan"
+                "gles" in adapter || "opengl" in adapter || GL_BACKEND.containsMatchIn(adapter) -> "gles"
+                else -> null
+            }
+        }
+        // Cumulative counters only identify the decoder when the route is unambiguous.
+        if (decoder == null) decoder = when {
+            stats.hardware_video_frames > 0 && stats.software_video_frames == 0L -> "mediacodec"
+            stats.software_video_frames > 0 && stats.hardware_video_frames == 0L -> "software"
+            else -> null
+        }
+        videoStats.value = VideoStats(stats.rendered_video_frames, decoder, renderer)
+    }
+
     /** True means the native open succeeded; subsequent playback failures arrive via state. */
-    fun open(url: String, headers: Map<String, String>, startPositionMs: Long): Boolean = onWorker(false) {
+    fun open(url: String, headers: Map<String, String>, startPositionMs: Long): Boolean = onWorker(false, "open") {
         require(url.isNotBlank() && '\u0000' !in url) { "Media URL is empty or contains NUL" }
         val startMicros = micros(startPositionMs)
         val requestHeaders = headers.toMap()
@@ -113,14 +157,16 @@ class ErikaEngine(context: Context) {
         }
 
         // A new handle also isolates asynchronous events from the previous media.
-        if (!destroyPresenter()) return@onWorker false
+        if (opened && !destroyPresenter()) return@onWorker false
         errorMessage = null
         cachedDurationMs = -1L
         cachedPositionMs = 0L
         positionObserved = false
         tracks = emptyList()
         buffering = false
-        renderedVideoFrames = 0L
+        videoStats.value = VideoStats()
+        lastErikaDiagnostics = diagnostics
+        nextDiagnosticsAt = 0L
         mutableState.value = ErikaState.Opening
         var success = false
         try {
@@ -129,11 +175,12 @@ class ErikaEngine(context: Context) {
             val accepted = ErikaNative.OpenRequest(requestHeaders, startMicros).use { request ->
                 checkStatus(native().erika_presenter_open_with_options(handle, url, request.options), "open")
             }
-            if (!accepted) return@onWorker false
+            if (!accepted || !acceptingCommands) return@onWorker false
             opened = true
             drainEvents()
             if (mutableState.value is ErikaState.Error) return@onWorker false
             refreshTracks()
+            if (!acceptingCommands || mutableState.value is ErikaState.Error) return@onWorker false
             startPumps()
             success = true
             true
@@ -229,20 +276,22 @@ class ErikaEngine(context: Context) {
         }
     }
 
-    /** Returning from setSurface(null) completes the native detach before the host releases it. */
-    fun setSurface(surface: Surface?) {
-        onWorker(Unit) {
+    /** On timeout the worker keeps its ANativeWindow reference until destruction completes. */
+    fun setSurface(surface: Surface?): Boolean =
+        onWorker(false, if (surface == null) "detach" else "attach") {
             require(surface == null || surface.isValid) { "Surface is not valid" }
             if (surface !== this.surface) {
                 detachSurface()
                 this.surface = surface
             }
-            if (surface != null && mutableState.value !is ErikaState.Error) {
-                if (ensurePresenter() == null || !refreshSurface()) return@onWorker
+            if (mutableState.value is ErikaState.Error) return@onWorker false
+            // Before open just retain the target. Only open creates the presenter and attaches it.
+            if (surface != null && opened) {
+                if (!refreshSurface()) return@onWorker false
                 if (canPump()) postFrame()
             }
+            true
         }
-    }
 
     /** -1 until a known duration has been reported; no synchronous native read is necessary. */
     fun durationMs(): Long = cachedDurationMs
@@ -250,9 +299,9 @@ class ErikaEngine(context: Context) {
     /** Last observed native position, in milliseconds (0 before the first position event). */
     fun positionMs(): Long = cachedPositionMs
 
-    /** Idempotent. Concurrent callers wait for the same destroy operation. */
-    fun release() {
-        val task = synchronized(submissionLock) {
+    /** Never cancel this task: a slow native call may still own the presenter and window. */
+    private fun enqueueRelease(): FutureTask<Unit> =
+        synchronized(submissionLock) {
             releaseTask ?: FutureTask(Callable {
                 try {
                     guarded(Unit) {
@@ -260,7 +309,7 @@ class ErikaEngine(context: Context) {
                         surface = null
                         cachedDurationMs = -1L
                         cachedPositionMs = 0L
-                        if (clean) mutableState.value = ErikaState.Idle
+                        if (clean && mutableState.value !is ErikaState.Error) mutableState.value = ErikaState.Idle
                     }
                 } finally {
                     worker.quitSafely()
@@ -272,7 +321,9 @@ class ErikaEngine(context: Context) {
                 else check(handler.post(it)) { "Erika worker has stopped before release" }
             }
         }
-        await(task)
+
+    fun release() {
+        await(enqueueRelease(), Unit, "release", cleanup = true)
     }
 
     private fun native(): ErikaNative.Api = api ?: ErikaNative.load(nativeDirectory).also { api = it }
@@ -329,6 +380,7 @@ class ErikaEngine(context: Context) {
                 return false
             }
             attached = true
+            nextDiagnosticsAt = 0L
         } else if (width != surfaceWidth || height != surfaceHeight) {
             if (!checkStatus(native().erika_presenter_resize_surface(handle, width, height, contentScale), "resize surface")) {
                 return false
@@ -398,7 +450,7 @@ class ErikaEngine(context: Context) {
         framePosted = false
     }
 
-    private fun canPump(): Boolean = pumping && opened && presenter != null && mutableState.value !is ErikaState.Error
+    private fun canPump(): Boolean = acceptingCommands && pumping && opened && presenter != null && mutableState.value !is ErikaState.Error
 
     private fun postFrame() {
         if (!canPump() || surface == null || framePosted) return
@@ -424,6 +476,7 @@ class ErikaEngine(context: Context) {
                     positionObserved = true
                 }
                 ErikaNative.EVENT_BUFFERING -> buffering = output.buffering.toInt() != 0
+                ErikaNative.EVENT_VIDEO_DECODER -> nextDiagnosticsAt = 0L
                 ErikaNative.EVENT_TRACKS, ErikaNative.EVENT_SELECTION -> refreshTracks()
                 ErikaNative.EVENT_ENDED -> mutableState.value = ErikaState.Ended
                 ErikaNative.EVENT_ERROR -> {
@@ -466,33 +519,35 @@ class ErikaEngine(context: Context) {
         fallback
     }
 
-    private fun <T> onWorker(fallback: T, action: () -> T): T {
+    private fun <T> onWorker(fallback: T, operation: String = "command", action: () -> T): T {
         val task = synchronized(submissionLock) {
             if (!acceptingCommands) return fallback
-            FutureTask(Callable { guarded(fallback, action) }).also {
+            FutureTask(Callable { if (acceptingCommands) guarded(fallback, action) else fallback }).also {
                 if (Thread.currentThread() === worker) it.run()
                 else check(handler.post(it)) { "Erika worker has stopped" }
             }
         }
-        return await(task)
+        return await(task, fallback, operation)
     }
 
-    private fun <T> await(task: FutureTask<T>): T {
-        var interrupted = false
-        try {
-            while (true) {
-                try {
-                    return task.get()
-                } catch (_: InterruptedException) {
-                    // Do not report completion while native code still borrows a Surface or header.
-                    interrupted = true
-                } catch (failure: ExecutionException) {
-                    throw IllegalStateException("Erika worker failed", failure.cause)
-                }
-            }
-        } finally {
-            if (interrupted) Thread.currentThread().interrupt()
+    private fun <T> await(task: FutureTask<T>, fallback: T, operation: String, cleanup: Boolean = false): T {
+        val message = try {
+            return task.get(NATIVE_COMMAND_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            "Erika native timeout operation=$operation timeoutMs=$NATIVE_COMMAND_TIMEOUT_MS"
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            "Erika native interrupted operation=$operation"
+        } catch (failure: ExecutionException) {
+            throw IllegalStateException("Erika worker failed", failure.cause)
         }
+        if (!cleanup) {
+            task.cancel(false)
+            enqueueRelease()
+        }
+        fail(message)
+        PageLog.add(message)
+        return fallback
     }
 
     private fun micros(milliseconds: Long): Long {
@@ -501,6 +556,9 @@ class ErikaEngine(context: Context) {
     }
 
     private companion object {
+        const val NATIVE_COMMAND_TIMEOUT_MS = 800L
+        const val DIAGNOSTICS_INTERVAL_MS = 1_000L
+        val GL_BACKEND = Regex("\\bgl\\b")
         const val POLL_INTERVAL_MS = 50L
         const val MAX_EVENTS_PER_POLL = 64
         val HEADER_NAME = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")

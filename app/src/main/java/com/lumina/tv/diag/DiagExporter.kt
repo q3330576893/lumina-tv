@@ -13,6 +13,7 @@ import android.view.WindowManager
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.BuildConfig
 import com.lumina.tv.player.diagnosticsGap
+import com.lumina.tv.player.erika.lastErikaDiagnostics
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -52,7 +53,7 @@ object DiagExporter {
 
     fun environmentPayload(context: Context, outcome: String): DiagPayload {
         val prefs = AppRuntime.prefs
-        val meta = baseMeta(context, outcome).put("engine", engineMeta("unknown"))
+        val meta = baseMeta(context, outcome).put("engine", environmentEngineMeta())
         return DiagPayload(
             metaJson = meta.toString(2),
             playbackInfoJson = JSONObject().put("reason", "No playback in progress; playback-info unavailable").toString(2),
@@ -62,6 +63,18 @@ object DiagExporter {
             appLog = "",
             uiText = "screen=${AppRuntime.screenLabel}\nplaying=${AppRuntime.nowPlaying}\nactiveEngine=${AppRuntime.activePlayerEngine}\nbuffering=unknown\ndegraded=unknown\n视频动态范围: ${AppRuntime.currentVideoRange} / 引擎: ${AppRuntime.activePlayerEngine}",
         )
+    }
+
+    private fun validEngine(value: String?): String? = value?.takeIf { it == "erika" || it == "media3" }
+
+    private fun environmentEngineMeta(engine: JSONObject? = null): JSONObject {
+        val active = validEngine(AppRuntime.activePlayerEngine)
+        val stats = if (active == "erika") lastErikaDiagnostics?.value else null
+        return (engine ?: engineMeta(active.orEmpty()))
+            .put("active", active ?: JSONObject.NULL)
+            .put("decoder", stats?.decoder ?: JSONObject.NULL)
+            .put("renderer", stats?.renderer ?: JSONObject.NULL)
+            .put("frames", stats?.frames ?: JSONObject.NULL)
     }
 
     internal fun engineMeta(active: String): JSONObject = JSONObject()
@@ -113,7 +126,14 @@ object DiagExporter {
                 .takeIf { it.matches(Regex("[0-9a-f]{64}")) }
         }.getOrNull()
         return runCatching {
-            withCredentialStorage(JSONObject(metaJson)).put("buildIdentity", JSONObject()
+            val meta = withCredentialStorage(JSONObject(metaJson))
+            // Settings builds a separate environment payload with only the legacy engine fields.
+            val engine = meta.optJSONObject("engine")
+            if (!meta.has("load") && engine != null && !engine.has("frames") &&
+                validEngine(engine.optString("active")) == null) {
+                environmentEngineMeta(engine)
+            }
+            meta.put("buildIdentity", JSONObject()
                 .put("baseApkSha256", apkSha ?: JSONObject.NULL)
                 .put("r8MappingSha256", mappingSha ?: JSONObject.NULL)
                 .put("state", if (apkSha != null && mappingSha != null) "bound" else "incomplete"))
