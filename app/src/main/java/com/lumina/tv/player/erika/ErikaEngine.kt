@@ -33,6 +33,18 @@ class ErikaEngine(context: Context) {
     @Volatile private var cachedDurationMs = -1L
     @Volatile private var cachedPositionMs = 0L
 
+    data class Track(val id: Long, val kind: Int, val external: Boolean, val selected: Boolean,
+        val title: String?, val language: String?, val codec: String?, val channels: Int?)
+    @Volatile var tracks: List<Track> = emptyList()
+        private set
+    @Volatile var buffering = false
+        private set
+    @Volatile var renderedVideoFrames = 0L
+        private set
+    @Volatile var positionObserved = false
+        private set
+    private val stats by lazy { ErikaNative.PresenterStats() }
+
     private val submissionLock = Any()
     private var acceptingCommands = true
     private var releaseTask: FutureTask<Unit>? = null
@@ -82,6 +94,9 @@ class ErikaEngine(context: Context) {
                     if (!checkStatus(native().erika_presenter_audio_only_tick(handle, null), "audio tick")) return@guarded
                 }
                 drainEvents()
+                if (checkStatus(native().erika_presenter_get_stats(handle, stats), "stats")) {
+                    renderedVideoFrames = stats.rendered_video_frames
+                }
             }
             if (canPump()) handler.postDelayed(this, POLL_INTERVAL_MS)
         }
@@ -102,6 +117,10 @@ class ErikaEngine(context: Context) {
         errorMessage = null
         cachedDurationMs = -1L
         cachedPositionMs = 0L
+        positionObserved = false
+        tracks = emptyList()
+        buffering = false
+        renderedVideoFrames = 0L
         mutableState.value = ErikaState.Opening
         var success = false
         try {
@@ -114,6 +133,7 @@ class ErikaEngine(context: Context) {
             opened = true
             drainEvents()
             if (mutableState.value is ErikaState.Error) return@onWorker false
+            refreshTracks()
             startPumps()
             success = true
             true
@@ -141,6 +161,71 @@ class ErikaEngine(context: Context) {
             val positionMicros = micros(positionMs)
             val handle = mediaHandle() ?: return@onWorker
             if (checkStatus(native().erika_presenter_seek(handle, positionMicros), "seek")) drainEvents()
+        }
+    }
+
+    fun setPlaybackRate(rate: Float) = onWorker(Unit) {
+        mediaHandle()?.let { checkStatus(native().erika_presenter_set_playback_rate(it, rate.toDouble()), "rate") }
+    }
+    fun setVolume(percent: Int) = onWorker(Unit) {
+        mediaHandle()?.let { checkStatus(native().erika_presenter_set_volume(it, percent.coerceIn(0, 100) / 100.0), "volume") }
+    }
+    fun setSubtitleScale(scale: Float) = onWorker(Unit) {
+        mediaHandle()?.let { checkStatus(native().erika_presenter_set_subtitle_scale(it, scale.toDouble()), "subtitle scale") }
+    }
+    fun setSubtitleDelay(milliseconds: Long) = onWorker(Unit) {
+        mediaHandle()?.let { checkStatus(native().erika_presenter_set_subtitle_delay(it, milliseconds.coerceIn(-600_000, 600_000) * 1000), "subtitle delay") }
+    }
+    fun setSubtitleStyle(color: Int, outline: Boolean, bottomFraction: Float, background: Boolean) = onWorker(Unit) {
+        val style = ErikaNative.SubtitleStyle().apply {
+            primary_color_rgba = (color shl 8) or (color ushr 24)
+            outline_color_rgba = 0x000000ff
+            font_size = 38.4
+            outline_width = if (outline || background) 2.0 else 0.0
+            scale_x_percent = 100.0
+            scale_y_percent = 100.0
+            border_style = if (background) 3 else 1
+            alignment = 2
+            margin_vertical = (720 * bottomFraction.coerceIn(0f, 0.5f)).toInt()
+            margin_left = 24
+            margin_right = 24
+            override_mask = (1 shl 2) or (1 shl 4) or (1 shl 6) or (1 shl 7) or (1 shl 8)
+        }
+        mediaHandle()?.let { checkStatus(native().erika_presenter_set_subtitle_style(it, style), "subtitle style") }
+    }
+    fun selectAudioTrack(id: Long) = onWorker(Unit) {
+        mediaHandle()?.let { if (checkStatus(native().erika_presenter_select_audio_track(it, id), "audio track")) refreshTracks() }
+    }
+    fun selectSubtitleTrack(id: Long) = onWorker(Unit) {
+        mediaHandle()?.let { if (checkStatus(native().erika_presenter_select_subtitle_track(it, id), "subtitle track")) refreshTracks() }
+    }
+    fun addExternalSubtitle(path: String): Long? = onWorker(null) {
+        val handle = mediaHandle() ?: return@onWorker null
+        val result = com.sun.jna.ptr.LongByReference()
+        if (!checkStatus(native().erika_presenter_add_external_subtitle(handle, path, result), "external subtitle")) return@onWorker null
+        refreshTracks()
+        result.value
+    }
+    private fun refreshTracks() {
+        val handle = presenter ?: return
+        com.sun.jna.Memory(com.sun.jna.Native.POINTER_SIZE.toLong()).use { count ->
+            if (!checkStatus(native().erika_presenter_tracks(handle, null, ErikaNative.UIntPtr(), count), "track count")) return
+            val size = if (com.sun.jna.Native.POINTER_SIZE == 8) count.getLong(0) else count.getInt(0).toLong()
+            if (size == 0L) { tracks = emptyList(); return }
+            require(size in 1..1024) { "Invalid track count" }
+            val array = ErikaNative.TrackInfo().toArray(size.toInt())
+            val status = native().erika_presenter_tracks(handle, array[0].pointer, ErikaNative.UIntPtr(size), count)
+            val written = (if (com.sun.jna.Native.POINTER_SIZE == 8) count.getLong(0) else count.getInt(0).toLong()).coerceIn(0, size).toInt()
+            val items = array.take(written).map { it as ErikaNative.TrackInfo }
+            try {
+                if (!checkStatus(status, "tracks")) return
+                tracks = items.map { t ->
+                    t.read()
+                    Track(t.id, t.kind, t.source == 1, t.selected.toInt() != 0,
+                        t.title?.getString(0, "UTF-8"), t.language?.getString(0, "UTF-8"),
+                        t.codec?.getString(0, "UTF-8"), t.channels.takeIf { it > 0 })
+                }
+            } finally { items.forEach { it.read(); native().erika_track_info_free(it) } }
         }
     }
 
@@ -334,7 +419,12 @@ class ErikaEngine(context: Context) {
             if (mutableState.value is ErikaState.Error) return
             when (output.kind) {
                 ErikaNative.EVENT_DURATION -> cachedDurationMs = if (output.duration_micros < 0) -1L else output.duration_micros / 1_000
-                ErikaNative.EVENT_POSITION -> cachedPositionMs = java.lang.Long.divideUnsigned(output.position_micros, 1_000L)
+                ErikaNative.EVENT_POSITION -> {
+                    cachedPositionMs = java.lang.Long.divideUnsigned(output.position_micros, 1_000L)
+                    positionObserved = true
+                }
+                ErikaNative.EVENT_BUFFERING -> buffering = output.buffering.toInt() != 0
+                ErikaNative.EVENT_TRACKS, ErikaNative.EVENT_SELECTION -> refreshTracks()
                 ErikaNative.EVENT_ENDED -> mutableState.value = ErikaState.Ended
                 ErikaNative.EVENT_ERROR -> {
                     fail(ErikaNative.takeError(library, "Erika error event (status=${output.status})"))

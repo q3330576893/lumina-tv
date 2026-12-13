@@ -191,6 +191,12 @@ internal class PlayerController(
     // The resolved path selects the engine before loading; this is only the initial view.
     var activeEngine by mutableStateOf("media3")
 
+    var erikaBackend by mutableStateOf<com.lumina.tv.player.erika.ErikaPlayerController?>(null)
+    var erikaState by mutableStateOf(com.lumina.tv.player.erika.ErikaPlayerController.State())
+    var erikaMenuTrackRevision by mutableIntStateOf(0)
+    var erikaInitializationFailed by mutableStateOf(false)
+    val erikaAvailable get() = com.lumina.tv.player.erika.erikaUnavailableReason(context, playbackSource, erikaInitializationFailed) == null
+
     var mpvBackend by mutableStateOf<MpvPlayerController?>(null)
 
     var mpvState by mutableStateOf(MpvPlayerController.State())

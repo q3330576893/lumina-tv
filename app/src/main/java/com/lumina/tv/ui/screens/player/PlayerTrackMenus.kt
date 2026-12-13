@@ -29,6 +29,8 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
         enter = fadeIn() + scaleIn(initialScale = 0.96f),
         exit = fadeOut() + scaleOut(targetScale = 0.98f),
     ) {
+        val menuErika = erikaBackend.takeIf { activeEngine == "erika" }
+        val erikaTracks = remember(menuErika, erikaMenuTrackRevision, subtitlePreference) { menuErika?.menuTracks() }
         val menuMpv = mpvBackend.takeIf { activeEngine == "mpv" }
         val mpvTracks = remember(menuMpv, mpvMenuTrackRevision, subtitlePreference) { menuMpv?.menuTracks() }
         OptionMenu(PlayerMenuState(
@@ -47,21 +49,22 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                 ?: mediaSources.firstOrNull { it.id == currentSourceId }?.subtitleStreams
                 ?: mediaSources.firstOrNull()?.subtitleStreams.orEmpty(),
             subtitlePreference = subtitlePreference,
-            currentMpvSubtitleIndex = mpvTracks?.subtitleIndex,
-            currentMpvSubtitleDisabled = mpvTracks?.subtitleDisabled == true,
+            currentMpvSubtitleIndex = erikaTracks?.subtitleIndex ?: mpvTracks?.subtitleIndex,
+            currentMpvSubtitleDisabled = erikaTracks?.subtitleDisabled == true || mpvTracks?.subtitleDisabled == true,
             audioStreams = playbackSource?.audioStreams
                 ?: mediaSources.firstOrNull { it.id == currentSourceId }?.audioStreams
                 ?: mediaSources.firstOrNull()?.audioStreams.orEmpty(),
-            selectedAudioStreamIndex = if (activeEngine == "mpv") mpvTracks?.audioIndex else selectedAudioStreamIndex,
+            selectedAudioStreamIndex = if (activeEngine == "erika") erikaTracks?.audioIndex else if (activeEngine == "mpv") mpvTracks?.audioIndex else selectedAudioStreamIndex,
             audioMapping = audioMapping,
             subtitleMapping = subtitleMapping,
-            mpvUncertainAudio = mpvTracks?.uncertainAudio.orEmpty(),
-            currentMpvAudioId = mpvTracks?.playerAudioId,
+            mpvUncertainAudio = erikaTracks?.uncertainAudio ?: mpvTracks?.uncertainAudio.orEmpty(),
+            currentMpvAudioId = erikaTracks?.playerAudioId ?: mpvTracks?.playerAudioId,
             onPlayerAudioSelected = { key, mpvId ->
                 // A real player track is selectable even without an Emby identity; never persist it.
                 pendingManualAudio = null
                 AppRuntime.prefs?.rememberAudioTrack(item.id, -1, playbackSource)
                 audioSelectionApplied = true
+                if (activeEngine == "erika" && mpvId != null) erikaBackend?.selectPlayerAudioTrack(mpvId)
                 if (activeEngine == "mpv" && mpvId != null) {
                     mpvBackend?.selectPlayerAudioTrack(mpvId)
                     mpvMenuTrackRevision++
@@ -83,7 +86,7 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                     audioRecoveryTrack = null
                     audioRecoverySourceId = null
                     val requiresNegotiation = currentTarget?.direct == false
-                    val mapped = if (activeEngine == "mpv")
+                    val mapped = if (activeEngine == "erika") erikaBackend?.hasAudioMapping(streamIndex) == true else if (activeEngine == "mpv")
                         mpvBackend?.hasAudioMapping(streamIndex) == true else audioMapping.playerFor(streamIndex) != null
                     if (mapped || requiresNegotiation) currentPath = currentPath?.copy(audioTrack = streamIndex.toString())
                     pendingManualAudio = manualSelection(source, TrackMemoryType.Audio, streamIndex)
@@ -98,6 +101,8 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                         pendingManualAudio = null
                         showTimelineNotice(AUDIO_TRACK_UNRESOLVED_NOTICE)
                         PageLog.add("trackSelection action=unresolved embyIndex=$streamIndex")
+                    } else if (activeEngine == "erika") {
+                        erikaBackend?.setAudioTrack(streamIndex)
                     } else if (activeEngine == "mpv") {
                         mpvBackend?.setAudioTrack(streamIndex)
                         mpvMenuTrackRevision++
@@ -125,6 +130,8 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                     val mapped = subtitleMapping.playerFor(index)
                     if (currentTarget?.direct == false) {
                         loadSource(forceTranscode = currentTarget?.playMethod == "Transcode")
+                    } else if (activeEngine == "erika") {
+                        erikaBackend?.setSubtitleTrack(index)
                     } else if (activeEngine == "mpv") {
                         mpvBackend?.setSubtitleTrack(index)
                         rememberConfirmedSubtitle(mpvBackend?.currentSubtitleEmbyIndex())
@@ -175,6 +182,9 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                     loadSource(forceTranscode = currentTarget?.playMethod == "Transcode")
                 } else if (key == "auto") {
                     loadSource(forceTranscode = false)
+                } else if (activeEngine == "erika") {
+                    if (key == null) erikaBackend?.disableSubtitle()
+                    else key.removePrefix("emby:").toIntOrNull()?.let { erikaBackend?.setSubtitleTrack(it) }
                 } else if (activeEngine == "mpv") {
                     if (key == null) mpvBackend?.disableSubtitle()
                     else if (key == "auto") mpvBackend?.enableSubtitleAuto()
@@ -201,10 +211,12 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
             },
             onSubtitleOffset = {
                 subtitleOffsetMs = it.coerceIn(-10_000L, 10_000L)
+                erikaBackend?.setSubtitleOffset(subtitleOffsetMs)
                 mpvBackend?.setSubtitleOffset(subtitleOffsetMs)
                 AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
             },
             onSubScale = {
+                erikaBackend?.setSubtitleScale(it)
                 subScale = it
                 AppRuntime.prefs?.subtitleScale = it
                 val subtitleSp = when { it >= 2.3f -> 38.4f; it >= 1.9f -> 32f; it >= 1.5f -> 25.6f; it >= 1.2f -> 20.8f; else -> 16f }

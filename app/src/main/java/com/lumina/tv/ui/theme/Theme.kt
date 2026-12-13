@@ -77,6 +77,12 @@ val GLASS_PRESETS = listOf(
  * Accent / Accent2 保持 val 语义（getter 读取 state），全部既有调用点无需改动。
  */
 object ThemeRuntime {
+    var posterFocusVisual by mutableStateOf(PosterFocusVisual.fromKey(PosterFocusVisual.DEFAULT_KEY))
+        private set
+
+    /** Runtime rollback; device/reduced-motion limits still take precedence over halo. */
+    fun applyPosterFocusVisual(key: String) { posterFocusVisual = PosterFocusVisual.fromKey(key) }
+
     var bgTop by mutableStateOf(Color(0xFF000000))
         private set
     var bgCard by mutableStateOf(Color(0xFF0A0A0C))
@@ -189,7 +195,12 @@ fun LuminaTheme(content: @Composable () -> Unit) {
         ),
         content = {
             val backdrop = remember { HazeState() }
-            CompositionLocalProvider(LocalGlassBackdrop provides backdrop, content = content)
+            val posterFocusEnvironment = rememberPosterFocusEnvironment()
+            CompositionLocalProvider(
+                LocalGlassBackdrop provides backdrop,
+                LocalPosterFocusEnvironment provides posterFocusEnvironment,
+                content = content,
+            )
         },
     )
 }

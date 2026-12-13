@@ -139,6 +139,9 @@ internal fun PlayerController.loadSource(
     failurePhase = "解析"
     playbackDiagnostics.begin(generation, loadStartedAt)
     bindAudioOutput(sourceId, null, activeEngine, generation)
+    erikaBackend?.release("external-load-replaced")
+    erikaBackend = null
+    erikaState = com.lumina.tv.player.erika.ErikaPlayerController.State()
     mpvBackend?.release("external-load-replaced")
     mpvBackend = null
     mpvState = MpvPlayerController.State()
@@ -283,8 +286,12 @@ internal fun PlayerController.loadSource(
             val isHdr = rangeType.contains("HDR") || rangeType.contains("HLG")
             val dvCapability = DeviceCodecCapabilities.supportsDolbyVision
             val hdrCapability = isHdr && supportsContentHdr(displayHdrTypes, rangeType) == true
-            val selectedEngine = selectPlaybackEngine(AppRuntime.prefs?.playerEngine, enginePinned,
-                path, pathFailures, mpvInstalled && !mpvInitializationFailed)
+            val erikaRequested = (enginePinned ?: AppRuntime.prefs?.playerEngine) == "erika"
+            val erikaUnavailable = com.lumina.tv.player.erika.erikaUnavailableReason(context, target.source, erikaInitializationFailed)
+            val selectedEngine = if (erikaRequested && erikaUnavailable == null && !pathFailures.excludes(path.copy(engine = "erika"))) "erika"
+                else selectPlaybackEngine(AppRuntime.prefs?.playerEngine, enginePinned,
+                    path, pathFailures, mpvInstalled && !mpvInitializationFailed)
+            if (erikaRequested && erikaUnavailable != null) audioDecodeNotice = "$erikaUnavailable，已切回 Media3"
             if (selectedEngine == null) {
                 throw EmbyException("当前片源的播放路径均已失败，请重试或更换片源、音轨")
             }
@@ -347,7 +354,9 @@ internal fun PlayerController.loadSource(
                 ?.filter { it.type == "Subtitle" && it.isExternal }
                 .orEmpty()
             val srcId = target.source?.id
-            if (activeEngine == "mpv") {
+            if (activeEngine == "erika") {
+                openErika(target, generation)
+            } else if (activeEngine == "mpv") {
                 val anime4kMode = AppRuntime.prefs?.anime4kMode ?: "off"
                 val rangeForAnime4k = videoStreamForDv?.videoRangeType.orEmpty().uppercase()
                 val metadataForAnime4k = listOfNotNull(

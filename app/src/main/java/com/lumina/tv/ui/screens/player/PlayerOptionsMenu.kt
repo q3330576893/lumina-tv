@@ -155,7 +155,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
         audioMapping.embyFor(Media3TrackKey(group.mediaTrackGroup, index)) == null
     } else emptyList()
     val hasAudioControls = audioStreams.isNotEmpty() || playerAudioTracks.isNotEmpty() ||
-        (activeEngine == "mpv" && mpvUncertainAudio.isNotEmpty())
+        (activeEngine != "media3" && mpvUncertainAudio.isNotEmpty())
 
     var selectedText: Pair<String, Int>? = null
     var selectedAudio: Pair<String, Int>? = null
@@ -284,7 +284,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         // M33C 保留 104.dp：关闭字幕选项的专用文案宽度。
                         label = "关闭字幕", width = 104.dp,
                         active = subtitlePreference == "off" || (subtitlePreference == null &&
-                            if (activeEngine == "mpv") currentMpvSubtitleDisabled else textDisabled),
+                            if (activeEngine != "media3") currentMpvSubtitleDisabled else textDisabled),
                         activeColor = Accent,
                         onClick = {
                             textDisabled = true
@@ -297,7 +297,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         MenuChip(
                             label = label, width = LuminaSize.TrackChipWidth,
                             active = subtitlePreference == "track:$key" ||
-                                (subtitlePreference != "off" && if (activeEngine == "mpv") currentMpvSubtitleIndex == stream.index
+                                (subtitlePreference != "off" && if (activeEngine != "media3") currentMpvSubtitleIndex == stream.index
                                  else subtitleMapping.playerFor(stream.index)?.let { selectedText == (it.group.id to it.index) } == true),
                             activeColor = Accent,
                             onClick = { onServerSubtitleSelected(stream.index) },
@@ -386,7 +386,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                             onFocusChanged = if (firstControl) ({ contentHasFocus = it }) else null,
                             onClick = { onPlayerAudioSelected(key, null) })
                     }
-                    if (activeEngine == "mpv") mpvUncertainAudio.forEachIndexed { index, (id, label) ->
+                    if (activeEngine != "media3") mpvUncertainAudio.forEachIndexed { index, (id, label) ->
                         val firstControl = audioStreams.isEmpty() && index == 0
                         MenuChip(label = "播放器音轨 $label（对应不确定）", width = LuminaSize.FallbackTrackChipWidth, active = currentMpvAudioId == id, activeColor = Accent,
                             focusRequester = if (firstControl) contentFocus else null,
@@ -465,7 +465,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     ) {
                         Text("播放内核", color = if (focused) Accent else TextMain, fontSize = LuminaType.Label.fontSize)
                         Spacer(Modifier.weight(1f))
-                        Text(if (activeEngine == "mpv") "mpv" else "M3", color = TextSub, fontSize = LuminaType.Label.fontSize)
+                        Text(if (activeEngine != "media3") "mpv" else "M3", color = TextSub, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 Spacer(Modifier.height(LuminaSpacing.Compact))

@@ -69,18 +69,18 @@ internal fun BoxScope.PlayerSurface(c: PlayerController) = with(c) {
                 val callback = object : SurfaceHolder.Callback {
                     override fun surfaceCreated(holder: SurfaceHolder) {
                         currentSurface = holder.surface
-                        mpvBackend?.attachSurface(holder.surface, holder.surfaceFrame.width(), holder.surfaceFrame.height())
+                        if (activeEngine == "erika") erikaBackend?.attachSurface(holder.surface) else mpvBackend?.attachSurface(holder.surface, holder.surfaceFrame.width(), holder.surfaceFrame.height())
                     }
                     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
                         currentSurface = holder.surface
                         currentSurfaceSize = width to height
-                        mpvBackend?.attachSurface(holder.surface, width, height)
+                        if (activeEngine == "erika") erikaBackend?.attachSurface(holder.surface, width, height) else mpvBackend?.attachSurface(holder.surface, width, height)
                     }
                     override fun surfaceDestroyed(holder: SurfaceHolder) {
                         if (currentSurface === holder.surface) {
                             currentSurface = null
                             currentSurfaceSize = null
-                            mpvBackend?.detachSurface()
+                            if (activeEngine == "erika") erikaBackend?.detachSurface() else mpvBackend?.detachSurface()
                         }
                     }
                 }
@@ -91,14 +91,14 @@ internal fun BoxScope.PlayerSurface(c: PlayerController) = with(c) {
         update = { view -> if (view.holder.surface.isValid) {
             currentSurface = view.holder.surface
             currentSurfaceSize = view.width to view.height
-            mpvBackend?.attachSurface(view.holder.surface, view.width, view.height)
+            if (activeEngine == "erika") erikaBackend?.attachSurface(view.holder.surface, view.width, view.height) else mpvBackend?.attachSurface(view.holder.surface, view.width, view.height)
         } },
         onRelease = { view ->
             (view.tag as? SurfaceHolder.Callback)?.let { view.holder.removeCallback(it) }
             if (currentSurface === view.holder.surface) {
                 currentSurface = null
                 currentSurfaceSize = null
-                mpvBackend?.detachSurface()
+                if (activeEngine == "erika") erikaBackend?.detachSurface() else mpvBackend?.detachSurface()
             }
         },
         modifier = Modifier.fillMaxSize(),

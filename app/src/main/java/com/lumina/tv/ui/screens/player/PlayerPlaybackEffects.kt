@@ -111,7 +111,7 @@ internal fun PlayerPlaybackEffects(c: PlayerController) = with(c) {
                 if (transition.pausePlayback) {
                     desiredPlaying = false
                     cancelCreditsCountdown("host-stop")
-                    if (hostActiveEngine == "mpv") hostMpvBackend?.pause() else exo?.pause()
+                    if (hostActiveEngine == "erika") erikaBackend?.pause() else if (hostActiveEngine == "mpv") hostMpvBackend?.pause() else exo?.pause()
                     isPlaying = false
                     PageLog.add("playbackLifecycle event=ON_STOP action=pause engine=$hostActiveEngine generation=$hostSessionGeneration")
                 }

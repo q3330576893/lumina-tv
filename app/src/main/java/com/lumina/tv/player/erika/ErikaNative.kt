@@ -8,6 +8,7 @@ import com.sun.jna.Memory
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
+import com.sun.jna.ptr.PointerByReference
 import java.io.Closeable
 import java.io.File
 
@@ -29,7 +30,12 @@ internal object ErikaNative {
     const val EVENT_STATE = 1
     const val EVENT_DURATION = 2
     const val EVENT_POSITION = 3
+    const val EVENT_TRACKS = 4
+    const val EVENT_BUFFERING = 5
+    const val EVENT_SELECTION = 10
     const val EVENT_ERROR = 9
+    const val EVENT_VIDEO_DECODER = 11
+    const val EVENT_AUDIO_OUTPUT = 12
     const val EVENT_ENDED = 14
 
     interface Api : Library {
@@ -39,6 +45,17 @@ internal object ErikaNative {
         fun erika_presenter_play(handle: Pointer): Int
         fun erika_presenter_pause(handle: Pointer): Int
         fun erika_presenter_seek(handle: Pointer, positionMicros: Long): Int
+        fun erika_presenter_set_playback_rate(handle: Pointer, rate: Double): Int
+        fun erika_presenter_set_volume(handle: Pointer, volume: Double): Int
+        fun erika_presenter_set_subtitle_scale(handle: Pointer, scale: Double): Int
+        fun erika_presenter_set_subtitle_delay(handle: Pointer, delayMicros: Long): Int
+        fun erika_presenter_set_subtitle_style(handle: Pointer, style: SubtitleStyle): Int
+        fun erika_presenter_tracks(handle: Pointer, tracks: Pointer?, capacity: UIntPtr, count: Pointer): Int
+        fun erika_track_info_free(track: TrackInfo)
+        fun erika_presenter_select_audio_track(handle: Pointer, id: Long): Int
+        fun erika_presenter_select_subtitle_track(handle: Pointer, id: Long): Int
+        fun erika_presenter_add_external_subtitle(handle: Pointer, uri: String, id: com.sun.jna.ptr.LongByReference): Int
+        fun erika_presenter_get_stats(handle: Pointer, stats: PresenterStats): Int
         fun erika_presenter_attach_wgpu_surface(
             handle: Pointer,
             kind: Int,
@@ -53,6 +70,9 @@ internal object ErikaNative {
         fun erika_presenter_render_tick(handle: Pointer, timeSeconds: Double, outStats: Pointer?): Int
         fun erika_presenter_audio_only_tick(handle: Pointer, outStats: Pointer?): Int
         fun erika_presenter_poll_event(handle: Pointer, outEvent: Event): Int
+        // Optional since older bundles lack these symbols. Keep calls on the handle's owner thread.
+        fun erika_presenter_get_diagnostics_json(handle: Pointer, outJson: PointerByReference): Int
+        fun erika_log_read_json(limit: Int, minLevel: Int, sinceSeq: Long, outJson: PointerByReference): Int
         fun erika_last_error_message(): Pointer?
         fun erika_string_free(value: Pointer)
     }
@@ -134,6 +154,92 @@ internal object ErikaNative {
         }
     }
 
+    @Structure.FieldOrder("id", "kind", "source", "selected", "can_remove", "title", "language", "codec", "width", "height", "sample_rate", "channels", "pixel_format", "sample_format", "profile", "level", "bit_rate", "frame_rate_numerator", "frame_rate_denominator")
+    class TrackInfo : Structure(ALIGN_GNUC) {
+        @JvmField var id = 0L
+        @JvmField var kind = 0
+        @JvmField var source = 0
+        @JvmField var selected: Byte = 0
+        @JvmField var can_remove: Byte = 0
+        @JvmField var title: Pointer? = null
+        @JvmField var language: Pointer? = null
+        @JvmField var codec: Pointer? = null
+        @JvmField var width = 0
+        @JvmField var height = 0
+        @JvmField var sample_rate = 0
+        @JvmField var channels = 0
+        @JvmField var pixel_format: Pointer? = null
+        @JvmField var sample_format: Pointer? = null
+        @JvmField var profile: Pointer? = null
+        @JvmField var level = 0
+        @JvmField var bit_rate = 0L
+        @JvmField var frame_rate_numerator = 0
+        @JvmField var frame_rate_denominator = 0
+    }
+
+    @Structure.FieldOrder("font_family", "font_file_path", "primary_color_rgba", "outline_color_rgba", "font_size", "outline_width", "bold", "italic", "underline", "strike_out", "spacing", "scale_x_percent", "scale_y_percent", "border_style", "shadow_depth", "blur", "alignment", "margin_left", "margin_right", "margin_vertical", "override_mask")
+    class SubtitleStyle : Structure(ALIGN_GNUC), Structure.ByValue {
+        @JvmField var font_family: Pointer? = null
+        @JvmField var font_file_path: Pointer? = null
+        @JvmField var primary_color_rgba = 0
+        @JvmField var outline_color_rgba = 0
+        @JvmField var font_size = 0.0
+        @JvmField var outline_width = 0.0
+        @JvmField var bold: Byte = 0
+        @JvmField var italic: Byte = 0
+        @JvmField var underline: Byte = 0
+        @JvmField var strike_out: Byte = 0
+        @JvmField var spacing = 0.0
+        @JvmField var scale_x_percent = 0.0
+        @JvmField var scale_y_percent = 0.0
+        @JvmField var border_style = 0
+        @JvmField var shadow_depth = 0.0
+        @JvmField var blur = 0.0
+        @JvmField var alignment = 0
+        @JvmField var margin_left = 0
+        @JvmField var margin_right = 0
+        @JvmField var margin_vertical = 0
+        @JvmField var override_mask = 0
+    }
+
+    @Structure.FieldOrder("decoded_video_frames", "rendered_video_frames", "rendered_test_frames", "pushed_audio_frames", "overlay_frames", "danmaku_frames", "danmaku_items", "import_failures", "render_failures", "audio_failures", "software_video_frames", "hardware_video_frames", "zero_copy_video_frames", "cpu_video_frame_fallbacks", "last_render_micros", "last_render_current_micros", "audio_clock_read_frames", "audio_clock_queued_frames", "audio_clock_underflow_frames", "audio_recovery_state", "audio_last_error_code", "audio_recovery_attempts", "audio_recovery_count", "audio_recovery_failures", "direct_zero_copy_video_frames", "shared_handle_video_frames", "hdr_source_frames", "hdr10_output_frames", "sdr_tonemap_frames", "hdr10_metadata_updates", "hdr10_metadata_failures", "hdr10_output_failures", "hdr10_output_active", "video_frame_backpressure_drops")
+    class PresenterStats : Structure(ALIGN_GNUC) {
+        @JvmField var decoded_video_frames = 0L
+        @JvmField var rendered_video_frames = 0L
+        @JvmField var rendered_test_frames = 0L
+        @JvmField var pushed_audio_frames = 0L
+        @JvmField var overlay_frames = 0L
+        @JvmField var danmaku_frames = 0L
+        @JvmField var danmaku_items = 0L
+        @JvmField var import_failures = 0L
+        @JvmField var render_failures = 0L
+        @JvmField var audio_failures = 0L
+        @JvmField var software_video_frames = 0L
+        @JvmField var hardware_video_frames = 0L
+        @JvmField var zero_copy_video_frames = 0L
+        @JvmField var cpu_video_frame_fallbacks = 0L
+        @JvmField var last_render_micros = 0L
+        @JvmField var last_render_current_micros = 0L
+        @JvmField var audio_clock_read_frames = 0L
+        @JvmField var audio_clock_queued_frames = 0L
+        @JvmField var audio_clock_underflow_frames = 0L
+        @JvmField var audio_recovery_state = 0
+        @JvmField var audio_last_error_code = 0
+        @JvmField var audio_recovery_attempts = 0L
+        @JvmField var audio_recovery_count = 0L
+        @JvmField var audio_recovery_failures = 0L
+        @JvmField var direct_zero_copy_video_frames = 0L
+        @JvmField var shared_handle_video_frames = 0L
+        @JvmField var hdr_source_frames = 0L
+        @JvmField var hdr10_output_frames = 0L
+        @JvmField var sdr_tonemap_frames = 0L
+        @JvmField var hdr10_metadata_updates = 0L
+        @JvmField var hdr10_metadata_failures = 0L
+        @JvmField var hdr10_output_failures = 0L
+        @JvmField var hdr10_output_active: Byte = 0
+        @JvmField var video_frame_backpressure_drops = 0L
+    }
+
     fun load(nativeLibraryDirectory: String): Api {
         check(Native.POINTER_SIZE == 4 || Native.POINTER_SIZE == 8)
         OpenOptions().checkLayout()
@@ -170,6 +276,36 @@ internal object ErikaNative {
             pointer.getString(0, "UTF-8").takeIf { it.isNotBlank() } ?: fallback
         } finally {
             api.erika_string_free(pointer)
+        }
+    }
+
+    data class JsonCapture(val status: String, val json: String? = null)
+
+    fun diagnostics(api: Api, handle: Pointer): JsonCapture = readJson(api, 64 * 1024) {
+        api.erika_presenter_get_diagnostics_json(handle, it)
+    }
+
+    // The native ring itself is bounded to 2000 entries / 512 KiB; each entry is <= 4 KiB.
+    fun logs(api: Api, sinceSeq: Long, limit: Int = 32): JsonCapture = readJson(api, 160 * 1024) {
+        api.erika_log_read_json(limit.coerceIn(1, 32), -1, sinceSeq, it)
+    }
+
+    private inline fun readJson(api: Api, maxChars: Int, read: (PointerByReference) -> Int): JsonCapture {
+        val output = PointerByReference()
+        return try {
+            val status = read(output)
+            if (status != OK) JsonCapture("native_status_$status")
+            else output.value?.let { pointer ->
+                // Native owns a NUL-terminated allocation; never read a fixed block beyond its end.
+                val text = pointer.getString(0, "UTF-8")
+                if (text.length > maxChars) JsonCapture("oversized") else JsonCapture("available", text)
+            } ?: JsonCapture("empty")
+        } catch (_: UnsatisfiedLinkError) {
+            JsonCapture("symbol_unavailable")
+        } catch (failure: Exception) {
+            JsonCapture("read_failed:${failure.javaClass.simpleName}")
+        } finally {
+            output.value?.let(api::erika_string_free)
         }
     }
 

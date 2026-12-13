@@ -223,6 +223,8 @@ internal fun PlayerMedia3AnalyticsEffects(c: PlayerController) = with(c) {
                     // Freeze nested phaseTimes on main before release can change any shared state.
                     .toString()
             }, release = {
+                erikaBackend?.release("player-disposed")
+                erikaBackend = null
                 backend?.release("player-disposed")
             }, submit = { frozenSession ->
                 if (mpvBackend === backend) mpvBackend = null
