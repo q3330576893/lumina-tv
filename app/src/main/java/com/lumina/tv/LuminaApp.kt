@@ -18,6 +18,11 @@ class LuminaApp : Application(), ImageLoaderFactory {
         CrashHandler.install(this)
     }
 
+    override fun onTerminate() {
+        AppRuntime.shutdownStreamProxy()
+        super.onTerminate()
+    }
+
     override fun newImageLoader(): ImageLoader =
         ImageLoader.Builder(this)
             .okHttpClient(OkHttpClient.Builder()

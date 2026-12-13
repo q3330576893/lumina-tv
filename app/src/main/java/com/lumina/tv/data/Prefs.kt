@@ -253,6 +253,10 @@ class Prefs internal constructor(
         get() = sp.getBoolean("declare_dts_direct_play", false)
         set(v) = sp.edit().putBoolean("declare_dts_direct_play", v).apply()
 
+    var streamProxyEnabled: Boolean
+        get() = sp.getBoolean("stream_proxy_enabled", false)
+        set(v) = sp.edit().putBoolean("stream_proxy_enabled", v).apply()
+
     val baseUrl: String
         get() = sessionStore.read(migrate = false)?.baseUrl ?: if (sessionStore.hasRecord())
             sp.getString(SessionStore.DRAFT_URL, "").orEmpty() else getSecret("base_url")

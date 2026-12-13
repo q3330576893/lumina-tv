@@ -125,7 +125,7 @@ object M21Checks {
         check(".setDefaultRequestProperties(target.headers)" in screen)
         check(screen.substringAfter("val subtitleHttpFactory =").substringBefore("val optionalFactory =")
             .contains(".setUserAgent(LuminaUserAgent.VALUE)"))
-        check(screen.split("logSourceUserAgent(target.headers)").size - 1 == 1)
+        check(screen.split("logSourceUserAgent(resolvedTarget.headers)").size - 1 == 1)
         val preview = source("ui/components/DetailVideoBackground")
         check(".setUserAgent(LuminaUserAgent.VALUE.takeIf { requestHeaders.sourceUserAgent() == null })" in preview)
         check(".setDefaultRequestProperties(requestHeaders)" in preview && "PREVIEW_USER_AGENT" !in preview)

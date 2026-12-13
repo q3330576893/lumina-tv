@@ -49,10 +49,14 @@ class LocalStreamProxy(cacheDir: File, maxCacheBytes: Long = StreamCache.MAX_CAC
         }
     }
 
-    fun register(sessionId: String, url: String, headers: Map<String, String>): String = synchronized(lock) {
+    private class FailureHandler(val notify: () -> Unit)
+
+    fun register(sessionId: String, url: String, headers: Map<String, String>,
+        onFailure: (() -> Unit)? = null): String = synchronized(lock) {
         check(!closed) { "Proxy is shut down" }
         require(SESSION_ID.matches(sessionId)) { "Invalid session id" }
         val request = Request.Builder().url(url).apply {
+            if (onFailure != null) tag(FailureHandler::class.java, FailureHandler(onFailure))
             headers.forEach { (name, value) -> header(name, value) }
             removeHeader("Range")
             header("Accept-Encoding", "identity")
@@ -106,12 +110,15 @@ class LocalStreamProxy(cacheDir: File, maxCacheBytes: Long = StreamCache.MAX_CAC
             val socket = try {
                 listener.accept()
             } catch (_: IOException) {
-                synchronized(lock) {
+                val failures = synchronized(lock) {
                     if (server === listener) {
+                        val handlers = sessions.values.mapNotNull { it.tag(FailureHandler::class.java) }
                         sessions.clear()
                         stopListener()
-                    }
+                        handlers
+                    } else emptyList()
                 }
+                failures.forEach { it.notify() }
                 return
             }
             if (!socket.inetAddress.isLoopbackAddress) {
@@ -244,10 +251,18 @@ class LocalStreamProxy(cacheDir: File, maxCacheBytes: Long = StreamCache.MAX_CAC
                         if (range == null) out.headers(200, "OK", meta.total, upstream = meta.headers)
                         else out.partial(window, meta.total, meta.headers)
                     }
-                    out.write(bytes, offset, count)
+                    // A player may abandon a response on seek. Only upstream failures need a reload.
+                    try {
+                        out.write(bytes, offset, count)
+                    } catch (_: IOException) {
+                        return
+                    }
                 }
             } catch (_: IOException) {
-                if (!committed && !connection.socket.isClosed) out.error(502, "Bad Gateway")
+                if (!connection.socket.isClosed) {
+                    upstream.tag(FailureHandler::class.java)?.notify?.invoke()
+                    if (!committed) out.error(502, "Bad Gateway")
+                }
             } finally {
                 response?.close()
             }
@@ -263,6 +278,7 @@ class LocalStreamProxy(cacheDir: File, maxCacheBytes: Long = StreamCache.MAX_CAC
                 val header = blockHeader(block)
                 val next = fetch(header)
                 if (next.code != 200 && next.code != 206) {
+                    if (committed) throw IOException("Block unavailable")
                     if (!committed) relay(next, null)
                     return null
                 }

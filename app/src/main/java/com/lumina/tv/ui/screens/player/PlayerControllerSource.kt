@@ -20,6 +20,7 @@ import com.lumina.tv.player.PlaybackAnalytics
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.PlaybackCache
+import com.lumina.tv.data.PlaybackMode
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.DeviceCodecCapabilities
 import com.lumina.tv.player.PlaybackLoadDetails
@@ -107,7 +108,8 @@ internal fun PlayerController.loadSource(
     loadJob?.cancel()
     rangeProbeJob?.cancel()
     loadWorkJob.cancel()
-    loadWorkJob = SupervisorJob(instanceJob)
+    val loadWork = SupervisorJob(instanceJob)
+    loadWorkJob = loadWork
     val generation = loadCoordinator.beginLoad(sourceId)
     firstFrameRecovery.beginLoad(generation, android.os.SystemClock.elapsedRealtime())
     frameObservation = firstFrameRecovery.observation
@@ -202,11 +204,23 @@ internal fun PlayerController.loadSource(
                     preparedTracks = preparedTracks,
                     playbackInfoCapture = details.playbackInfoCapture,
                 )
-            // Cached negotiation is reusable; runtime measurements belong to this load only.
-            val target = resolvedTarget.copy(negotiationDiagnostics = JSONObject(resolvedTarget.negotiationDiagnostics.toString()))
-            logSourceUserAgent(target.headers)
+            logSourceUserAgent(resolvedTarget.headers)
             if (!isCurrentLoad(generation)) { PageLog.add("stale callback dropped gen=$generation/cur=$sessionGeneration"); return@launch }
-            if (reloadPending || !loadCoordinator.resolveSource(generation, target.source.id)) return@launch
+            if (reloadPending || !loadCoordinator.resolveSource(generation, resolvedTarget.source.id)) return@launch
+            val targetIsHls = resolvedTarget.url.contains(".m3u8", ignoreCase = true)
+            val useProxy = AppRuntime.prefs?.streamProxyEnabled == true &&
+                resolvedTarget.mode != PlaybackMode.Transcode && !targetIsHls
+            val playUrl = if (useProxy) runCatching {
+                val proxy = AppRuntime.streamProxy
+                val sessionId = "${playbackDiagnostics.sessionId}-$generation"
+                val url = proxy.register(sessionId, resolvedTarget.url, resolvedTarget.headers)
+                // Playback outlives preparation. Replacement and disposal both cancel loadWork.
+                loadWork.invokeOnCompletion { runCatching { proxy.unregister(sessionId) } }
+                url
+            }.getOrDefault(resolvedTarget.url) else resolvedTarget.url
+            // Cached negotiation is reusable; the playback URL and measurements belong to this load only.
+            val target = resolvedTarget.copy(url = playUrl,
+                negotiationDiagnostics = JSONObject(resolvedTarget.negotiationDiagnostics.toString()))
             phaseTimes.put("compatMappingMs", android.os.SystemClock.elapsedRealtime() - playStartAt)
             details.acceptTarget(target)
             currentTarget = target
@@ -234,12 +248,11 @@ internal fun PlayerController.loadSource(
                 sourceVideoRange.contains("HDR10") || sourceVideoRange.contains("HDR") -> "HDR10"
                 else -> "SDR"
             }
-            val targetIsHls = target.url.contains("master.m3u8", true) || target.url.contains(".m3u8", true)
-            val hlsRemuxTried = targetIsHls && target.mode != com.lumina.tv.data.PlaybackMode.Transcode
+            val hlsRemuxTried = targetIsHls && target.mode != PlaybackMode.Transcode
             phaseTimes.put("hlsRemuxTried", hlsRemuxTried)
-            if (target.mode == com.lumina.tv.data.PlaybackMode.Transcode) transcodeFallbackTried = true
+            if (target.mode == PlaybackMode.Transcode) transcodeFallbackTried = true
             rangeProbeJob = launchLoadWork launch@ {
-                val probeResult = runCatching { PlaybackRangeProbe.probe(target.url, target.headers, c.playbackHttpClient) }
+                val probeResult = runCatching { PlaybackRangeProbe.probe(resolvedTarget.url, target.headers, c.playbackHttpClient) }
                     .getOrElse { JSONObject().put("error", it.javaClass.simpleName) }
                 if (isCurrentLoad(generation) && currentTarget === target) {
                     details.rangeProbeDiagnostics = probeResult
@@ -337,7 +350,7 @@ internal fun PlayerController.loadSource(
                 AppRuntime.session?.userId ?: AppRuntime.prefs?.userId.orEmpty(),
                 item.id,
                 source,
-                target,
+                resolvedTarget,
             ) }
             val targetCacheFactory = cacheFactory.takeIf { customKey != null }
             val subs = target.source?.streams

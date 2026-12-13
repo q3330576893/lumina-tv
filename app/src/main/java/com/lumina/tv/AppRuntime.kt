@@ -25,6 +25,7 @@ import com.lumina.tv.pair.PairingServer
 import com.lumina.tv.pair.deliverPairRequest
 import com.lumina.tv.pair.refreshPairingAdvertisement
 import com.lumina.tv.diag.PageLog
+import com.lumina.tv.player.net.LocalStreamProxy
 import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.Base64
@@ -33,6 +34,17 @@ import java.util.Base64
 object AppRuntime {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var applicationContext: Context? = null
+    private val streamProxyHolder = lazy {
+        LocalStreamProxy(checkNotNull(applicationContext).cacheDir).also { proxy ->
+            Runtime.getRuntime().addShutdownHook(Thread({ proxy.shutdown() }, "lumina-proxy-shutdown"))
+        }
+    }
+    internal val streamProxy by streamProxyHolder
+    internal fun streamCacheStats() = if (streamProxyHolder.isInitialized()) streamProxy.cacheStats() else null
+    internal fun shutdownStreamProxy() {
+        if (streamProxyHolder.isInitialized()) streamProxy.shutdown()
+    }
+
     @Volatile var prefs: Prefs? = null
     var client: EmbyClient? = null
     var session: Session? = null

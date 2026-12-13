@@ -168,7 +168,7 @@ object DiagExporter {
             "diagnostics-gap.json" to payload.diagnosticsGapJson,
             "app.log" to (AppLog.snapshot() + "\n[logcat]\n" + appLogTail()),
             "ui.txt" to (payload.uiText + "\n视频动态范围: ${AppRuntime.currentVideoRange} / 引擎: ${AppRuntime.activePlayerEngine}"),
-            "net.json" to NetLog.tail(),
+            "net.json" to NetLog.exportJson(),
             "pages.txt" to PageLog.tail(),
             "crash-stats.json" to File(root, "crash-stats.json").takeIf(File::exists)?.let { readPrefix(it) }.orEmpty(),
             "lastSession.json" to File(root, "last-session.json").takeIf(File::exists)?.let { readPrefix(it) }.orEmpty(),
