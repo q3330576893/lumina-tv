@@ -47,7 +47,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * D2 最小 Erika 播放页：只用于验证内核可播，不接入现有 PlayerScreen 状态机。
- * 仅在 playerEngine == "erika" 且 devErikaEnabled == true 时由 MainActivity 启动。
+ * 入口条件只有 playerEngine == "erika"（设置里能选到就必须能生效）。
  */
 object ErikaPlaybackHandoff {
     @Volatile
@@ -77,11 +77,18 @@ class ErikaPlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // 让诊断包能证明当前真的跑的 Erika，而不是回落到 Media3。
+        AppRuntime.activePlayerEngine = "erika"
         val pending = ErikaPlaybackHandoff.pending
         ErikaPlaybackHandoff.pending = null
         setContent {
             ErikaPlayerScreen(pending) { finish() }
         }
+    }
+
+    override fun onDestroy() {
+        if (AppRuntime.activePlayerEngine == "erika") AppRuntime.activePlayerEngine = "unknown"
+        super.onDestroy()
     }
 }
 

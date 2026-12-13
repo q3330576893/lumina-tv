@@ -58,7 +58,7 @@ object DiagExporter {
         val engine = MpvAvailabilityProbe.process.snapshot(context).addTo(JSONObject()
             .put("prefs", prefs?.playerEngine ?: "unknown")
             .put("active", "unknown")
-            .put("kernels", JSONArray().put("media3").put("mpv")))
+            .put("kernels", JSONArray().put("media3").put("mpv").put("erika")))
         val meta = baseMeta(context, outcome).put("engine", engine)
         return DiagPayload(
             metaJson = meta.toString(2),
@@ -69,7 +69,7 @@ object DiagExporter {
             mpvLog = runCatching { File(context.filesDir, "mpv-session.log").takeIf(File::exists)?.let { readPrefix(it, 512 * 1024) } }
                 .getOrNull()?.ifBlank { "No mpv log messages captured" } ?: "mpv log unavailable: no session log file",
             appLog = "",
-            uiText = "screen=${AppRuntime.screenLabel}\nplaying=${AppRuntime.nowPlaying}\nactiveEngine=unknown\nbuffering=unknown\ndegraded=unknown\n视频动态范围: ${AppRuntime.currentVideoRange} / 引擎: ${AppRuntime.activePlayerEngine}",
+            uiText = "screen=${AppRuntime.screenLabel}\nplaying=${AppRuntime.nowPlaying}\nactiveEngine=${AppRuntime.activePlayerEngine}\nbuffering=unknown\ndegraded=unknown\n视频动态范围: ${AppRuntime.currentVideoRange} / 引擎: ${AppRuntime.activePlayerEngine}",
         )
     }
 
@@ -174,7 +174,23 @@ object DiagExporter {
         (1..5).forEach { n -> File(root, "crash-$n.txt").takeIf(File::exists)?.let { files["crash-$n.txt"] = readPrefix(it) } }
         File(root, "crash-latest.txt").takeIf(File::exists)?.let { files["crash-latest.txt"] = readPrefix(it) }
         writeArchive(out, files)
-        return publishToDownloads(context, out)
+        val published = publishToDownloads(context, out)
+        // Download/LuminaTV 下的公共副本才是交付物：任何应用都能读。
+        // Android/data/com.lumina.tv 属于应用专属外部目录，Android 11+ 对第三方应用
+        // 一律 EACCES（分区存储限制），留在那里只会让用户点到打不开的文件，发布成功后删除。
+        if (published.absolutePath != out.absolutePath) runCatching { out.delete() }
+        trimPrivateArchives(dir)
+        return published
+    }
+
+    /** 私有目录仅作发布失败的兜底，保留最近 3 份，避免长期占用空间。 */
+    private fun trimPrivateArchives(dir: File) {
+        runCatching {
+            dir.listFiles { f -> f.isFile && f.name.startsWith("lumina-diag-") }
+                ?.sortedByDescending { it.lastModified() }
+                ?.drop(3)
+                ?.forEach { it.delete() }
+        }
     }
 
     internal fun archiveName(kind: String, now: Date = Date()): String {

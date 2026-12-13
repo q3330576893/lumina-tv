@@ -192,7 +192,7 @@ internal fun buildPlayerDiagPayload(
             .put("mpvProperties", JSONObject(mpvBackend?.diagnosticProperties().orEmpty()))
             .put("liveVideoDecoders", PlayerLifecycle.registry.liveVideoDecoders)
             .put("videoDecoderCountScope", "media3_callbacks;mpv_lifecycle_only")
-            .put("kernels", JSONArray().put("media3").put("mpv"))))
+            .put("kernels", JSONArray().put("media3").put("mpv").put("erika"))))
         .put("media", JSONObject()
             .put("id", item.id)
             .put("name", item.name)
@@ -422,7 +422,7 @@ internal object ExitSessionDiagnostics {
 internal fun environmentDiagnosticPayload(context: Context, outcome: String): DiagPayload {
     val engine = MpvAvailabilityProbe.process.snapshot(context).addTo(JSONObject()
         .put("prefs", AppRuntime.prefs?.playerEngine ?: "unknown").put("active", "unknown")
-        .put("kernels", JSONArray().put("media3").put("mpv")))
+        .put("kernels", JSONArray().put("media3").put("mpv").put("erika")))
     val unavailable = JSONObject().put("reason", "No playback in progress").toString()
     return DiagPayload(
         metaJson = DiagExporter.baseMeta(context, outcome).put("engine", engine).toString(),

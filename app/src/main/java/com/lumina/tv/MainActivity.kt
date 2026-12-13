@@ -371,8 +371,9 @@ private fun AppRoot(
                 // AnimatedContent retains the outgoing page. Release its player in this frame,
                 // before the next page's LaunchedEffect can prepare another video decoder.
                 if (target == screen) {
-                    val useErika = AppRuntime.prefs?.playerEngine == "erika" &&
-                        AppRuntime.prefs?.devErikaEnabled == true
+                    // 内核选择即生效：devErikaEnabled 只用于控制设置项是否暴露，
+                    // 不能参与播放入口判断，否则选了 Erika 仍会静默回落到 Media3。
+                    val useErika = AppRuntime.prefs?.playerEngine == "erika"
                     if (useErika) {
                         val launchContext = LocalContext.current
                         LaunchedEffect(target) {
