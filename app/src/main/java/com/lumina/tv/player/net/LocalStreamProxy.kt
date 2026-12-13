@@ -1,13 +1,15 @@
 package com.lumina.tv.player.net
 
+import com.lumina.tv.player.net.StreamCache.Companion.BLOCK_SIZE
 import okhttp3.Call
 import okhttp3.ConnectionPool
+import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import okio.BufferedSource
 import okio.buffer
 import okio.source
+import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.net.InetAddress
@@ -18,8 +20,13 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-/** Session registry and loopback HTTP server. Only registered upstream requests can be executed. */
-class LocalStreamProxy : AutoCloseable {
+/** Loopback server. Pass context.cacheDir as the parent of the stream cache. */
+class LocalStreamProxy(cacheDir: File, maxCacheBytes: Long = StreamCache.MAX_CACHE_BYTES) : AutoCloseable {
+    private val cache = StreamCache(cacheDir, maxCacheBytes)
+    private val transferLock = Any()
+
+    fun cacheStats(): StreamCacheStats = cache.stats()
+
     private val client = OkHttpClient.Builder()
         .followRedirects(false)
         .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
@@ -36,8 +43,9 @@ class LocalStreamProxy : AutoCloseable {
         var call: Call? = null
 
         fun cancel() {
-            call?.cancel()
+            // Close the client first so a cancelled upstream cannot race to send a 502.
             runCatching { socket.close() }
+            call?.cancel()
         }
     }
 
@@ -159,20 +167,11 @@ class LocalStreamProxy : AutoCloseable {
                     }
                 }
                 val range = rangeHeader?.let { StreamRange.parse(it) ?: return out.unsatisfied() }
-                val request = upstream.newBuilder().method(method, null).apply {
-                    if (rangeHeader != null) header("Range", rangeHeader)
-                }.build()
-                // Publish the call under the same lock that invalidates a session.
-                val call = synchronized(lock) {
-                    if (socket.isClosed || sessions[id] !== upstream) return
-                    client.newCall(request).also { connection.call = it }
+                // Cancellation uses lock, never the transfer lane held during blocking I/O.
+                synchronized(transferLock) {
+                    if (socket.isClosed) return
+                    Transfer(connection, id, upstream, out).serve(method, rangeHeader, range)
                 }
-                val response = try {
-                    call.execute()
-                } catch (_: IOException) {
-                    return out.error(502, "Bad Gateway")
-                }
-                response.use { relay(it, range, method == "HEAD", out) }
             }
         } catch (_: IOException) {
             // A disconnect or a truncated response terminates this one-request connection.
@@ -181,44 +180,164 @@ class LocalStreamProxy : AutoCloseable {
         }
     }
 
-    private fun relay(response: Response, range: StreamRange?, head: Boolean, out: OutputStream) {
-        // HEAD has an empty OkHttp body even when the representation has a known size.
-        val length = response.header("Content-Length")?.toLongOrNull()?.takeIf { it >= 0 }
-        val contentRange = response.header("Content-Range")
-        if (range == null || (response.code != 200 && response.code != 206)) {
-            out.headers(response.code, response.message, length, contentRange, response)
-            if (!head) response.body?.byteStream()?.copyTo(out, 32 * 1024)
-            return
+    private inner class Transfer(
+        val connection: Connection, val id: String, val upstream: Request, val out: OutputStream
+    ) {
+        private var response: Response? = null
+        private var position = 0L
+        private var committed = false
+
+        private fun fetch(range: String?, head: Boolean = false): Response {
+            response?.close()
+            val request = upstream.newBuilder().apply {
+                if (head) head()
+                if (range != null) header("Range", range)
+            }.build()
+            val call = synchronized(lock) {
+                if (connection.socket.isClosed || sessions[id] !== upstream) throw IOException("Cancelled")
+                client.newCall(request).also { connection.call = it }
+            }
+            position = 0
+            return call.execute().also { response = it }
         }
 
-        val partial = response.code == 206
-        val fields = if (partial) CONTENT_RANGE.matchEntire(contentRange.orEmpty())?.groupValues else null
-        val total = if (partial) fields?.get(3)?.toLongOrNull() else length
-        if (total == null) return out.error(502, "Bad Gateway")
-        val window = range.resolve(total) ?: return out.unsatisfied(total)
-        val count = window.last - window.first + 1
-        if (partial && (fields?.get(1)?.toLongOrNull() != window.first ||
-                fields[2].toLongOrNull() != window.last || (length != null && length != count))) {
-            return out.error(502, "Bad Gateway")
+        fun serve(method: String, header: String?, range: StreamRange?) {
+            try {
+                if (method == "HEAD") return relay(fetch(header, head = true), range, head = true)
+                val key = StreamCache.Key(id, upstream)
+                val saved = cache.metadata(key)
+                var writable = true
+                val meta = saved ?: run {
+                    // A suffix has no absolute offset until the origin reports the total.
+                    val start = header?.substringAfter('=')?.substringBefore('-')?.toLongOrNull()
+                    val first = start?.let { blockHeader(it / BLOCK_SIZE) } ?: header
+                    val initial = fetch(first)
+                    if (initial.code != 200 && initial.code != 206 ||
+                        header == null && (initial.code != 200 || initial.length == null || initial.length == 0L)) {
+                        return relay(initial, range)
+                    }
+                    val total = validate(initial, first?.let { StreamRange.parse(it) })
+                    if (range != null && range.resolve(total) == null) {
+                        if (initial.code == 200) return out.unsatisfied(total)
+                        return relay(fetch(header), range)
+                    }
+                    if (initial.code == 206 && start == null && position % BLOCK_SIZE != 0L) {
+                        initial.close()
+                        response = null
+                    }
+                    StreamCache.Metadata(total, initial.headers).also { writable = cache.initialize(key, it) }
+                }
+                val window = if (range == null) 0L until meta.total else range.resolve(meta.total)
+                    ?: return relay(fetch(header), range)
+                for (block in window.first / BLOCK_SIZE..window.last / BLOCK_SIZE) {
+                    val base = block * BLOCK_SIZE
+                    val size = minOf(BLOCK_SIZE.toLong(), meta.total - base).toInt()
+                    val offset = maxOf(0L, window.first - base).toInt()
+                    val count = minOf(size.toLong(), window.last - base + 1).toInt() - offset
+                    val bytes = cache.read(key, block, size, count, writable) ?: run {
+                        val data = download(block, size, meta.total) ?: return
+                        if (writable) cache.write(key, block, data)
+                        data
+                    }
+                    if (!committed) {
+                        committed = true
+                        if (range == null) out.headers(200, "OK", meta.total, upstream = meta.headers)
+                        else out.partial(window, meta.total, meta.headers)
+                    }
+                    out.write(bytes, offset, count)
+                }
+            } catch (_: IOException) {
+                if (!committed && !connection.socket.isClosed) out.error(502, "Bad Gateway")
+            } finally {
+                response?.close()
+            }
         }
-        out.headers(206, "Partial Content", count, "bytes ${window.first}-${window.last}/$total", response)
-        if (head) return
-        val source = response.body?.source() ?: return
-        // An upstream 200 ignored Range. Discard the prefix and stop exactly at the requested end.
-        if (!partial) source.skip(window.first)
-        source.copyRange(out, count)
+
+        private fun blockHeader(block: Long): String {
+            val base = block * BLOCK_SIZE
+            return "bytes=$base-${base + (BLOCK_SIZE - 1)}"
+        }
+
+        private fun download(block: Long, size: Int, total: Long): ByteArray? {
+            val current = response ?: run {
+                val header = blockHeader(block)
+                val next = fetch(header)
+                if (next.code != 200 && next.code != 206) {
+                    if (!committed) relay(next, null)
+                    return null
+                }
+                if (validate(next, StreamRange.parse(header)) != total) throw IOException("Length changed")
+                next
+            }
+            val source = current.body?.source() ?: throw IOException("Missing body")
+            // Keep an ignored-Range 200 open and advance it only as far as the next missing block.
+            val skip = block * BLOCK_SIZE - position
+            if (skip > 0) {
+                source.skip(skip)
+                cache.recordUpstream(skip)
+            }
+            val bytes = source.readByteArray(size.toLong())
+            cache.recordUpstream(size.toLong())
+            position = block * BLOCK_SIZE + size
+            if (current.code == 206 && position >= responseEnd) {
+                current.close()
+                response = null
+            }
+            return bytes
+        }
+
+        private val Response.length: Long?
+            get() = header("Content-Length")?.toLongOrNull()?.takeIf { it >= 0 }
+
+        private var responseEnd = 0L
+
+        private fun validate(res: Response, requested: StreamRange?): Long {
+            if (res.code == 200) return res.length ?: throw IOException("Unknown length")
+            val fields = CONTENT_RANGE.matchEntire(res.header("Content-Range").orEmpty())?.groupValues
+                ?: throw IOException("Invalid Content-Range")
+            val total = fields[3].toLongOrNull() ?: throw IOException("Unknown length")
+            val window = requested?.resolve(total) ?: throw IOException("Invalid range")
+            if (fields[1].toLongOrNull() != window.first || fields[2].toLongOrNull() != window.last ||
+                (res.length != null && res.length != window.last - window.first + 1)) {
+                throw IOException("Unexpected Content-Range")
+            }
+            position = window.first
+            responseEnd = window.last + 1
+            return total
+        }
+
+        private fun relay(res: Response, range: StreamRange?, head: Boolean = false) {
+            if (range != null && (res.code == 200 || res.code == 206)) {
+                val total = validate(res, range)
+                val window = range.resolve(total) ?: return out.unsatisfied(total)
+                committed = true
+                out.partial(window, total, res.headers)
+                if (!head) {
+                    val source = res.body?.source() ?: return
+                    if (res.code == 200) {
+                        source.skip(window.first)
+                        cache.recordUpstream(window.first)
+                    }
+                    var remaining = window.last - window.first + 1
+                    val buffer = ByteArray(32 * 1024)
+                    while (remaining > 0) {
+                        val count = source.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+                        if (count == -1) return
+                        cache.recordUpstream(count.toLong())
+                        out.write(buffer, 0, count)
+                        remaining -= count
+                    }
+                }
+                return
+            }
+            committed = true
+            out.headers(res.code, res.message, res.length, res.header("Content-Range"), res.headers)
+            if (!head) res.body?.byteStream()?.copyTo(out, 32 * 1024)?.let(cache::recordUpstream)
+        }
     }
 
-    private fun BufferedSource.copyRange(out: OutputStream, count: Long) {
-        val buffer = ByteArray(32 * 1024)
-        var remaining = count
-        while (remaining > 0) {
-            val read = read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
-            if (read == -1) return
-            out.write(buffer, 0, read)
-            remaining -= read
-        }
-    }
+    private fun OutputStream.partial(window: LongRange, total: Long, headers: Headers) =
+        headers(206, "Partial Content", window.last - window.first + 1, "bytes ${window.first}-${window.last}/$total", headers)
 
     private fun OutputStream.unsatisfied(total: Long? = null) =
         headers(416, "Range Not Satisfiable", 0, total?.let { "bytes */$it" })
@@ -226,14 +345,14 @@ class LocalStreamProxy : AutoCloseable {
     private fun OutputStream.error(code: Int, reason: String) = headers(code, reason, 0)
 
     private fun OutputStream.headers(
-        code: Int, reason: String, length: Long?, range: String? = null, upstream: Response? = null
+        code: Int, reason: String, length: Long?, range: String? = null, upstream: Headers? = null
     ) {
         val text = buildString {
             append("HTTP/1.1 $code $reason\r\nAccept-Ranges: bytes\r\nConnection: close\r\n")
             if (length != null) append("Content-Length: $length\r\n")
             if (range != null) append("Content-Range: $range\r\n")
             for (name in FORWARDED_HEADERS) {
-                upstream?.headers(name)?.forEach { append("$name: $it\r\n") }
+                upstream?.values(name)?.forEach { append("$name: $it\r\n") }
             }
             append("\r\n")
         }
