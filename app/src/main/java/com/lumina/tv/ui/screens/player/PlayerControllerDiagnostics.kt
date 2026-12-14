@@ -1,5 +1,13 @@
 package com.lumina.tv.ui.screens.player
 
+import android.content.Context
+import android.os.SystemClock
+import com.lumina.tv.diag.AppLog
+import com.lumina.tv.diag.NetLog
+import com.lumina.tv.diag.readDiagnosticTail
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import java.io.File
 import com.lumina.tv.data.TimelinePosition
 import android.os.Build
 import androidx.compose.runtime.key
@@ -119,7 +127,9 @@ internal fun PlayerController.currentPlaybackSourceJson() =
     playbackSourceJson(loadDetails.playbackInfoJson(currentLoadKey()), currentSourceId)
 
 
-internal fun PlayerController.buildDiagPayload(outcome: String): DiagPayload {
+internal data class PlaybackDiagBundle(val payload: DiagPayload, val erikaStatsJson: String?)
+
+internal fun PlayerController.buildDiagPayload(outcome: String): PlaybackDiagBundle {
     val exo = media3Player
     check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
     if (exo != null) check(exo.applicationLooper == android.os.Looper.getMainLooper())
@@ -135,17 +145,78 @@ internal fun PlayerController.buildDiagPayload(outcome: String): DiagPayload {
         }))
     val load = loadDetails.snapshot(currentLoadKey())
     val source = playbackSource?.takeIf { load.current && load.urlType in setOf("static", "hls") && it.id == load.key.sourceId }
+    val erika = erikaState.takeIf { activeEngine == "erika" && load.current }
+    // The load coordinator clears erikaState before source negotiation, ahead of openErika.
+    val frames = erika?.renderedFrames ?: renderedFrames
+    val drops = if (erika != null) erika.backpressureDrops ?: 0L else droppedFrames
+    val buffers = erika?.bufferStats?.count ?: bufferingCount
+    val bufferMs = erika?.bufferStats?.durationAt(SystemClock.elapsedRealtime()) ?: bufferingDurationMs
     val payload = buildPlayerDiagPayload(
         context, outcome, activeEngine, item, source, load,
         audioDecodeMode, audioSupport.name, audioCaps, degraded, engineSwitchTrace, exo,
         if (load.current) failurePhase else "stale",
         controlsVisible, isActuallyStalled, error.takeIf { load.current }, position,
         activeVideoDecoder.takeIf { load.current }, dvDecoderPath.takeIf { load.current }, playbackStatusNotice.takeIf { load.current },
-        phaseTimes.takeIf { load.current } ?: JSONObject(), droppedFrames, renderedFrames, bufferingCount, bufferingDurationMs,
+        phaseTimes.takeIf { load.current } ?: JSONObject(), drops, frames, buffers, bufferMs,
         duration, playbackDiagnostics, playbackHttpTrace.snapshot(playbackDiagnostics.identityJson()),
         selectedAudioStreamIndex, audioOutputLedger.current().takeIf { load.current },
     )
     val failure = PlaybackFailureStore.snapshot(playbackDiagnostics.sessionId)
-    return payload.copy(playbackFailureJson = failure,
-        diagnosticsGapJson = DiagExporter.failureGap(JSONObject(failure)).toString())
+    val stats = erika?.let {
+        JSONObject().put("engine", "erika").put("generation", load.key.generation)
+            .put("renderedFrames", frames).put("droppedFrames", drops)
+            .put("droppedFramesSupported", it.backpressureDrops != null)
+            .put("droppedFramesScope", "video_frame_backpressure_drops")
+            .put("bufferingCount", buffers).put("bufferingDurationMs", bufferMs)
+            .put("loadToFirstFrameMs", phaseTimes.opt("loadToFirstFrameMs") ?: JSONObject.NULL)
+            .toString()
+    }
+    return PlaybackDiagBundle(payload.copy(playbackFailureJson = failure,
+        diagnosticsGapJson = DiagExporter.failureGap(JSONObject(failure)).toString()), stats)
+}
+
+// The shared DiagPayload has a fixed archive entry list. Keep the extra entry local to Erika.
+internal suspend fun exportDiagnosticBundle(context: Context, bundle: PlaybackDiagBundle, kind: String): File {
+    val logs = bundle.payload
+    val stats = bundle.erikaStatsJson ?: return exportDiagnosticBundle(context, logs, kind)
+    return runInterruptible(Dispatchers.IO) {
+        val root = context.getExternalFilesDir(null) ?: context.filesDir
+        val directory = File(root, "diag").apply { mkdirs() }
+        val out = File(directory, DiagExporter.archiveName(kind))
+        val files = linkedMapOf(
+            "meta.json" to DiagExporter.withBuildIdentity(context, logs.metaJson),
+            "stats.json" to stats,
+            "playback-info.json" to logs.playbackInfoJson, "streams.json" to logs.streamsJson,
+            "tracks.json" to logs.tracksJson, "errors.json" to logs.errorsJson,
+            "playback-failure.json" to PlaybackFailureStore.forExport(context, logs.playbackFailureJson),
+            "diagnostics-gap.json" to logs.diagnosticsGapJson,
+            "app.log" to (AppLog.snapshot() + "\n" + DiagExporter.appLogTail()), "ui.txt" to logs.uiText,
+            "net.json" to NetLog.exportJson(), "pages.txt" to PageLog.tail(),
+            "anr-latest.txt" to readDiagnosticTail(File(root, "anr-latest.txt")),
+            "native-latest.txt" to readDiagnosticTail(File(root, "native-latest.txt")),
+        )
+        // Bound historical input before the shared archive writer redacts and validates JSON.
+        for (name in listOf("crash-stats.json", "last-session.json", "exit-reason.json")) {
+            val file = File(root, name)
+            val entry = if (name == "last-session.json") "lastSession.json" else name
+            files[entry] = if (!file.isFile) "{}" else file.inputStream().buffered().use { input ->
+                val bytes = ByteArray(120 * 1024 + 1)
+                var size = 0
+                while (size < bytes.size) {
+                    val count = input.read(bytes, size, bytes.size - size)
+                    if (count <= 0) break
+                    size += count
+                }
+                String(bytes, 0, size, Charsets.UTF_8)
+            }
+        }
+        File(context.filesDir, "app-prev.log").takeIf(File::isFile)?.let { files[it.name] = readDiagnosticTail(it) }
+        for (suffix in listOf("1", "2", "3", "4", "5", "latest")) {
+            val file = File(root, "crash-$suffix.txt")
+            if (file.isFile) files[file.name] = readDiagnosticTail(file)
+        }
+        if (Thread.currentThread().isInterrupted) throw InterruptedException("Diagnostic export cancelled")
+        DiagExporter.writeArchive(out, files)
+        DiagExporter.publishToDownloads(context, out)
+    }
 }

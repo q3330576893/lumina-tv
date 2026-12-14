@@ -83,6 +83,7 @@ import com.lumina.tv.data.EmbyException
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.ui.components.EmptyView
 import com.lumina.tv.ui.components.FocusSurface
+import com.lumina.tv.ui.components.FocusScale
 import com.lumina.tv.ui.components.LoadingView
 import com.lumina.tv.ui.components.PosterCard
 import com.lumina.tv.ui.theme.Accent
@@ -401,6 +402,7 @@ fun SearchScreen(
         if (unwatchedOnly) add("未看")
     }.joinToString(" · ")
 
+    val gridPadding = posterContentPadding(LuminaSize.SearchCardWidth, FocusScale.POSTER_LARGE, titleOverlay = true)
     TvFocusBoundary(entry = inputFocus, modifier = Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = TvSafeArea.vertical(28.dp)),
@@ -504,6 +506,7 @@ fun SearchScreen(
                     LazyVerticalGrid(
                         state = gridState,
                         columns = GridCells.Adaptive(LuminaSize.SearchCardWidth),
+                        contentPadding = gridPadding,
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.fillMaxSize(),
@@ -548,6 +551,7 @@ fun SearchScreen(
                 LazyVerticalGrid(
                     state = latestGridState,
                     columns = GridCells.Adaptive(LuminaSize.SearchCardWidth),
+                    contentPadding = gridPadding,
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize(),

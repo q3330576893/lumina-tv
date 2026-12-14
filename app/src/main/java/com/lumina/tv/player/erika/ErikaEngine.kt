@@ -43,12 +43,20 @@ class ErikaEngine(context: Context) {
     @Volatile private var cachedPositionMs = 0L
 
     data class Track(val id: Long, val kind: Int, val external: Boolean, val selected: Boolean,
-        val title: String?, val language: String?, val codec: String?, val channels: Int?)
+        val title: String?, val language: String?, val codec: String?, val channels: Int?,
+        val videoFps: Float? = null)
     @Volatile var tracks: List<Track> = emptyList()
         private set
-    @Volatile var buffering = false
+    internal data class BufferStats(val count: Int = 0, val durationMs: Long = 0, val startedAt: Long? = null) {
+        fun durationAt(now: Long): Long = durationMs + (startedAt?.let { (now - it).coerceAtLeast(0L) } ?: 0L)
+    }
+    @Volatile internal var bufferStats = BufferStats()
         private set
-    internal data class VideoStats(val frames: Long? = null, val decoder: String? = null, val renderer: String? = null)
+    val buffering: Boolean get() = bufferStats.startedAt != null
+    internal data class VideoStats(
+        val frames: Long? = null, val decoder: String? = null, val renderer: String? = null,
+        val backpressureDrops: Long? = null, val firstFrameAt: Long? = null,
+    )
     private val videoStats = MutableStateFlow(VideoStats())
     internal val diagnostics = videoStats.asStateFlow()
     val renderedVideoFrames: Long get() = videoStats.value.frames ?: 0L
@@ -143,7 +151,11 @@ class ErikaEngine(context: Context) {
             stats.software_video_frames > 0 && stats.hardware_video_frames == 0L -> "software"
             else -> null
         }
-        videoStats.value = VideoStats(stats.rendered_video_frames, decoder, renderer)
+        videoStats.value = VideoStats(
+            stats.rendered_video_frames, decoder, renderer,
+            backpressureDrops = stats.video_frame_backpressure_drops,
+            firstFrameAt = previous.firstFrameAt ?: now.takeIf { stats.rendered_video_frames > 0L },
+        )
     }
 
     /** True means the native open succeeded; subsequent playback failures arrive via state. */
@@ -163,7 +175,7 @@ class ErikaEngine(context: Context) {
         cachedPositionMs = 0L
         positionObserved = false
         tracks = emptyList()
-        buffering = false
+        bufferStats = BufferStats()
         videoStats.value = VideoStats()
         lastErikaDiagnostics = diagnostics
         nextDiagnosticsAt = 0L
@@ -268,9 +280,12 @@ class ErikaEngine(context: Context) {
                 if (!checkStatus(status, "tracks")) return
                 tracks = items.map { t ->
                     t.read()
+                    val fps = if (t.kind == 0 && t.frame_rate_numerator > 0 && t.frame_rate_denominator > 0) {
+                        t.frame_rate_numerator.toFloat() / t.frame_rate_denominator
+                    } else null
                     Track(t.id, t.kind, t.source == 1, t.selected.toInt() != 0,
                         t.title?.getString(0, "UTF-8"), t.language?.getString(0, "UTF-8"),
-                        t.codec?.getString(0, "UTF-8"), t.channels.takeIf { it > 0 })
+                        t.codec?.getString(0, "UTF-8"), t.channels.takeIf { it > 0 }, fps)
                 }
             } finally { items.forEach { it.read(); native().erika_track_info_free(it) } }
         }
@@ -459,6 +474,15 @@ class ErikaEngine(context: Context) {
         clock.postFrameCallback(frameCallback)
     }
 
+    // Count native edges here: both ends of a short stall can arrive in one UI poll.
+    private fun recordBuffering(active: Boolean) {
+        val previous = bufferStats
+        if (active == (previous.startedAt != null)) return
+        val now = SystemClock.elapsedRealtime()
+        bufferStats = if (active) previous.copy(count = previous.count + 1, startedAt = now)
+        else previous.copy(durationMs = previous.durationAt(now), startedAt = null)
+    }
+
     private fun drainEvents() {
         if (mutableState.value is ErikaState.Error) return
         val handle = presenter ?: return
@@ -475,10 +499,13 @@ class ErikaEngine(context: Context) {
                     cachedPositionMs = java.lang.Long.divideUnsigned(output.position_micros, 1_000L)
                     positionObserved = true
                 }
-                ErikaNative.EVENT_BUFFERING -> buffering = output.buffering.toInt() != 0
+                ErikaNative.EVENT_BUFFERING -> recordBuffering(output.buffering.toInt() != 0)
                 ErikaNative.EVENT_VIDEO_DECODER -> nextDiagnosticsAt = 0L
                 ErikaNative.EVENT_TRACKS, ErikaNative.EVENT_SELECTION -> refreshTracks()
-                ErikaNative.EVENT_ENDED -> mutableState.value = ErikaState.Ended
+                ErikaNative.EVENT_ENDED -> {
+                    recordBuffering(false)
+                    mutableState.value = ErikaState.Ended
+                }
                 ErikaNative.EVENT_ERROR -> {
                     fail(ErikaNative.takeError(library, "Erika error event (status=${output.status})"))
                     return
@@ -505,6 +532,7 @@ class ErikaEngine(context: Context) {
     }
 
     private fun fail(message: String) {
+        recordBuffering(false)
         errorMessage = message
         mutableState.value = ErikaState.Error(message)
     }

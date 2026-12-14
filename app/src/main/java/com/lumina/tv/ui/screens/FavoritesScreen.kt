@@ -30,6 +30,7 @@ import com.lumina.tv.data.FavoritesPager
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.wideImageCandidates
 import com.lumina.tv.ui.components.PosterCard
+import com.lumina.tv.ui.components.FocusScale
 import com.lumina.tv.ui.theme.Ink
 import com.lumina.tv.ui.theme.TextSub
 import kotlinx.coroutines.delay
@@ -143,7 +144,9 @@ internal fun FavoritesScreen(
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(gridColumns),
-                    contentPadding = PaddingValues(start = horizontalInset, end = horizontalInset, top = 12.dp, bottom = 160.dp),
+                    contentPadding = posterContentPadding(
+                        cardWidth, FocusScale.POSTER_LARGE, horizontalInset, top = 12.dp, bottom = 160.dp,
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                     verticalArrangement = Arrangement.spacedBy(32.dp),
                     modifier = Modifier.fillMaxSize(),

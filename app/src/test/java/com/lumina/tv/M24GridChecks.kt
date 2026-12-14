@@ -1,7 +1,11 @@
 package com.lumina.tv
 
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.lumina.tv.ui.components.FocusScale
 import com.lumina.tv.ui.screens.mediaGridCardWidth
+import com.lumina.tv.ui.screens.posterContentPadding
+import com.lumina.tv.ui.theme.PosterFocusSpec
 import com.lumina.tv.ui.theme.TvSafeArea
 import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
@@ -39,27 +43,47 @@ internal object M24GridChecks {
         }
         println("M24-1 PASS 960dp library columns=5 safe=${library.value} original=${libraryWithoutSafeArea.value}; columns=6 gap=12 safe=134.0 original=139.33333; favorites columns=6 gap=20 safe=${favorites.value} original=130.0")
 
+        // Check both sides of the max merge, including the title below the cover.
+        val height = library * 1.5f + 36.dp
+        val scale = FocusScale.DENSE_GRID
+        for (inset in listOf(0.dp, TvSafeArea.horizontal(32.dp))) {
+            val padding = posterContentPadding(library, scale, inset, top = inset, bottom = inset)
+            val side = maxOf(inset, PosterFocusSpec.gutter(library, scale))
+            check(padding.calculateLeftPadding(LayoutDirection.Ltr) == side)
+            check(padding.calculateRightPadding(LayoutDirection.Ltr) == side)
+            check(padding.calculateTopPadding() == maxOf(inset, PosterFocusSpec.gutter(height, scale, lifted = true)))
+            check(padding.calculateBottomPadding() == maxOf(inset, PosterFocusSpec.gutter(height, scale)))
+        }
+
         val home = source("HomeScreen")
-        val favoritesSource = source("FavoritesScreen")
+        val favoritesSource = source("FavoritesScreen").replace(Regex("\\s+"), " ")
+        check(home.split("LazyVerticalGrid(").size - 1 == 3 && favoritesSource.split("LazyVerticalGrid(").size - 1 == 1)
         check(home.split("val horizontalInset = TvSafeArea.horizontal(LuminaSpacing.Xxxl)").size - 1 == 2 && LuminaSpacing.Xxxl == 32.dp)
         for (columns in listOf("libraryGridColumns", "gridColumns")) {
-            val grid = home.substringAfter("val $columns = when {").substringBefore("itemsIndexed(")
+            val grid = home.substringAfter("val $columns = when {").substringBefore("itemsIndexed(").replace(Regex("\\s+"), " ")
             check("maxWidth < 1400.dp -> 5" in grid && "maxWidth < 2400.dp -> 7" in grid && "else -> 9" in grid)
             check("val cardWidth = mediaGridCardWidth(maxWidth, $columns, horizontalInset, LuminaSpacing.Md)" in grid && LuminaSpacing.Md == 12.dp)
-            check("start = horizontalInset + gutter, end = horizontalInset + gutter" in grid)
+            check("columns = GridCells.Fixed($columns)" in grid)
+            check("contentPadding = posterContentPadding( cardWidth, FocusScale.DENSE_GRID, horizontalInset," in grid)
             check("horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md)" in grid && LuminaSpacing.Md == 12.dp)
             check("verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Panel)" in grid && LuminaSpacing.Panel == 18.dp)
-            check("focusGutter(cardWidth, FocusScale.DENSE_GRID)" in grid)
+            val card = home.substringAfter("val $columns = when {").substringAfter("PosterCard(").substringBefore("onClick =")
+            check("width = cardWidth" in card && "focusScale = FocusScale.DENSE_GRID" in card)
         }
         check("val horizontalInset = TvSafeArea.horizontal(40.dp)" in favoritesSource)
         check("val cardWidth = mediaGridCardWidth(maxWidth, gridColumns, horizontalInset, 20.dp)" in favoritesSource)
-        check("PaddingValues(start = horizontalInset, end = horizontalInset, top = 12.dp, bottom = 160.dp)" in favoritesSource)
+        check("columns = GridCells.Fixed(gridColumns)" in favoritesSource)
+        check("contentPadding = posterContentPadding( cardWidth, FocusScale.POSTER_LARGE, horizontalInset, top = 12.dp, bottom = 160.dp," in favoritesSource)
         check("maxWidth < 1400.dp -> 6" in favoritesSource && "maxWidth < 2400.dp -> 9" in favoritesSource && "else -> 11" in favoritesSource)
         check("horizontalArrangement = Arrangement.spacedBy(20.dp)" in favoritesSource)
         check("verticalArrangement = Arrangement.spacedBy(32.dp)" in favoritesSource)
-        val adaptive = home.substringAfter("private fun MediaLibrary(").substringBefore("\nprivate fun ")
+        val adaptive = home.substringAfter("private fun MediaLibrary(").substringBefore("\nprivate fun ").replace(Regex("\\s+"), " ")
         check("GridCells.Adaptive(LuminaSize.LibraryCardWidth)" in adaptive && LuminaSize.LibraryCardWidth == 300.dp)
-        check("PaddingValues(horizontal = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), vertical = LuminaSpacing.Lg)" in adaptive && LuminaSpacing.HomePageInset == 34.dp && LuminaSpacing.Lg == 16.dp)
+        check(LuminaSpacing.HomePageInset == 34.dp && LuminaSize.LibraryCardHeight == 132.dp)
+        check("val libraryScale = 1.04f" in adaptive && "scaleTo = libraryScale" in adaptive)
+        check(adaptive.split("PosterFocusSpec.gutter(").size - 1 == 2)
+        check("horizontal = maxOf(TvSafeArea.horizontal(LuminaSpacing.HomePageInset), PosterFocusSpec.gutter(LuminaSize.LibraryCardWidth, libraryScale))" in adaptive)
+        check("vertical = maxOf(LuminaSpacing.Lg, PosterFocusSpec.gutter(LuminaSize.LibraryCardHeight, libraryScale, lifted = true))" in adaptive)
         check("verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Lg)" in adaptive && LuminaSpacing.Lg == 16.dp)
         check("horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Lg)" in adaptive && LuminaSpacing.Lg == 16.dp)
         check("32.dp * 2" !in home && "40.dp * 2" !in favoritesSource)

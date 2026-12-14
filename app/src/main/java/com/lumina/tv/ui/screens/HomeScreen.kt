@@ -14,6 +14,7 @@ import com.lumina.tv.ui.theme.LuminaSize
 import com.lumina.tv.ui.theme.LuminaSpacing
 import com.lumina.tv.ui.theme.LuminaStroke
 import com.lumina.tv.ui.theme.LuminaColors
+import com.lumina.tv.ui.theme.PosterFocusSpec
 import com.lumina.tv.ui.theme.TvSafeArea
 
 import com.lumina.tv.data.catchingRequest
@@ -175,7 +176,6 @@ import com.lumina.tv.ui.components.TopLightBorderSpec
 import com.lumina.tv.ui.components.topLightBorder
 import com.lumina.tv.ui.components.GlassTone
 import com.lumina.tv.ui.components.glassSurface
-import com.lumina.tv.ui.components.focusGutter
 import com.lumina.tv.ui.components.LoadingView
 import com.lumina.tv.ui.components.PosterCard
 import com.lumina.tv.ui.components.ResumeRemovalPill
@@ -1277,13 +1277,12 @@ fun HomeScreen(
                         }
                         val horizontalInset = TvSafeArea.horizontal(LuminaSpacing.Xxxl)
                         val cardWidth = mediaGridCardWidth(maxWidth, libraryGridColumns, horizontalInset, LuminaSpacing.Md)
-                        val gutter = focusGutter(cardWidth, FocusScale.DENSE_GRID)
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(libraryGridColumns),
-                            contentPadding = PaddingValues(
-                                start = horizontalInset + gutter, end = horizontalInset + gutter,
-                                top = LuminaSpacing.Md + gutter, bottom = LuminaSpacing.HomeGridBottom + gutter,
+                            contentPadding = posterContentPadding(
+                                cardWidth, FocusScale.DENSE_GRID, horizontalInset,
+                                top = LuminaSpacing.Md, bottom = LuminaSpacing.HomeGridBottom,
                             ),
                             horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md),
                             verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Panel),
@@ -1349,13 +1348,12 @@ fun HomeScreen(
                     }
                     val horizontalInset = TvSafeArea.horizontal(LuminaSpacing.Xxxl)
                     val cardWidth = mediaGridCardWidth(maxWidth, gridColumns, horizontalInset, LuminaSpacing.Md)
-                    val gutter = focusGutter(cardWidth, FocusScale.DENSE_GRID)
                     LazyVerticalGrid(
                         state = gridState,
                         columns = GridCells.Fixed(gridColumns),
-                        contentPadding = PaddingValues(
-                            start = horizontalInset + gutter, end = horizontalInset + gutter,
-                            top = LuminaSpacing.HomeContentTop + gutter, bottom = LuminaSpacing.HomeGridBottom + gutter,
+                        contentPadding = posterContentPadding(
+                            cardWidth, FocusScale.DENSE_GRID, horizontalInset,
+                            top = LuminaSpacing.HomeContentTop, bottom = LuminaSpacing.HomeGridBottom,
                         ),
                         horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md),
                         verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Panel),
@@ -2072,11 +2070,17 @@ private fun MediaLibrary(
         Column(Modifier.padding(start = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), end = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), top = LuminaSpacing.HomeContentTop, bottom = TvSafeArea.vertical(LuminaSpacing.Inline))) {
             Text("媒体库", color = TextMain, fontSize = LuminaType.PanelTitle.fontSize, fontWeight = FontWeight.Bold)
         }
+        val libraryScale = 1.04f
         LazyVerticalGrid(
             columns = GridCells.Adaptive(LuminaSize.LibraryCardWidth),
             state = gridState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = TvSafeArea.horizontal(LuminaSpacing.HomePageInset), vertical = LuminaSpacing.Lg),
+            contentPadding = PaddingValues(
+                horizontal = maxOf(TvSafeArea.horizontal(LuminaSpacing.HomePageInset),
+                    PosterFocusSpec.gutter(LuminaSize.LibraryCardWidth, libraryScale)),
+                vertical = maxOf(LuminaSpacing.Lg,
+                    PosterFocusSpec.gutter(LuminaSize.LibraryCardHeight, libraryScale, lifted = true)),
+            ),
             verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Lg),
             horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Lg),
         ) {
@@ -2092,7 +2096,7 @@ private fun MediaLibrary(
                         modifier = Modifier.width(LuminaSize.LibraryCardWidth).height(LuminaSize.LibraryCardHeight)
                             .then(cardRequester?.let { Modifier.observeHomeFocus(it, homeFocus) } ?: Modifier),
                         corner = LuminaRadius.Xl,
-                        scaleTo = 1.04f,
+                        scaleTo = libraryScale,
                         focusRequester = cardRequester,
                         onFocused = {
                             onLibraryFocused(v.id)
@@ -2630,6 +2634,21 @@ private fun HeroBackdropImage(drawable: android.graphics.drawable.Drawable) {
         contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
 }
 
+// The safe inset already contributes to clearance. Adding it twice would shrink fixed grid cells.
+internal fun posterContentPadding(
+    cardWidth: Dp, scale: Float, horizontalInset: Dp = 0.dp,
+    top: Dp = 0.dp, bottom: Dp = 0.dp, aspectRatio: Float = 1.5f, titleOverlay: Boolean = false,
+): PaddingValues {
+    // PosterCard scales the whole column, including its 36dp title when outside the cover.
+    val height = cardWidth * aspectRatio + if (titleOverlay) 0.dp else 36.dp
+    val side = maxOf(horizontalInset, PosterFocusSpec.gutter(cardWidth, scale))
+    return PaddingValues(
+        start = side, end = side,
+        top = maxOf(top, PosterFocusSpec.gutter(height, scale, lifted = true)),
+        bottom = maxOf(bottom, PosterFocusSpec.gutter(height, scale)),
+    )
+}
+
 @Composable
 private fun RowSection(
     title: String,
@@ -2667,10 +2686,10 @@ private fun RowSection(
         LazyRow(
             state = listState,
             modifier = Modifier.homeRowLiftSpace().focusGroup(),
-            contentPadding = PaddingValues(
-                start = TvSafeArea.horizontal(LuminaSpacing.PageInset) + focusGutter(width, FocusScale.POSTER_MEDIUM),
-                end = TvSafeArea.horizontal(LuminaSpacing.PageInset) + focusGutter(width, FocusScale.POSTER_MEDIUM),
+            contentPadding = posterContentPadding(
+                width, FocusScale.POSTER_MEDIUM, TvSafeArea.horizontal(LuminaSpacing.PageInset),
                 top = HomeRowLiftSpec.Lift, bottom = HomeRowLiftSpec.Lift,
+                aspectRatio = aspectRatio, titleOverlay = titleOverlay,
             ),
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {

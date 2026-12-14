@@ -14,10 +14,10 @@ import androidx.compose.ui.unit.dp
 import com.lumina.tv.ui.components.FocusScale
 import com.lumina.tv.ui.components.PosterShadowSpec
 import com.lumina.tv.ui.components.TopLightBorderSpec
-import com.lumina.tv.ui.components.focusGutter
 import com.lumina.tv.ui.components.topLightBorder
 import com.lumina.tv.ui.screens.HomeHeroSpec
 import com.lumina.tv.ui.theme.MotionSpec
+import com.lumina.tv.ui.theme.PosterFocusSpec
 import com.lumina.tv.ui.theme.enterSpring
 import com.lumina.tv.ui.theme.exitTween
 import java.io.File
@@ -159,19 +159,32 @@ object M17Checks {
         check(HomeHeroSpec.SELECTED_SCALE == 1.04f)
         check("FocusFamily.Button -> FocusSpec(1.04f," in components)
         check("FocusFamily.DetailPanel -> FocusSpec(1.02f," in components)
-        for (width in listOf(0f, 1f, 152f, 170f, 384f, 1920f)) {
+        check(PosterFocusSpec.GLOW_EXTENT == 10.dp && PosterFocusSpec.LIFT == 6.dp)
+        for (extent in listOf(0f, 1f, 152f, 170f, 384f, 1920f)) {
             for (scale in listOf(FocusScale.POSTER_LARGE, FocusScale.POSTER_MEDIUM, FocusScale.DENSE_GRID, FocusScale.ULTRA_DENSE)) {
-                val gutter = focusGutter(width.dp, scale).value
-                check(gutter.isFinite() && gutter >= ((scale - 1f) / 2f) * width + 8f)
+                // Halo scales both the card and the glow to 1.10, with 2dp safety.
+                val gutter = PosterFocusSpec.gutter(extent.dp, scale)
+                check(abs(gutter.value - (extent * 0.05f + 10f * 1.10f + 2f)) < 0.001f)
+                check(PosterFocusSpec.gutter(extent.dp, scale, lifted = true) == gutter + 6.dp)
             }
         }
-        val gutter = focusGutter(152.dp, 1.08f).value
-        check(gutter >= ((1.08 - 1) / 2) * 152 + 8)
-        val calls = mainSources().flatMap { Regex("focusGutter\\((\\w+), FocusScale\\.(\\w+)\\)").findAll(it.readText()).toList() }
-        check(calls.size == 4 && calls.count { it.groupValues[2] == "DENSE_GRID" } == 2 && calls.count { it.groupValues[2] == "POSTER_MEDIUM" } == 2)
-        check(Regex("width = cardWidth,\\s+focusScale = FocusScale.DENSE_GRID,").findAll(home).count() == 2)
-        check("focusScale = FocusScale.POSTER_MEDIUM" in home.substringAfter("private fun RowSection("))
-        println("M17-4 PASS: large=1.08 dense=1.05; medium/ultra/button/detail/Hero unchanged; focusGutter(152dp,1.08)=${gutter}dp >= 14.08dp; 4 callsites and both grid scales match")
+        val padding = block(home, "internal fun posterContentPadding(")
+        check(padding.countToken("PosterFocusSpec.gutter(") == 3)
+        check("PosterFocusSpec.gutter(cardWidth, scale)" in padding)
+        check("top = maxOf(top, PosterFocusSpec.gutter(height, scale, lifted = true))" in padding)
+        check("bottom = maxOf(bottom, PosterFocusSpec.gutter(height, scale))" in padding)
+
+        val row = block(home, "private fun RowSection(").replace(Regex("\\s+"), " ")
+        check("contentPadding = posterContentPadding( width, FocusScale.POSTER_MEDIUM, TvSafeArea.horizontal(LuminaSpacing.PageInset)" in row)
+        check("aspectRatio = aspectRatio, titleOverlay = titleOverlay" in row.substringBefore("PosterCard("))
+        check("focusScale = FocusScale.POSTER_MEDIUM" in row.substringAfter("PosterCard("))
+
+        val search = source("ui/screens/SearchScreen.kt")
+        check("focusScale: Float = FocusScale.POSTER_LARGE" in poster)
+        check("val gridPadding = posterContentPadding(LuminaSize.SearchCardWidth, FocusScale.POSTER_LARGE, titleOverlay = true)" in search)
+        val searchGrids = search.split("LazyVerticalGrid(").drop(1)
+        check(searchGrids.size == 2 && searchGrids.all { "contentPadding = gridPadding" in it })
+        println("M17-4 PASS: poster presets reserve scaled 10dp glow and 6dp top lift, shared padding for home row and both search grids")
     }
 
     private fun performanceContract() {

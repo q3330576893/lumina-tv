@@ -14,6 +14,11 @@ private var PlayerController.erikaFallbackAttempted: Boolean
     set(value) { erikaInitializationFailed = value }
 
 internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarget, generation: Int) {
+    renderedFrames = 0L
+    droppedFrames = 0L
+    bufferingCount = 0
+    bufferingDurationMs = 0L
+    bufferingStartedAt = 0L
     val path = checkNotNull(currentPath).copy(engine = "erika")
     fun fallbackFromErika(detail: String, reason: PlaybackFailureReason = PlaybackFailureReason.INITIALIZATION) {
         if (erikaFallbackAttempted || firstFrameRendered || reloadPending || !isCurrentLoad(generation) ||
@@ -46,7 +51,11 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
         fallbackFromErika("播放画面未就绪", PlaybackFailureReason.SURFACE)
         return
     }
-    val backend = ErikaPlayerController(context, generation, desiredPlaying = { desiredPlaying }, onOpened = { owner ->
+    val backend = ErikaPlayerController(context, generation, desiredPlaying = { desiredPlaying }, onVideoFrameRate = { output, fps ->
+        if (isCurrentLoad(generation) && !reloadPending && activeEngine == "erika" && currentSurface === output) {
+            matchDisplayFrameRate(output, fps)
+        }
+    }, onOpened = { owner ->
         if (erikaBackend === owner && isCurrentLoad(generation) && !reloadPending) {
             if (!firstFrameRendered) launchLoadWork {
                 delay(ERIKA_FIRST_FRAME_TIMEOUT_MS)
@@ -70,17 +79,18 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
             state.subtitleNotice?.let { playbackStatusNotice = it }
             if (state.ready && readyAt == 0L) {
                 readyAt = now
-                phaseTimes.put("loadToReadyMs", now - loadStartedAt)
+                phaseTimes.put("loadToReadyMs", (now - owner.openStartedAt).coerceAtLeast(0L))
             }
-            val audioOnly = target.source.streams.none { it.type == "Video" }
+            val audioOnly = target.source.streams.none { it.type == "Video" } && state.tracks.none { it.kind == 0 }
             if (!firstFrameRendered && (state.renderedFrames > 0 || audioOnly && state.ready)) {
                 firstFrameRendered = true
                 initialLoadPending = false
-                firstFrameAt = now
+                firstFrameAt = state.firstFrameAt ?: now
                 firstFrameRecovery.frame(firstFrameRecovery.observation, now)
                 onTimelineFirstFrame(target, now)
-                phaseTimes.put("loadToFirstFrameMs", now - loadStartedAt).put("firstFrameMs", now - loadStartedAt)
-                    .put("readyToFirstFrameMs", (now - readyAt).coerceAtLeast(0))
+                val latency = (firstFrameAt - owner.openStartedAt).coerceAtLeast(0L)
+                phaseTimes.put("loadToFirstFrameMs", latency).put("firstFrameMs", latency)
+                    .put("readyToFirstFrameMs", (firstFrameAt - readyAt).coerceAtLeast(0L))
                 playbackDiagnostics.identity?.let { playbackDiagnostics.firstFrame(it, now,
                     if (audioOnly) "Erika.audio-only READY" else "Erika.rendered_video_frames") }
             }
@@ -88,6 +98,12 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
             observeTimelinePosition(target, owner.observedPositionMs(), state.durationMs, android.os.SystemClock.elapsedRealtime())
             isPlaying = state.playing && !state.buffering
             updateStalled(state.buffering && !state.ended && state.error == null)
+            // updateStalled also counts UI stalls (including opening). Use native per-load counters for Erika.
+            renderedFrames = state.renderedFrames
+            droppedFrames = state.backpressureDrops ?: 0L
+            bufferingCount = state.bufferStats.count
+            bufferingDurationMs = state.bufferStats.durationMs
+            bufferingStartedAt = state.bufferStats.startedAt ?: 0L
             updateLoading(state.buffering)
             if (state.error != null) {
                 if (!firstFrameRendered) {

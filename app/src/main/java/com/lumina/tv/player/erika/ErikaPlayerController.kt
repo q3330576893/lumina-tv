@@ -3,6 +3,7 @@ package com.lumina.tv.player.erika
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Surface
 import com.lumina.tv.player.LoadIdentity
 import com.lumina.tv.player.LoadScopedIo
@@ -16,6 +17,7 @@ internal class ErikaPlayerController(
     private val context: Context,
     val generation: Int,
     private val desiredPlaying: () -> Boolean,
+    private val onVideoFrameRate: (Surface, Float) -> Unit,
     private val onOpened: (ErikaPlayerController) -> Unit,
     private val onState: (ErikaPlayerController, State) -> Unit,
 ) {
@@ -28,6 +30,9 @@ internal class ErikaPlayerController(
         val durationMs: Long = -1,
         val error: String? = null,
         val renderedFrames: Long = 0,
+        val backpressureDrops: Long? = null,
+        val bufferStats: ErikaEngine.BufferStats = ErikaEngine.BufferStats(),
+        val firstFrameAt: Long? = null,
         val tracks: List<ErikaEngine.Track> = emptyList(),
         val subtitleNotice: String? = null,
     )
@@ -120,6 +125,9 @@ internal class ErikaPlayerController(
         }
     }
     private var attachedSurface: Surface? = null
+    private var matchedFps: Float? = null
+    var openStartedAt = 0L
+        private set
     var state = State()
         private set
     private val poll = object : Runnable {
@@ -132,6 +140,7 @@ internal class ErikaPlayerController(
     init { PlayerLifecycle.registry.created(this, "erika", "playback:$generation") }
 
     fun open(url: String, headers: Map<String, String>, startPositionMs: Long) {
+        openStartedAt = SystemClock.elapsedRealtime()
         handler.post(poll)
         io.submit({ engine.open(url, headers, startPositionMs) }) { result ->
             opened = result.getOrDefault(false)
@@ -151,17 +160,29 @@ internal class ErikaPlayerController(
     fun publish() {
         if (closed.get()) return
         val native = engine.state.value
-        updateMappings(engine.tracks)
+        val tracks = engine.tracks
+        val video = engine.diagnostics.value
+        val buffers = engine.bufferStats
+        updateMappings(tracks)
         state = State(
             ready = native == ErikaState.Playing || native == ErikaState.Paused || native == ErikaState.Ended,
             playing = native == ErikaState.Playing,
-            buffering = engine.buffering || native == ErikaState.Opening || (!opened && native == ErikaState.Idle),
+            buffering = buffers.startedAt != null || native == ErikaState.Opening || (!opened && native == ErikaState.Idle),
             ended = native == ErikaState.Ended,
             positionMs = engine.positionMs(), durationMs = engine.durationMs(),
             error = (native as? ErikaState.Error)?.message,
-            renderedFrames = engine.renderedVideoFrames, tracks = engine.tracks, subtitleNotice = subtitleNotice,
+            renderedFrames = video.frames ?: 0L, backpressureDrops = video.backpressureDrops,
+            firstFrameAt = video.firstFrameAt, bufferStats = buffers, tracks = tracks, subtitleNotice = subtitleNotice,
         )
         onState(this, state)
+        if (closed.get() || state.renderedFrames == 0L || state.ended || state.error != null) return
+        val surface = attachedSurface?.takeIf { it.isValid } ?: return
+        val track = tracks.firstOrNull { it.kind == 0 && it.selected } ?: tracks.singleOrNull { it.kind == 0 }
+        val fps = track?.videoFps ?: return
+        if (matchedFps != fps) {
+            onVideoFrameRate(surface, fps)
+            matchedFps = fps
+        }
     }
     private fun command(action: () -> Unit) {
         if (!opened || closed.get()) return
@@ -199,6 +220,7 @@ internal class ErikaPlayerController(
     fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0): Boolean {
         if (closed.get()) return false
         if (attachedSurface === surface) return true
+        matchedFps = null
         attachedSurface = surface
         if (engine.setSurface(surface)) return true
         state = state.copy(buffering = false, renderedFrames = engine.renderedVideoFrames,
