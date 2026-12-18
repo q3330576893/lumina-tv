@@ -110,7 +110,7 @@ class Prefs internal constructor(
             }
             edit.remove("end_skip_seconds").apply()
         }
-        val obsoleteKeys = listOf("dv_p7_use_mpv", "anime4k_mode", "dev_erika_enabled", "stream_proxy_enabled")
+        val obsoleteKeys = listOf("dv_p7_use_mpv", "anime4k_mode", "dev_erika_enabled")
         val engine = sp.getString("engine", "auto")
         val normalized = normalizedEngine(engine)
         if (engine != normalized || obsoleteKeys.any(sp::contains)) {
@@ -252,6 +252,10 @@ class Prefs internal constructor(
     var declareDtsDirectPlay: Boolean
         get() = sp.getBoolean("declare_dts_direct_play", false)
         set(v) = sp.edit().putBoolean("declare_dts_direct_play", v).apply()
+
+    var streamProxyEnabled: Boolean
+        get() = sp.getBoolean("stream_proxy_enabled", false)
+        set(v) = sp.edit().putBoolean("stream_proxy_enabled", v).apply()
 
     val baseUrl: String
         get() = sessionStore.read(migrate = false)?.baseUrl ?: if (sessionStore.hasRecord())

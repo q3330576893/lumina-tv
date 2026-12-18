@@ -1,5 +1,6 @@
 package com.lumina.tv.diag
 
+import com.lumina.tv.AppRuntime
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -24,10 +25,17 @@ object NetLog {
 
     fun tail(): String = recentRequests().toString(2)
 
-    fun exportJson(): String =
-        JSONObject()
+    fun exportJson(): String {
+        val stats = AppRuntime.streamCacheStats()
+        return JSONObject()
+            .put("proxyEnabled", AppRuntime.prefs?.streamProxyEnabled == true)
+            .put("bytesFromCache", stats?.bytesFromCache ?: 0L)
+            .put("bytesFromUpstream", stats?.bytesFromUpstream ?: 0L)
+            .put("hitCount", stats?.hitCount ?: 0L)
+            .put("missCount", stats?.missCount ?: 0L)
             .put("records", recentRequests())
             .toString(2)
+    }
 }
 
 object PageLog {

@@ -208,7 +208,19 @@ internal fun PlayerController.loadSource(
             if (!isCurrentLoad(generation)) { PageLog.add("stale callback dropped gen=$generation/cur=$sessionGeneration"); return@launch }
             if (reloadPending || !loadCoordinator.resolveSource(generation, resolvedTarget.source.id)) return@launch
             val targetIsHls = resolvedTarget.url.contains(".m3u8", ignoreCase = true)
-            val target = resolvedTarget
+            val useProxy = AppRuntime.prefs?.streamProxyEnabled == true &&
+                resolvedTarget.mode != PlaybackMode.Transcode && !targetIsHls
+            val playUrl = if (useProxy) runCatching {
+                val proxy = AppRuntime.streamProxy
+                val sessionId = "${playbackDiagnostics.sessionId}-$generation"
+                val url = proxy.register(sessionId, resolvedTarget.url, resolvedTarget.headers)
+                // Playback outlives preparation. Replacement and disposal both cancel loadWork.
+                loadWork.invokeOnCompletion { runCatching { proxy.unregister(sessionId) } }
+                url
+            }.getOrDefault(resolvedTarget.url) else resolvedTarget.url
+            // Cached negotiation is reusable; the playback URL and measurements belong to this load only.
+            val target = resolvedTarget.copy(url = playUrl,
+                negotiationDiagnostics = JSONObject(resolvedTarget.negotiationDiagnostics.toString()))
             phaseTimes.put("compatMappingMs", android.os.SystemClock.elapsedRealtime() - playStartAt)
             details.acceptTarget(target)
             currentTarget = target
