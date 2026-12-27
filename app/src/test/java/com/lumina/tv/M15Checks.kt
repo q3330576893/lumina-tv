@@ -1,7 +1,16 @@
 package com.lumina.tv
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntOffset
+import com.lumina.tv.data.DynamicRangePref
+import com.lumina.tv.data.MediaSource
+import com.lumina.tv.data.MediaStream
+import com.lumina.tv.data.SourceStrategy
+import com.lumina.tv.ui.screens.compactVersionSummary
+import com.lumina.tv.ui.screens.detailTrackSource
+import com.lumina.tv.ui.screens.versionSummaryOffset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Brush
@@ -25,7 +34,8 @@ object M15Checks {
         posterOwnership()
         singleLayerChips()
         pickerLayout()
-        println("M15 PASS items=3: clipped poster glow, single-layer chips, independent bounded scrolling picker; focus preserved")
+        versionSummary()
+        println("M15 PASS clipped poster glow, single-layer chips, bounded scrolling picker and version summary")
     }
 
     private fun posterDrawIsolation() {
@@ -94,6 +104,52 @@ object M15Checks {
         check("FilterChip(\"收藏\", favoritesOnly)" in search && "FilterChip(\"未看\", unwatchedOnly)" in search)
         check("FilterChip(entry.take(12), false," in search)
         println("M15-2 SOURCE PASS: type/favorites/unwatched/recent searches share FilterChip with unchanged geometry")
+    }
+
+    private fun versionSummary() {
+        val video = MediaStream(0, "Video", "hevc", null, null, true, false, null,
+            width = 1920, height = 1080, videoRangeType = "HDR10")
+        fun sourceWith(stream: MediaStream) = MediaSource("hd", "hidden title", "mkv", true, true,
+            listOf(stream, video.copy(type = "Audio", channels = 8, title = "Atmos")), size = 9_000_000_000L)
+        val hd = sourceWith(video)
+        val dv = sourceWith(video.copy(width = 3840, height = 2160, videoRangeType = "DoViWithHDR10Plus")).copy(id = "dv")
+        check(compactVersionSummary(hd) == "1080p · HDR10")
+        check(compactVersionSummary(dv) == "4K · Dolby Vision")
+        check(compactVersionSummary(sourceWith(video.copy(videoRangeType = "DV"))) == "1080p · Dolby Vision")
+        check(compactVersionSummary(sourceWith(video.copy(dvProfile = 8, title = "Atmos HDR10+"))) == "1080p · Dolby Vision")
+        for (hdr in listOf("HDR10+", "HDR10Plus")) {
+            check(compactVersionSummary(sourceWith(video.copy(videoRangeType = hdr))) == "1080p · HDR10+")
+        }
+        check(compactVersionSummary(sourceWith(video.copy(videoRangeType = "SDR"))) == "1080p")
+        check(compactVersionSummary(sourceWith(video.copy(width = 3840, height = 1600))) == "4K · HDR10")
+        check(compactVersionSummary(sourceWith(video.copy(width = null, height = null, videoRangeType = null))) == null)
+        check(compactVersionSummary(hd.copy(streams = emptyList(), resolution = "1080P")) == "1080p")
+        check(compactVersionSummary(hd.copy(streams = emptyList(), resolution = "hidden title 2GB")) == null)
+        check(compactVersionSummary(null) == null)
+        val strategy = SourceStrategy(dynamicRange = DynamicRangePref.DOLBY_VISION)
+        check(detailTrackSource(listOf(hd, dv), null, strategy) == dv)
+        check(detailTrackSource(listOf(hd, dv), "", strategy) == dv)
+        check(detailTrackSource(listOf(hd, dv), hd.id, strategy) == hd)
+        check(detailTrackSource(emptyList(), null, strategy) == null)
+
+        val row = Rect(80f, 100f, 480f, 152f)
+        fun offset(bounds: Rect, width: Int = 960) = versionSummaryOffset(bounds, width, 540, 144, 36, 48, 27, 36)
+        check(offset(row) == IntOffset(516, 108))
+        check(offset(row, 640).x == 640 - 48 - 144)
+        check(offset(row.translate(0f, -125f)).y == 27)
+        check(offset(row.translate(0f, 400f)).y == 540 - 27 - 36)
+
+        val detail = source("ui/screens/DetailScreen.kt")
+        val sheet = functionBlock(detail, "private fun TrackSheet(")
+        val overlay = functionBlock(detail, "private fun VersionSummaryOverlay(")
+        check("onGloballyPositioned" in sheet && "boundsInRoot()" in sheet)
+        check("TvSafeArea.Horizontal" in sheet && "TvSafeArea.Vertical" in sheet)
+        check("VersionSummaryOverlay(" in sheet && "VersionSummaryOverlay(" !in functionBlock(sheet, "Column("))
+        check("GlassPanel(" in overlay && "maxLines = 1" in overlay && overlay.countToken("Text(") == 1)
+        check(listOf("FocusRequester", "focusable", "FocusSurface", "onKeyEvent", "pointerInput", "clickable",
+            "Popup(", "Dialog(", "SpecBadge(", "displayLabel", "audioStreams", "liquidGlass(").none { it in overlay })
+        check("slideInHorizontally(tween(180" in overlay && "fadeIn(tween(180" in overlay && "fadeOut(tween(120))" in overlay)
+        check(detail.countToken(".liquidGlass(") == 2)
     }
 
     private fun pickerLayout() {

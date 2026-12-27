@@ -24,6 +24,8 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import com.lumina.tv.ui.theme.enterSpring
@@ -43,6 +45,7 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -97,6 +100,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -118,7 +122,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.foundation.layout.aspectRatio
@@ -146,6 +157,10 @@ import com.lumina.tv.data.MdblistClient
 import com.lumina.tv.data.MediaPerson
 import com.lumina.tv.data.MediaSource
 import com.lumina.tv.data.MediaStream
+import com.lumina.tv.data.SourceStrategy
+import com.lumina.tv.data.chooseSource
+import com.lumina.tv.data.mediaResolutionLabel
+import com.lumina.tv.data.toSourceOption
 import com.lumina.tv.data.PlayableItemRequestGate
 import com.lumina.tv.data.bucketOf
 import com.lumina.tv.data.sameRegionBonus
@@ -484,7 +499,6 @@ fun DetailScreen(
     var showSourceMenu by remember { mutableStateOf(false) }
     var sourceMenuWasOpen by remember { mutableStateOf(false) }
     var sourceMenuFromSettings by remember(id, client) { mutableStateOf(false) }
-    var versionAutoPopupArmed by remember(id, client) { mutableStateOf(true) }
     var requestedSourceId by remember(id, client) { mutableStateOf(AppRuntime.prefs?.lastSourceFor(id)) }
     val selectedSourceId = requestedSourceId?.takeIf { selected -> sources.any { it.id == selected } }
     val selectedSourceLabel = sources.firstOrNull { it.id == selectedSourceId }?.displayLabel ?: "自动选择"
@@ -503,7 +517,10 @@ fun DetailScreen(
     var pickerOptions by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
     var pickerCurrentKey by remember { mutableStateOf<String?>(null) }
     var pickerAction by remember { mutableStateOf<(String) -> Unit>({}) }
-    val trackSource = sources.firstOrNull { it.id == selectedSourceId } ?: sources.firstOrNull()
+    val sourceStrategy = AppRuntime.prefs?.sourceStrategy ?: SourceStrategy()
+    val trackSource = remember(sources, selectedSourceId, sourceStrategy) {
+        detailTrackSource(sources, selectedSourceId, sourceStrategy)
+    }
     var selectedAudioIndex by remember(id, trackSource) { mutableStateOf(AppRuntime.prefs?.audioTrackFor(id, trackSource)) }
     var selectedSubtitleKey by remember(id, trackSource) { mutableStateOf(
         AppRuntime.prefs?.subtitlePreferenceFor(id, trackSource)?.let {
@@ -1730,24 +1747,23 @@ fun DetailScreen(
         if (showTrackSheet && it0 != null) {
             // it0 is immutable and smart-cast by the sheet guard.
             val currentItem = it0
-            val activeSource = sources.firstOrNull { it.id == selectedSourceId } ?: sources.firstOrNull()
-            TrackSheet(onDismiss = { showTrackSheet = false; versionAutoPopupArmed = true }) {
+            val activeSource = trackSource
+            var versionRowFocused by remember { mutableStateOf(false) }
+            val summary = remember(activeSource, sourcesLoading) {
+                if (sourcesLoading) null else compactVersionSummary(activeSource)
+            }
+            TrackSheet(
+                onDismiss = { showTrackSheet = false },
+                versionSummary = summary,
+                versionFocused = versionRowFocused && !showSourceMenu && !sourceMenuFromSettings,
+            ) { versionAnchor ->
                 GlassPanel(Modifier.fillMaxWidth(), corner = LuminaRadius.Md) {
                     Column(Modifier.padding(LuminaSpacing.Inline)) {
                         SettingRow("版本", selectedSourceLabel, enabled = sources.isNotEmpty(),
+                            modifier = versionAnchor,
                             focusRequester = versionRowFocus,
-                            onFocused = {
-                                if (sources.size > 1 && !showSourceMenu && versionAutoPopupArmed) {
-                                    versionAutoPopupArmed = false
-                                    sourceMenuFromSettings = true
-                                    showSourceMenu = true
-                                }
-                            },
-                            onFocusChanged = { focused ->
-                                if (!focused && !showSourceMenu && !sourceMenuFromSettings) versionAutoPopupArmed = true
-                            },
+                            onFocusChanged = { versionRowFocused = it },
                         ) {
-                            versionAutoPopupArmed = false
                             sourceMenuFromSettings = true
                             showSourceMenu = true
                         }
@@ -1985,13 +2001,13 @@ private fun PickerDialog(
 @Composable
 private fun SettingRow(
     label: String, value: String, enabled: Boolean = true,
+    modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
-    onFocused: (() -> Unit)? = null,
     onFocusChanged: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    FocusSurface(Modifier.fillMaxWidth().height(LuminaSize.LargeControlHeight), corner = LuminaRadius.Control, scaleTo = 1f, enabled = enabled, onClick = onClick,
-        focusRequester = focusRequester, onFocused = onFocused, onFocusChanged = onFocusChanged) { focused ->
+    FocusSurface(modifier.fillMaxWidth().height(LuminaSize.LargeControlHeight), corner = LuminaRadius.Control, scaleTo = 1f, enabled = enabled, onClick = onClick,
+        focusRequester = focusRequester, onFocusChanged = onFocusChanged) { focused ->
         Row(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.Control)).padding(horizontal = LuminaSpacing.Content), verticalAlignment = Alignment.CenterVertically) {
             Text("$label：$value", color = if (enabled) TextMain else TextSub.copy(alpha = 0.65f), fontSize = LuminaType.BodySmall.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("›", color = if (enabled) Accent else TextSub.copy(alpha = 0.5f), fontSize = LuminaType.Heading.fontSize)
@@ -2203,13 +2219,39 @@ private fun tagBadges(tags: List<String>): List<MediaBadge> = tags.mapNotNull { 
     }
 }.distinct()
 
+internal fun detailTrackSource(
+    sources: List<MediaSource>, selectedSourceId: String?, strategy: SourceStrategy,
+): MediaSource? {
+    if (sources.isEmpty()) return null
+    sources.firstOrNull { !selectedSourceId.isNullOrBlank() && it.id == selectedSourceId }?.let { return it }
+    val options = sources.mapIndexed { index, source -> source.toSourceOption(index) }
+    return sources[chooseSource(options, strategy).index]
+}
+
+private val resolutionOnly = Regex("""(?i)(?:\d{1,2}K|\d{3,4}p|\d{2,5}×\d{2,5}|\d{2,5}px 宽)""")
+
+internal fun compactVersionSummary(source: MediaSource?): String? {
+    if (source == null) return null
+    val video = source.streams.firstOrNull { it.type.equals("Video", true) }
+    val resolution = (mediaResolutionLabel(video?.width, video?.height) ?: source.resolution)
+        ?.substringBefore(" · ")?.trim()?.takeIf(resolutionOnly::matches)?.replace('P', 'p')
+    val badges = video?.let { videoBadges(it, null) }.orEmpty()
+    val range = when {
+        MediaBadge.DolbyVision in badges || MediaBadge.AtmosDolbyVision in badges -> "Dolby Vision"
+        MediaBadge.Hdr10Plus in badges -> "HDR10+"
+        MediaBadge.Hdr10 in badges -> "HDR10"
+        else -> null
+    }
+    return listOfNotNull(resolution, range).joinToString(" · ").ifBlank { null }
+}
+
 private fun videoBadges(stream: MediaStream, audio: MediaStream?): List<MediaBadge> = buildList {
     val range = normalizeMediaTag(stream.videoRangeType)
     val profile = normalizeMediaTag(stream.profile)
     val display = normalizeMediaTag(stream.displayTitle)
     val title = normalizeMediaTag(stream.title)
     val rangeIsDolbyVision = range in setOf(
-        "DOVI", "DOVIWITHHDR10", "DOVIWITHHDR10PLUS", "DOVIWITHHLG", "DOVIWITHSDR",
+        "DV", "DOVI", "DOVIWITHHDR10", "DOVIWITHHDR10PLUS", "DOVIWITHHLG", "DOVIWITHSDR",
         "DOVIWITH", "DOVIWITHHDR10PLUS", "DOLBYVISION", "DOVIINVALID",
     ) || range.startsWith("DOVI")
     val profileIsDolbyVision = stream.dvProfile?.let { it > 0 } == true ||
@@ -2249,7 +2291,7 @@ private fun videoBadges(stream: MediaStream, audio: MediaStream?): List<MediaBad
 }
 
 private fun normalizeMediaTag(value: String?): String = value.orEmpty()
-    .uppercase()
+    .uppercase().replace("HDR10+", "HDR10PLUS")
     .filter(Char::isLetterOrDigit)
 
 private fun videoResolution(source: MediaSource, stream: MediaStream?): String? = when {
@@ -2284,12 +2326,31 @@ private fun formatMediaSize(bytes: Long): String = when {
 @Composable
 private fun TrackSheet(
     onDismiss: () -> Unit,
-    content: @Composable () -> Unit,
+    versionSummary: String?,
+    versionFocused: Boolean,
+    content: @Composable (Modifier) -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(LuminaColors.BackgroundDialogScrim), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(LuminaColors.BackgroundDialogScrim), contentAlignment = Alignment.Center) {
+            var anchor by remember { mutableStateOf<Rect?>(null) }
+            val density = LocalDensity.current
+            val textMeasurer = rememberTextMeasurer()
+            val textSize = versionSummary?.let { textMeasurer.measure(it, style = LuminaType.Body, maxLines = 1).size }
+            val safeWidth = (maxWidth - TvSafeArea.Horizontal * 2).coerceAtLeast(0.dp)
+            val safeHeight = (maxHeight - TvSafeArea.Vertical * 2).coerceAtLeast(0.dp)
+            val summaryWidth = with(density) {
+                minOf((textSize?.width ?: 0).toDp() + LuminaSpacing.Md * 2, safeWidth * 0.4f)
+            }
+            val summaryHeight = with(density) {
+                minOf((textSize?.height ?: 0).toDp() + LuminaSpacing.Sm * 2, safeHeight)
+            }
+            // Reserve the same space on and off focus. Shift only as far as needed on narrow TVs.
+            val reserve = if (textSize == null) 0.dp else summaryWidth + LuminaSpacing.Md
+            val sheetWidth = minOf(LuminaSize.DialogMaxWidth, safeWidth - reserve + LuminaSpacing.Xxl * 2)
+            val sideSpace = (maxWidth - sheetWidth) / 2 + LuminaSpacing.Xxl - TvSafeArea.Horizontal
+            val shift = (reserve - sideSpace).coerceIn(0.dp, sideSpace.coerceAtLeast(0.dp))
             Column(
-                Modifier.widthIn(max = LuminaSize.DialogMaxWidth).fillMaxWidth().padding(LuminaSpacing.Xxl)
+                Modifier.absoluteOffset(x = -shift).width(sheetWidth).padding(LuminaSpacing.Xxl)
                     // M33C 保留 20.dp：阴影/模糊效果参数不属于本单四类；原样保留。
                     .shadow(20.dp, RoundedCornerShape(LuminaRadius.Xl))
                     .clip(RoundedCornerShape(LuminaRadius.Xl))
@@ -2299,7 +2360,7 @@ private fun TrackSheet(
                 verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact),
             ) {
                 Text("播放设置", color = TextMain, fontSize = LuminaType.Title.fontSize, fontWeight = FontWeight.SemiBold)
-                content()
+                content(Modifier.onGloballyPositioned { anchor = it.boundsInRoot() })
                 Spacer(Modifier.height(LuminaSpacing.Xxs))
                 FocusSurface(Modifier.fillMaxWidth().height(LuminaSize.MenuRowHeight), corner = LuminaRadius.Dialog, requestFocus = true, onClick = onDismiss) { focused ->
                     Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundSubtle, RoundedCornerShape(LuminaRadius.Dialog)), contentAlignment = Alignment.Center) {
@@ -2307,6 +2368,48 @@ private fun TrackSheet(
                     }
                 }
             }
+            val row = anchor
+            if (row != null && versionSummary != null && summaryWidth > 0.dp && summaryHeight > 0.dp) {
+                val position = with(density) {
+                    versionSummaryOffset(
+                        row, constraints.maxWidth, constraints.maxHeight,
+                        summaryWidth.roundToPx(), summaryHeight.roundToPx(),
+                        TvSafeArea.Horizontal.roundToPx(), TvSafeArea.Vertical.roundToPx(),
+                        (LuminaSpacing.Inline + LuminaSpacing.Panel + LuminaSpacing.Md).roundToPx(),
+                    )
+                }
+                VersionSummaryOverlay(
+                    versionSummary, versionFocused,
+                    Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset { position }.size(summaryWidth, summaryHeight),
+                )
+            }
+        }
+    }
+}
+
+internal fun versionSummaryOffset(
+    row: Rect, screenWidth: Int, screenHeight: Int, width: Int, height: Int,
+    safeX: Int, safeY: Int, gap: Int,
+): IntOffset = IntOffset(
+    (row.right.roundToInt() + gap).coerceIn(safeX, (screenWidth - safeX - width).coerceAtLeast(safeX)),
+    (row.center.y - height / 2f).roundToInt().coerceIn(safeY, (screenHeight - safeY - height).coerceAtLeast(safeY)),
+)
+
+@Composable
+private fun VersionSummaryOverlay(summary: String, visible: Boolean, modifier: Modifier) {
+    val distance = with(LocalDensity.current) { LuminaSpacing.Compact.roundToPx() }
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(180, easing = LinearOutSlowInEasing)) +
+            slideInHorizontally(tween(180, easing = LinearOutSlowInEasing)) { -distance },
+        exit = fadeOut(tween(120)),
+    ) {
+        GlassPanel(Modifier.fillMaxSize(), corner = LuminaRadius.Sm) {
+            Text(
+                summary, modifier = Modifier.align(Alignment.Center).padding(horizontal = LuminaSpacing.Md),
+                style = LuminaType.Body, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

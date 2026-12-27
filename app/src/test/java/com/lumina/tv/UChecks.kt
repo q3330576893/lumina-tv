@@ -117,6 +117,16 @@ object UChecks {
         check(".heightIn(max = maxHeight * 0.8f)" in picker)
         check(".weight(1f, fill = false).verticalScroll(rememberScrollState()).focusGroup()" in picker)
         check("down = pickerNeighbor(index, 1, entries.size)?.let(entryFocuses::get) ?: FocusRequester.Cancel" in detail)
+        val version = detail.substringAfter("SettingRow(\"版本\"").substringBefore("val audioTracks =")
+        check("versionAutoPopupArmed" !in detail && "onFocused =" !in version)
+        check("onFocusChanged = { versionRowFocused = it }" in version)
+        check("if (sourcesLoading) null else compactVersionSummary(activeSource)" in detail)
+        check("versionFocused = versionRowFocused && !showSourceMenu && !sourceMenuFromSettings" in detail)
+        check(Regex("""\)\s*\{\s*sourceMenuFromSettings = true\s+showSourceMenu = true\s*}""").containsMatchIn(version))
+        check(detail.split("showSourceMenu = true").size == 3 && detail.split("sourceMenuFromSettings = true").size == 2)
+        check("onUpFromFirst = if (sourceMenuFromSettings) ({ showSourceMenu = false }) else null" in detail)
+        check("if (sourceMenuFromSettings && showTrackSheet) versionRowFocus.requestTvFocus()" in detail)
+        check("selectSource(sid)" in detail && "else if (sourceMenuWasOpen)" in detail)
         println("B14 PASS U7/U8/U9: speed focus exit, loaded and retryable season pages, scrollable bounded version focus")
     }
 
