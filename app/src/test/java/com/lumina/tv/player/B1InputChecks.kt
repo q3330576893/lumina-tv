@@ -64,7 +64,7 @@ internal object B1InputChecks {
         check("onDispose { activity.volumeControlStream = previousStream }" in source)
         val root = (if (File("src/main").isDirectory) File(".") else File("app")).resolve("src/main/java/com/lumina/tv")
         check("volume = 1f" in source)
-        check("backend.setVolumePercent(100)" in root.resolve("ui/screens/player/PlayerControllerErika.kt").readText())
+        check("backend.setVolumePercent(100)" in source)
         check("player_volume" !in root.resolve("data/Prefs.kt").readText())
         check("PlayerVolumeOsd" !in source && "playerVolumePercent" !in source && "setPlayerVolume" !in source)
         check(!source.contains("if ((!controlsVisible || seekHoldDirection"))

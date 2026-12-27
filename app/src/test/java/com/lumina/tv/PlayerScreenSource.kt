@@ -9,6 +9,7 @@ internal fun playerScreenSource(): String {
     val units = listOf(
         "player/PlayerController.kt",
         "player/PlayerControllerMedia3.kt",
+        "player/PlayerControllerErika.kt",
         "player/PlayerControllerDiagnostics.kt",
         "player/PlayerControllerTimeline.kt",
         "player/PlayerControllerRecovery.kt",
@@ -30,6 +31,7 @@ internal fun playerScreenSource(): String {
         "player/PlayerEpisodePrompts.kt",
         "player/PlayerControlsOverlay.kt",
         "player/PlayerQuickPanel.kt",
+        "player/PlayerOptionsMenu.kt",
         "player/PlayerTrackMenus.kt",
         "player/PlayerProgressBar.kt",
         "PlayerSupport.kt",
