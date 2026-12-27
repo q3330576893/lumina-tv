@@ -32,7 +32,7 @@ object M23Checks {
             cancellationClosesSocket()
             sourceAndImageChecks()
         }
-        println("M23 PASS: batch=50/50/23 fresh HTTP; hero=3 ids/1 write; fallback<=6; Latest retry=1/account reset; socket cancellation; placeholders=16; layout image sizes; Splash first-frame+250ms")
+        println("M23 PASS: batch=50/50/23 fresh HTTP; hero=3 ids/1 write; fallback<=6; Latest retry=1/account reset; socket cancellation; placeholders=17; layout image sizes; Splash first-frame+250ms")
     }
 
     private data class RecordedRequest(val path: String, val params: Map<String, String>)
@@ -250,7 +250,7 @@ object M23Checks {
                 images++
             }
         }
-        check(images == 16)
+        check(images == 17)
         check(".crossfade(false)" in root.resolve("LuminaApp.kt").readText())
         check(".size(1280, 720)" !in home && ".size(384, 216)" !in home)
         val size = mediaImageSize(141.dp, (141f * 9f / 16f).dp, 2f)

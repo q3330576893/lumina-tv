@@ -9,6 +9,7 @@ import com.lumina.tv.player.playbackControlsOverlayVisible
 import com.lumina.tv.player.trickplayCanPresent
 import android.content.Context
 import android.view.Surface
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -56,6 +57,7 @@ import org.json.JSONObject
 import com.lumina.tv.ui.screens.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import java.lang.ref.WeakReference
 
 /**
  * State for one playback screen instance. Commands are PlayerController extensions
@@ -77,7 +79,14 @@ internal class PlayerController(
     var item by mutableStateOf(item)
     var initialSourceId by mutableStateOf(initialSourceId)
     var onBack by mutableStateOf(onBack)
-    var onPlayNext by mutableStateOf(onPlayNext)
+    private var playNextCallback by mutableStateOf(onPlayNext)
+    private val playNextInSession: (MediaItem) -> Unit = { next ->
+        descendingNextItem = if (episodeSortDescending && this.item.seriesId != null && next.seriesId == this.item.seriesId) {
+            WeakReference(next)
+        } else null
+        playNextCallback?.invoke(next)
+    }
+    val onPlayNext get() = playNextInSession.takeIf { playNextCallback != null }
 
     var audioCaps by mutableStateOf(runCatching { detect(context) }.getOrDefault(AudioCapabilities(emptyMap())))
 
@@ -121,6 +130,19 @@ internal class PlayerController(
 
     var quickPanel by mutableStateOf(QuickPanel.NONE)
 
+    var episodeSortDescending by mutableStateOf(false)
+
+    // Switching episodes replaces the player. Only the exact item passed to the
+    // next screen can inherit this order, never a later visit to the same show.
+    private companion object {
+        var descendingNextItem: WeakReference<MediaItem>? = null
+    }
+
+    init {
+        episodeSortDescending = descendingNextItem?.get() === item
+        descendingNextItem = null
+    }
+
     var exitPromptAt by mutableLongStateOf(0L)
 
     var showExitPrompt by mutableStateOf(false)
@@ -128,6 +150,19 @@ internal class PlayerController(
     var seasons by mutableStateOf<List<MediaItem>>(emptyList())
 
     var quickEpisodes by mutableStateOf<List<MediaItem>>(emptyList())
+
+    val orderedEpisodes get() = if (episodeSortDescending) quickEpisodes.asReversed() else quickEpisodes
+
+    val episodeListState = LazyListState()
+
+    fun episodeFocusIndex(preferCurrent: Boolean): Int {
+        val ordered = orderedEpisodes
+        if (preferCurrent || onPlayNext == null) {
+            val current = ordered.indexOfFirst { it.id == item.id }
+            if (current >= 0 || onPlayNext == null) return current
+        }
+        return if (ordered.isEmpty()) -1 else 0
+    }
 
     var selectedSeasonId by mutableStateOf(item.seasonId)
 
@@ -450,6 +485,10 @@ internal class PlayerController(
 
     val episodeRetryFocus = FocusRequester()
 
+    val episodeSortFocus = FocusRequester()
+
+    val seasonRowFocus = FocusRequester()
+
     val menuFocus = FocusRequester()
 
     val speedFirstFocus = FocusRequester()
@@ -537,7 +576,7 @@ internal class PlayerController(
         this.item = item
         this.initialSourceId = initialSourceId
         this.onBack = onBack
-        this.onPlayNext = onPlayNext
+        playNextCallback = onPlayNext
         if (episodePagesRevision != LibraryCache.userDataRevision) {
             episodePagesRevision = LibraryCache.userDataRevision
             episodePages = EpisodePickerPages()

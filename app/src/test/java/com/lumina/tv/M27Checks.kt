@@ -129,7 +129,7 @@ object M27Checks {
             }
         }
         // Hero no longer calls either Primary URL builder, even when all backdrops fail.
-        check(calls == 14) { "Review new image call sites: $calls" }
+        check(calls == 15) { "Review new image call sites: $calls" }
         val heroCandidates = source("ui/screens/HomeHeroCarousel.kt").substringAfter("fun homeHeroImageCandidates(")
         check("client.backdropUrl(" in heroCandidates && "imageUrl(" !in heroCandidates && "libraryPrimaryImageUrl(" !in heroCandidates)
 

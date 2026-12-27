@@ -85,37 +85,39 @@ internal fun PlayerOverlayEffects(c: PlayerController) = with(c) {
         episodesLoading = false
     }
 
-    LaunchedEffect(quickPanel, seasons.firstOrNull()?.id, quickEpisodes.firstOrNull()?.id, episodesLoadFailed) {
-        if (quickPanel == QuickPanel.NONE || quickContentHasFocus || inputMode.inputMode != InputMode.Keyboard) return@LaunchedEffect
-        val firstFocus = if (quickPanel == QuickPanel.SPEED) {
-            speedFirstFocus
-        } else {
-            seasons.firstOrNull()?.let { seasonFocuses.getOrPut(it.id) { FocusRequester() } }
-                ?: quickEpisodes.firstOrNull()?.let { episodeItemFocuses.getOrPut(it.id) { FocusRequester() } }
-                ?: episodeRetryFocus.takeIf { episodesLoadFailed }
-        }
-        if (firstFocus == null) return@LaunchedEffect
+    LaunchedEffect(quickPanel) {
+        if (quickPanel != QuickPanel.SPEED || quickContentHasFocus || inputMode.inputMode != InputMode.Keyboard) return@LaunchedEffect
         withFrameNanos { }
-        if (!quickContentHasFocus) firstFocus.requestTvFocus()
+        if (!quickContentHasFocus) speedFirstFocus.requestTvFocus()
     }
 
     LaunchedEffect(quickPanel, selectedSeasonId, quickEpisodes, episodesLoading, seasonChangePendingFocus) {
         if (quickPanel != QuickPanel.EPISODES) {
             seasonChangePendingFocus = false
+            // Reset before the next opening, so the loader never starts on a browsed season.
+            if (selectedSeasonId != item.seasonId) {
+                selectedSeasonId = item.seasonId
+                quickEpisodes = emptyList()
+                episodesLoadFailed = false
+            }
             return@LaunchedEffect
         }
-        if (!seasonChangePendingFocus || episodesLoading) return@LaunchedEffect
-        if (inputMode.inputMode != InputMode.Keyboard) {
-            seasonChangePendingFocus = false
-            return@LaunchedEffect
+        if (episodesLoading || (quickContentHasFocus && !seasonChangePendingFocus)) return@LaunchedEffect
+        val index = episodeFocusIndex(preferCurrent = !seasonChangePendingFocus)
+        val target = when {
+            index >= 0 -> {
+                val id = orderedEpisodes[index].id
+                episodeListState.scrollToItem(index)
+                episodeItemFocuses.getOrPut(id) { FocusRequester() }
+            }
+            episodesLoadFailed -> episodeRetryFocus
+            seasons.size > 1 -> seasonRowFocus
+            else -> episodeSortFocus
         }
-        val firstEpisode = quickEpisodes.firstOrNull() ?: run {
-            seasonChangePendingFocus = false
-            return@LaunchedEffect
-        }
-        val requester = episodeItemFocuses.getOrPut(firstEpisode.id) { FocusRequester() }
         withFrameNanos { }
-        requester.requestTvFocus()
+        if (inputMode.inputMode == InputMode.Keyboard && (!quickContentHasFocus || seasonChangePendingFocus)) {
+            target.requestTvFocus()
+        }
         seasonChangePendingFocus = false
     }
 
