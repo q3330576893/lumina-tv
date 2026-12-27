@@ -92,7 +92,7 @@ object E4Checks {
             override fun onClear() = Unit
         }
         val composition = Composition(applier, recomposer)
-        val items = (1..12).map { MediaItem("e4-hero-$it", "Hero $it", "Movie") }
+        val items = (1..12).map { MediaItem("e4-hero-$it", "Hero $it", "Movie", backdropTag = "wide-$it") }
         var unrelated by mutableStateOf(0)
         var latest by mutableStateOf(items.take(4))
         var unavailable by mutableStateOf(emptySet<String>())

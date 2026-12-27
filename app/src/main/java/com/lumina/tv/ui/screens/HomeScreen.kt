@@ -3,6 +3,7 @@
 package com.lumina.tv.ui.screens
 
 import com.lumina.tv.data.ImageSizes
+import com.lumina.tv.data.WideImageCandidate
 
 import com.lumina.tv.ui.components.TvFocusBoundary
 
@@ -23,6 +24,7 @@ import android.util.Log
 import android.app.Activity
 import android.app.ActivityManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableIntState
@@ -128,6 +130,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -253,7 +256,6 @@ fun HomeScreen(
     active: Boolean = true,
 ) {
     val client = AppRuntime.client
-    val showHomeHero = AppRuntime.prefs?.showHomeHero ?: true
     val userDataRevision = LibraryCache.userDataRevision
     val context = LocalContext.current
     val homeIdentity = client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }
@@ -281,6 +283,11 @@ fun HomeScreen(
     var latest by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.latest ?: emptyList()) }
     var movies by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.movies ?: emptyList()) }
     var series by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.series ?: emptyList()) }
+    val homeLists = remember(latest, movies, series, resume) {
+        val recent = homeHeroLists(latest, resume)
+        if (recent.recommendations.isEmpty()) homeHeroLists(movies + series, resume) else recent
+    }
+    val showHomeHero = (AppRuntime.prefs?.showHomeHero ?: true) && homeLists.recommendations.isNotEmpty()
     var favorites by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.favorites ?: emptyList()) }
     val favoritesPager = remember(client) {
         client?.let { c -> com.lumina.tv.data.FavoritesPager(
@@ -796,9 +803,6 @@ fun HomeScreen(
                 delay(3_600_000L - Math.floorMod(now, 3_600_000L))
             }
         }
-    }
-    val homeLists = remember(latest, movies, series, resume) {
-        homeHeroLists(latest.ifEmpty { movies + series }, resume)
     }
     val heroItems = rememberScopedHomeHeroItems(homeIdentity, heroHour,
         homeLists.recommendations, emptyList(), emptyList(), emptyList(), emptySet(), heroExposureHistory)
@@ -2244,7 +2248,6 @@ internal fun pickHeroItems(pool: List<MediaItem>, recentIds: Set<String>, size: 
     if (pool.isEmpty() || size <= 0) return emptyList()
     fun score(item: MediaItem): Double {
         var s = 0.0
-        if (item.backdropTags.isNotEmpty() || !item.backdropTag.isNullOrBlank()) s += 3.0
         if (!item.logoTag.isNullOrBlank()) s += 2.0
         if (item.positionTicks > 0 && !item.played) s += 3.0
         if (item.id in recentIds) s += 2.0
@@ -2255,7 +2258,7 @@ internal fun pickHeroItems(pool: List<MediaItem>, recentIds: Set<String>, size: 
         val rating = (item.communityRating ?: item.rating ?: 0.0).takeIf { it.isFinite() } ?: 0.0
         return s + (rating / 3.0).coerceIn(0.0, 3.0)
     }
-    val candidates = pool.filter { it.id.isNotBlank() }.distinctBy { it.id }
+    val candidates = eligibleHomeHeroItems(pool)
         .sortedWith(compareByDescending<MediaItem> { score(it) }.thenBy { it.id }).take(40)
     val random = java.util.Random(seed)
     val remaining = candidates.toMutableList()
@@ -2277,6 +2280,7 @@ internal fun pickHeroItems(pool: List<MediaItem>, recentIds: Set<String>, size: 
     return picked
 }
 
+private data class HomeHeroTarget(val itemId: String, val candidates: List<WideImageCandidate>)
 private data class HomeHeroFrame(val itemId: String, val imageUrl: String, val drawable: android.graphics.drawable.Drawable)
 
 @Composable
@@ -2379,47 +2383,37 @@ private fun Hero(
         }
     }
 
-    var frame by remember(client) { mutableStateOf<HomeHeroFrame?>(null) }
-    var loadedHeroImages by remember(client) { mutableStateOf<Set<String>>(emptySet()) }
-    val heroImageSize = rememberMediaImageSize(heroWidth, heroHeight, requestHeight = ImageSizes.HERO_HEIGHT)
-    val latestHeroItem by rememberUpdatedState(item)
+    val heroImageSize = homeHeroImageSize(rememberMediaImageSize(heroWidth, heroHeight))
+    var frame by remember(client, heroImageSize) { mutableStateOf<HomeHeroFrame?>(null) }
+    var loadedHeroImages by remember(client, heroImageSize) { mutableStateOf<Set<String>>(emptySet()) }
     val latestEnrichedItems by rememberUpdatedState(enrichedItems)
-    fun imageTarget(media: MediaItem): Pair<String, List<com.lumina.tv.data.WideImageCandidate>>? =
-        client?.let { media.id to homeHeroImageCandidates(it, media, maxWidth = heroImageSize.width, maxHeight = ImageSizes.HERO_HEIGHT) }
-    suspend fun loadFrame(target: Pair<String, List<com.lumina.tv.data.WideImageCandidate>>): HomeHeroFrame? {
-        val loaded = loadHomeHeroImage(target.second) { candidate ->
+    suspend fun loadFrame(target: HomeHeroTarget): HomeHeroFrame? {
+        val loaded = loadHomeHeroImage(target.candidates) { candidate ->
             val result = context.imageLoader.execute(
-                ImageRequest.Builder(context).data(candidate.url).size(heroImageSize.width, heroImageSize.height).crossfade(false).build(),
+                ImageRequest.Builder(context).data(candidate.url)
+                    .size(heroImageSize.width, heroImageSize.height)
+                    .scale(coil.size.Scale.FILL)
+                    .crossfade(false).build(),
             ) as? coil.request.SuccessResult
             result?.drawable
         } ?: return null
-        return HomeHeroFrame(target.first, loaded.first.url, loaded.second)
-    }
-    LaunchedEffect(client, active, lifecycle, heroImageSize) {
-        if (!active || client == null) return@LaunchedEffect
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // Metadata-only recomposition must not restart an identical image load.
-            snapshotFlow { latestHeroItem?.let(::imageTarget) }.collectLatest { target ->
-                val loaded = target?.let { loadFrame(it) } ?: return@collectLatest
-                currentCoroutineContext().ensureActive()
-                val image = loaded.imageUrl
-                loadedHeroImages = loadedHeroImages + image
-                // Retain the decoded previous frame until its replacement is ready, including Primary fallback.
-                frame = loaded
-            }
-        }
+        return HomeHeroFrame(target.itemId, loaded.first.url, loaded.second)
     }
     LaunchedEffect(client, active, lifecycle, lowMemory, heroImageSize) {
         if (!active || client == null) return@LaunchedEffect
-        if (lowMemory) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            // Warm only the next image. Coil owns the bounded cache; no six-bitmap UI cache.
-            snapshotFlow {
-                latestEnrichedItems.takeIf { it.size > 1 }
-                    ?.getOrNull(homeHeroNextIndex(selection.intValue, latestEnrichedItems.size))?.let(::imageTarget)
-            }.collectLatest { target ->
-                target?.let { loadFrame(it) }
+            val prefetch = HomeHeroPrefetch(this, lowMemory, ::loadFrame) { loaded ->
+                val image = loaded.imageUrl
+                loadedHeroImages = loadedHeroImages + image
+                frame = loaded
             }
+            // Metadata-only changes yield identical URL keys. Only the selected frame is published.
+            snapshotFlow {
+                prefetch.window(latestEnrichedItems, selection.intValue) { media ->
+                    HomeHeroTarget(media.id, homeHeroImageCandidates(client, media,
+                        maxWidth = heroImageSize.width, maxHeight = heroImageSize.height))
+                }
+            }.collect { prefetch.select(it) }
         }
     }
     val accountScope = client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }
@@ -2630,6 +2624,11 @@ private fun HeroThumb(item: MediaItem, client: EmbyClient?, rowLayout: HomeRowLa
 
 @Composable
 private fun HeroBackdropImage(drawable: android.graphics.drawable.Drawable) {
+    if (drawable is android.graphics.drawable.BitmapDrawable) {
+        Image(bitmap = remember(drawable) { drawable.bitmap.asImageBitmap() },
+            contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        return
+    }
     AsyncImage(drawable, placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
         contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
 }

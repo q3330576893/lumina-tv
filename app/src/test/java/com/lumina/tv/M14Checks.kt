@@ -112,7 +112,7 @@ object M14Checks {
 
     private fun recommendationPool() {
         for (size in listOf(0, 3, 24, 30)) {
-            val latest = (0 until size).map { MediaItem("id-$it", "Movie $it") }
+            val latest = (0 until size).map { MediaItem("id-$it", "Movie $it", backdropTag = "wide-$it") }
             check(homeHeroLists(latest, emptyList()).recommendations.size == minOf(size, 24))
             check(pickHeroItems(latest, emptySet(), seed = 1L).size == minOf(size, 24))
         }

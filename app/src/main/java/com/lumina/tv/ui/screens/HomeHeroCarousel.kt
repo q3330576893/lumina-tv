@@ -1,12 +1,14 @@
 package com.lumina.tv.ui.screens
 
 import com.lumina.tv.data.EmbyClient
+import com.lumina.tv.data.ImageSizes
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.WideImageCandidate
 import com.lumina.tv.ui.components.MediaImageSize
 import com.lumina.tv.ui.components.sizedMediaImageUrl
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
 /** Home-only policy; no playback state or shared data/cache policy is changed here. */
 internal object HomeHeroSpec {
@@ -18,7 +20,7 @@ internal object HomeHeroSpec {
     const val CORNER = 12f
     const val BORDER = 3f
     const val SELECTED_SCALE = 1.04f
-    const val CROSSFADE_MS = 600
+    const val CROSSFADE_MS = 120
     const val AUTO_MS = 8_000L
     const val MANUAL_PAUSE_MS = 30_000L
 
@@ -60,8 +62,16 @@ internal fun homeHeroRowWidth(
 
 internal data class HomeHeroLists(val recommendations: List<MediaItem>, val continueWatching: List<MediaItem>)
 
+private fun MediaItem.homeHeroBackdropTags(): Map<Int, String> =
+    backdropTags.filterTo(sortedMapOf()) { (index, tag) -> index >= 0 && tag.isNotBlank() }.apply {
+        backdropTag?.takeIf(String::isNotBlank)?.let { putIfAbsent(0, it) }
+    }
+
+internal fun eligibleHomeHeroItems(items: List<MediaItem>): List<MediaItem> =
+    items.filter { it.id.isNotBlank() && it.homeHeroBackdropTags().isNotEmpty() }.distinctBy { it.id }
+
 internal fun homeHeroLists(latest: List<MediaItem>, resume: List<MediaItem>): HomeHeroLists = HomeHeroLists(
-    recommendations = latest.filter { it.id.isNotBlank() }.distinctBy { it.id }.take(HomeHeroSpec.COUNT),
+    recommendations = eligibleHomeHeroItems(latest).take(HomeHeroSpec.COUNT),
     continueWatching = resume,
 )
 
@@ -97,21 +107,27 @@ internal fun homeHeroMetadata(item: MediaItem, detail: MediaItem?): MediaItem {
     )
 }
 
-/** Missing Backdrop tags go straight to Primary, including servers that omit Primary tags. */
-internal fun homeHeroImageCandidates(client: EmbyClient, item: MediaItem, maxWidth: Int, maxHeight: Int = maxWidth): List<WideImageCandidate> = buildList {
-    val tags = item.backdropTags.toMutableMap()
-    item.backdropTag?.takeIf(String::isNotBlank)?.let { tags.putIfAbsent(0, it) }
-    tags.toSortedMap().forEach { (index, tag) ->
-        if (index >= 0 && tag.isNotBlank()) {
-            client.backdropUrl(item.id, index, tag, maxWidth, 80)?.let { url ->
-                add(WideImageCandidate(requireNotNull(sizedMediaImageUrl(url, MediaImageSize(maxWidth, maxHeight))), "emby"))
-            }
-        }
+/** Use the measured pixels at 1:1 on HD screens. Scale both axes together on larger TVs. */
+internal fun homeHeroImageSize(display: MediaImageSize): MediaImageSize {
+    val scale = minOf(
+        ImageSizes.HERO_MAX_WIDTH.toFloat() / display.width,
+        ImageSizes.HERO_MAX_HEIGHT.toFloat() / display.height,
+    )
+    if (scale >= 1f) return display
+    return MediaImageSize(
+        (display.width * scale).roundToInt().coerceAtLeast(1),
+        (display.height * scale).roundToInt().coerceAtLeast(1),
+    )
+}
+
+/** Only try tagged horizontal artwork, in server index order, for both Hero and its thumbnails. */
+internal fun homeHeroImageCandidates(client: EmbyClient, item: MediaItem, maxWidth: Int, maxHeight: Int): List<WideImageCandidate> {
+    val size = MediaImageSize(maxWidth, maxHeight)
+    return item.homeHeroBackdropTags().mapNotNull { (index, tag) ->
+        val url = client.backdropUrl(item.id, index, tag, maxWidth, quality = 90)
+        sizedMediaImageUrl(url, size)?.let { WideImageCandidate(it, "emby") }
     }
-    val primary = client.imageUrl(item, maxHeight = maxHeight, maxWidth = maxWidth)
-        ?: client.libraryPrimaryImageUrl(item.id, maxHeight = maxHeight, maxWidth = maxWidth)
-    add(WideImageCandidate(primary, "poster"))
-}.distinctBy { it.url }
+}
 
 /** Only publish a successfully decoded frame; a failed replacement cannot erase the old frame. */
 internal suspend fun <T : Any> loadHomeHeroImage(

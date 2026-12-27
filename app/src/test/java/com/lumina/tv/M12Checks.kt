@@ -14,8 +14,10 @@ object M12Checks {
         independentListsAndMetadata()
         selectionAndTiming()
         fallbackLoading()
+        prefetchFrames()
+        lowMemoryFrames()
         homeWiring()
-        println("M12 PASS: min(latest, 24) recommendations; 152/85.5/16 and 5.5 visible; independent resume; selection; 8000ms/30000ms; Primary fallback; local 600ms Crossfade")
+        println("M12 PASS: up to 24 tagged backdrops; 152/85.5/16 and 5.5 visible; independent resume; selection; 8000ms/30000ms; indexed Backdrop fallback; local 120ms Crossfade")
     }
 
     private fun close(actual: Float, expected: Float) = check(abs(actual - expected) < 0.001f) { "$actual != $expected" }
@@ -36,7 +38,7 @@ object M12Checks {
     }
 
     private fun independentListsAndMetadata() {
-        val latest = (0..29).map { MediaItem("new-$it", "New $it", "Movie", imageTag = "primary") }
+        val latest = (0..29).map { MediaItem("new-$it", "New $it", "Movie", imageTag = "primary", backdropTag = "wide") }
         val resume = listOf(MediaItem("resume-only", "Continue", "Episode", positionTicks = 123_000L))
         val lists = homeHeroLists(listOf(latest[0], latest[0]) + latest.drop(1), resume)
         check(lists.recommendations.map { it.id } == latest.take(minOf(latest.size, 24)).map { it.id })
@@ -46,6 +48,12 @@ object M12Checks {
         check(homeHeroLists(emptyList(), resume).recommendations.isEmpty())
         check(homeHeroLists(latest.take(2), resume).recommendations.size == 2)
         check(homeHeroLists(listOf(latest[0].copy(id = "")), resume).recommendations.isEmpty())
+        val invalid = listOf(latest[0].copy(backdropTag = null), latest[1].copy(
+            backdropTag = " ", backdropTags = mapOf(-1 to "invalid", 0 to " ")))
+        check(homeHeroLists(invalid, resume).recommendations.isEmpty())
+        check(homeHeroLists(invalid + latest, resume).recommendations == lists.recommendations)
+        check(pickHeroItems(invalid, emptySet()).isEmpty())
+        check(pickHeroItems(invalid + latest.take(2), emptySet()).toSet() == latest.take(2).toSet())
         val detail = latest[0].copy(overview = "Overview", year = 2026, genres = listOf("Drama"),
             communityRating = 8.5, backdropTags = mapOf(0 to "wide"), logoTag = "clearlogo")
         val enriched = homeHeroMetadata(latest[0], detail)
@@ -58,7 +66,7 @@ object M12Checks {
     }
 
     private fun selectionAndTiming() {
-        val recommendations = homeHeroLists((0..8).map { MediaItem("$it", "$it") }, emptyList()).recommendations
+        val recommendations = homeHeroLists((0..8).map { MediaItem("$it", "$it", backdropTag = "wide") }, emptyList()).recommendations
         var heroIndex = 0
         for (thumbnail in listOf(3, 5, 1, 0)) {
             heroIndex = homeHeroSelectedIndex(thumbnail, recommendations.size)
@@ -83,37 +91,115 @@ object M12Checks {
         check(!homeHeroAutoAllowed(false, false, 1))
         // Manual selection stays available under either animation downgrade.
         check(homeHeroSelectedIndex(4, 6) == 4)
-        check(HomeHeroSpec.CROSSFADE_MS == 600)
+        check(HomeHeroSpec.CROSSFADE_MS == 120)
     }
 
     private suspend fun fallbackLoading() = coroutineScope {
         val client = EmbyClient("https://example.invalid")
         try {
             val posterOnly = MediaItem("film", "Film", imageTag = "primary")
-            val primary = homeHeroImageCandidates(client, posterOnly, 1280)
-            check(primary.size == 1 && primary.single().source == "poster")
-            check("/Images/Primary" in primary.single().url)
-            check(homeHeroImageCandidates(client, posterOnly.copy(imageTag = null), 1280).single().url.contains("/Images/Primary"))
-            val candidates = homeHeroImageCandidates(client, posterOnly.copy(backdropTags = mapOf(0 to "wide", 2 to "wide2")), 1280)
+            val primary = homeHeroImageCandidates(client, posterOnly, 1280, 620)
+            check(primary.isEmpty())
+            check(loadHomeHeroImage<String>(primary) { error("Poster must never be requested") } == null)
+            check(homeHeroImageCandidates(client, posterOnly.copy(imageTag = null), 1280, 620).isEmpty())
+            val wide = posterOnly.copy(backdropTag = "wide", backdropTags = mapOf(2 to "wide2", -1 to "bad", 0 to " "))
+            check(homeHeroLists(listOf(wide.copy(backdropTag = null)), emptyList()).recommendations.size == 1)
+            val candidates = homeHeroImageCandidates(client, wide, 1280, 620)
+            check(candidates.size == 2 && candidates.all { it.source == "emby" && "/Images/Primary" !in it.url })
+            check("/Images/Backdrop/0?" in candidates[0].url && "/Images/Backdrop/2?" in candidates[1].url)
             val tried = mutableListOf<String>()
             val loaded = loadHomeHeroImage(candidates) { candidate ->
-                tried += candidate.source
-                if (candidate.source == "poster") "decoded-primary" else null
+                tried += candidate.url
+                if (candidate == candidates.last()) "decoded-wide2" else null
             }
-            check(tried == listOf("emby", "emby", "poster"))
-            check(loaded?.second == "decoded-primary")
+            check(tried == candidates.map { it.url })
+            check(loaded == (candidates.last() to "decoded-wide2"))
             check(loadHomeHeroImage<String>(candidates) { null } == null)
             val ready = CompletableDeferred<Unit>()
             val loading = async {
-                loadHomeHeroImage(primary) { ready.await(); "ready-frame" }
+                loadHomeHeroImage(candidates) { ready.await(); "ready-frame" }
             }
             yield()
             check(!loading.isCompleted) // A loading/failed image is never published as the replacement.
             ready.complete(Unit)
             check(loading.await()?.second == "ready-frame")
-            val cancelled = async { loadHomeHeroImage<String>(primary) { throw CancellationException("selection changed") } }
+            val cancelled = async { loadHomeHeroImage<String>(candidates) { throw CancellationException("screen closed") } }
             try { cancelled.await(); error("Cancellation must propagate") } catch (_: CancellationException) { }
         } finally { client.close() }
+    }
+
+    private suspend fun prefetchFrames() = coroutineScope {
+        val owner = Job(coroutineContext.job)
+        val scope = CoroutineScope(owner + Dispatchers.Unconfined)
+        val items = (0..8).toList()
+        val gates = items.associateWith { CompletableDeferred<String?>() }
+        val started = mutableListOf<Int>()
+        val shown = mutableListOf<String>()
+        val cancelled = mutableListOf<Int>()
+        val prefetch = HomeHeroPrefetch<Int, String>(scope, lowMemory = false, load = { id ->
+            started += id
+            try { gates.getValue(id).await() } catch (e: CancellationException) {
+                cancelled += id
+                throw e
+            }
+        }, publish = { shown += it })
+        fun select(index: Int) = prefetch.select(prefetch.window(items, index) { it })
+        try {
+            check(prefetch.window(emptyList<Int>(), 0) { it }.isEmpty())
+            check(prefetch.window(listOf(0), 1) { it } == listOf(0))
+            check(prefetch.window(listOf(0, 1), 1) { it } == listOf(1, 0))
+            check(prefetch.window(items, 8) { it } == listOf(8, 0, 1))
+            select(0)
+            check(started == listOf(0, 1, 2))
+            select(1) // A running prefetch becomes the current request.
+            check(started == listOf(0, 1, 2) && cancelled.isEmpty())
+            gates.getValue(2).complete("two")
+            check(shown.isEmpty() && started == listOf(0, 1, 2, 3))
+            gates.getValue(1).complete("one")
+            gates.getValue(0).complete("stale")
+            check(shown == listOf("one"))
+            select(2)
+            select(1)
+            check(shown == listOf("one", "two", "one") && started == listOf(0, 1, 2, 3, 4))
+            select(5)
+            select(6) // Slots occupied by 3, 4, 5. Skip their obsolete queued successors.
+            check(started.last() == 5 && cancelled.isEmpty())
+            gates.getValue(3).complete("three")
+            check(started.last() == 6)
+            gates.getValue(4).complete("four")
+            gates.getValue(5).complete("five")
+            check(started == items && shown.last() == "one")
+            gates.getValue(6).complete(null)
+            check(shown == listOf("one", "two", "one") && started == items)
+        } finally {
+            owner.cancelAndJoin()
+        }
+        check(cancelled.sorted() == listOf(7, 8))
+    }
+
+    private suspend fun lowMemoryFrames() = coroutineScope {
+        val loads = mutableListOf<Int>()
+        val shown = mutableListOf<Int>()
+        val prefetch = HomeHeroPrefetch<Int, Int>(this, lowMemory = true,
+            load = { loads += it; it }, publish = { shown += it })
+        for (index in listOf(2, 0, 2)) {
+            val window = prefetch.window(listOf(0, 1, 2), index) { it }
+            check(window == listOf(index))
+            prefetch.select(window)
+            yield()
+            check(shown.last() == index)
+        }
+        check(loads == listOf(2, 0, 2) && shown == loads)
+
+        // Even with a single slot, cancellation inside the loader cannot strand the latest frame.
+        val first = CompletableDeferred<Int>()
+        val retry = HomeHeroPrefetch<Int, Int>(CoroutineScope(coroutineContext + Dispatchers.Unconfined),
+            lowMemory = true, load = { if (it == 0) first.await() else it }, publish = { shown += it })
+        retry.select(listOf(0))
+        retry.select(listOf(1))
+        check(shown.last() == 2)
+        first.cancel()
+        check(shown == listOf(2, 0, 2, 1))
     }
 
     private fun homeWiring() {
@@ -122,6 +208,7 @@ object M12Checks {
         val hero = home.substringAfter("private fun Hero(").substringBefore("private fun RowSection(")
         check("c.getLatest(null, 24)" in home)
         check("homeLists.recommendations, emptyList(), emptyList(), emptyList()" in home)
+        check("&& homeLists.recommendations.isNotEmpty()" in home && "if (showHomeHero) item(" in home)
         check("RowSection(\"继续观看\", homeLists.continueWatching" in home)
         check("selectedThumbnail = ::selectedThumbnailFocus" in home && "selectedThumbnail()" in home)
         check("selection.intValue = homeHeroSelectedIndex(index, items.size)" in hero)
@@ -133,6 +220,11 @@ object M12Checks {
         check("立即播放" !in hero && "查看详情" !in hero && "继续播放" !in hero)
         check("Arrangement.spacedBy(HomeHeroSpec.GAP.dp)" in hero && "itemsIndexed(enrichedItems" in hero)
         check("targetState = frame, animationSpec = tween(fadeMs)" in hero)
+        val artwork = hero.substringAfter("val heroImageSize =").substringBefore("val accountScope =")
+        check("HomeHeroPrefetch(this, lowMemory, ::loadFrame)" in artwork && "collectLatest" !in artwork)
+        check("lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED)" in artwork)
+        check(".collect { prefetch.select(it) }" in artwork && ".crossfade(false)" in artwork)
+        check("drawable.bitmap.asImageBitmap()" in hero && "if (removeAnimations || lowMemory) 0" in hero)
         check("ContentScale.Crop" in hero && "0.45f to Ink.copy(alpha = 0f)" in hero && "1.00f to Ink.copy(alpha = 0.92f)" in hero)
         check(".hazeSource(hazeState)" in hero && "!ThemeRuntime.deviceBlurSupported" in hero)
         check("registerContentObserver(" in home && "unregisterContentObserver(observer)" in home)

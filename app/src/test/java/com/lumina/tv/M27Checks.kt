@@ -9,6 +9,7 @@ import com.lumina.tv.ui.components.mediaImageSize
 import com.lumina.tv.ui.components.sizedMediaImageUrl
 import com.lumina.tv.ui.screens.HomeHeroSpec
 import com.lumina.tv.ui.screens.homeHeroImageCandidates
+import com.lumina.tv.ui.screens.homeHeroImageSize
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.io.File
 
@@ -21,7 +22,7 @@ object M27Checks {
     fun run() {
         check(ImageSizes.THUMB_HEIGHT == 200)
         check(ImageSizes.POSTER_HEIGHT == 480)
-        check(ImageSizes.HERO_HEIGHT == 720)
+        check(ImageSizes.HERO_MAX_WIDTH == 2560 && ImageSizes.HERO_MAX_HEIGHT == 1440)
         check(ImageSizes.LIBRARY_HEIGHT == 360)
         check(ImageSizes.BACKDROP_HEIGHT == 720)
 
@@ -41,16 +42,31 @@ object M27Checks {
                 assertSize(checkNotNull(sizedMediaImageUrl(thumbnailUrl, size)), 356, 200)
             }
             val thumbnails = homeHeroImageCandidates(client, item, maxWidth = thumb.width, maxHeight = ImageSizes.THUMB_HEIGHT)
-            check(thumbnails.map { it.source } == listOf("emby", "poster"))
+            check(thumbnails.map { it.source } == listOf("emby"))
             thumbnails.forEach { assertSize(it.url, 356, 200) }
             val missingTags = homeHeroImageCandidates(client, MediaItem("untagged", "Untagged"),
                 maxWidth = thumb.width, maxHeight = ImageSizes.THUMB_HEIGHT)
-            check(missingTags.single().source == "poster")
-            assertSize(missingTags.single().url, 356, 200)
+            check(missingTags.isEmpty())
+            check(homeHeroImageCandidates(client, item.copy(backdropTag = null), thumb.width, thumb.height).isEmpty())
 
-            val hero = mediaImageSize(960.dp, 540.dp, 2f, requestHeight = ImageSizes.HERO_HEIGHT)
-            homeHeroImageCandidates(client, item, maxWidth = hero.width, maxHeight = ImageSizes.HERO_HEIGHT)
-                .forEach { assertSize(it.url, 1280, 720) }
+            for ((display, expected) in listOf(
+                mediaImageSize(1280.dp, 619.2.dp, 1f) to MediaImageSize(1280, 619),
+                mediaImageSize(960.dp, 460.dp, 2f) to MediaImageSize(1920, 920),
+                mediaImageSize(1280.dp, 619.2.dp, 1.5f) to MediaImageSize(1920, 929),
+                mediaImageSize(960.dp, 540.dp, 2f) to MediaImageSize(1920, 1080),
+                mediaImageSize(960.dp, 460.dp, 4f) to MediaImageSize(2560, 1227),
+                MediaImageSize(3840, 2160) to MediaImageSize(2560, 1440),
+                MediaImageSize(2400, 1800) to MediaImageSize(1920, 1440),
+            )) {
+                val hero = homeHeroImageSize(display)
+                check(hero == expected) { "Hero $display -> $hero, expected $expected" }
+                val candidates = homeHeroImageCandidates(client, item, maxWidth = hero.width, maxHeight = hero.height)
+                val wide = candidates.single().url
+                check("/Images/Backdrop/0?" in wide)
+                assertSize(wide, expected.width, expected.height)
+                check(wide.toHttpUrl().queryParameter("quality") == "90")
+                check(wide.toHttpUrl().queryParameter("tag") == "backdrop-tag")
+            }
 
             val poster = mediaImageSize(150.dp, 225.dp, 2f, requestHeight = ImageSizes.POSTER_HEIGHT)
             val posterUrl = checkNotNull(client.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = poster.width))
@@ -84,7 +100,7 @@ object M27Checks {
         }
 
         cacheAndCallSites()
-        println("M27 PASS mem=0.15 thumb=356x200 poster=320x480 hero=1280x720 library=672x360 backdrop=1280x720; final URLs and defaults verified")
+        println("M27 PASS mem=0.15 thumb=356x200 poster=320x480 hero=viewport up to 2560x1440 quality=90 library=672x360 backdrop=1280x720; final URLs and defaults verified")
     }
 
     private fun assertSize(url: String, width: Int, height: Int) {
@@ -112,14 +128,18 @@ object M27Checks {
                 calls++
             }
         }
-        check(calls == 16) { "Review new image call sites: $calls" }
+        // Hero no longer calls either Primary URL builder, even when all backdrops fail.
+        check(calls == 14) { "Review new image call sites: $calls" }
+        val heroCandidates = source("ui/screens/HomeHeroCarousel.kt").substringAfter("fun homeHeroImageCandidates(")
+        check("client.backdropUrl(" in heroCandidates && "imageUrl(" !in heroCandidates && "libraryPrimaryImageUrl(" !in heroCandidates)
 
         val home = source("ui/screens/HomeScreen.kt")
         val thumb = home.substringAfter("private fun HeroThumb(").substringBefore("\n@Composable")
         check("requestHeight = ImageSizes.THUMB_HEIGHT" in thumb && "maxHeight = ImageSizes.THUMB_HEIGHT" in thumb)
         check("maxHeight = 480" !in thumb)
-        check("rememberMediaImageSize(heroWidth, heroHeight, requestHeight = ImageSizes.HERO_HEIGHT)" in home)
-        check("maxWidth = heroImageSize.width, maxHeight = ImageSizes.HERO_HEIGHT" in home)
+        check("homeHeroImageSize(rememberMediaImageSize(heroWidth, heroHeight))" in home)
+        check("maxWidth = heroImageSize.width, maxHeight = heroImageSize.height" in home)
+        check(".size(heroImageSize.width, heroImageSize.height)" in home)
         check("rememberSizedMediaImage(imageUrl, imageWidth, imageHeight, requestHeight = ImageSizes.LIBRARY_HEIGHT)" in home)
         check("requestHeight = if (aspectRatio < 1f) ImageSizes.THUMB_HEIGHT else ImageSizes.POSTER_HEIGHT" in source("ui/components/Components.kt"))
         val request = source("ui/components/MediaImage.kt")

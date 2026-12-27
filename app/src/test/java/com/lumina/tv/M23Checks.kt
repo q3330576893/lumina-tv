@@ -266,9 +266,10 @@ object M23Checks {
             val imageItem = MediaItem(id = "image", name = "Image", imageTag = "poster", backdropTags = mapOf(0 to "wide"))
             for (bounds in listOf(size, mediaImageSize(960.dp, 432.dp, 2f))) {
                 val candidates = homeHeroImageCandidates(imageClient, imageItem, bounds.width, bounds.height)
-                check(candidates.map { it.source } == listOf("emby", "poster"))
+                check(candidates.map { it.source } == listOf("emby"))
                 candidates.forEach { candidate ->
                     val query = candidate.url.toHttpUrl()
+                    check(query.encodedPath.endsWith("/Images/Backdrop/0") && query.queryParameter("quality") == "90")
                     check(query.queryParameter("maxWidth") == bounds.width.toString())
                     check(query.queryParameter("maxHeight") == bounds.height.toString())
                 }

@@ -349,7 +349,7 @@ object T09Checks {
 
     private fun weightedSelection() {
         val pool = (0..59).map { i -> item("id-${i.toString().padStart(2, '0')}", "Movie").copy(
-            genres = listOf(if (i % 2 == 0) "Drama" else "Comedy"), communityRating = (i % 10).toDouble()) }
+            backdropTag = "wide-$i", genres = listOf(if (i % 2 == 0) "Drama" else "Comedy"), communityRating = (i % 10).toDouble()) }
         val recent = pool.take(5).mapTo(mutableSetOf()) { it.id }
         val shown = pool.takeLast(5).mapTo(mutableSetOf()) { it.id }
         val expected = pickHeroItems(pool, recent, seed = 41234, shownIds = shown)
@@ -357,7 +357,7 @@ object T09Checks {
         check(pickHeroItems(pool + pool, recent, 100, seed = 1).size == 40)
         check(pickHeroItems(pool, recent, 0, seed = 1).isEmpty() && pickHeroItems(emptyList(), recent, seed = 1).isEmpty())
         check(expected.map { it.id }.distinct().size == expected.size)
-        val low = item("low", "Movie")
+        val low = item("low", "Movie").copy(backdropTag = "wide")
         val high = item("high", "Movie").copy(backdropTag = "wide", logoTag = "logo", communityRating = 9.0)
         var favored = 0
         var penalized = 0
@@ -380,7 +380,7 @@ object T09Checks {
         val top = HeroImageLayer("new", "same-url")
         var events = 0
         val record = { account: String, id: String -> events++; history.record(account, id) }
-        pickHeroItems(listOf(item("shared")), emptySet(), seed = 1)
+        pickHeroItems(listOf(item("shared").copy(backdropTag = "wide")), emptySet(), seed = 1)
         check(history.snapshot(a).isEmpty())
         tracker.onDraw(a, bottom, false, true, true, true, record)
         tracker.onDraw(a, bottom, true, false, true, true, record)
@@ -417,7 +417,7 @@ object T09Checks {
             override fun move(from: Int, to: Int, count: Int) = Unit
             override fun onClear() = Unit
         }, recomposer)
-        val pool = (1..24).map { item("hour-$it", "Movie") }
+        val pool = (1..24).map { item("hour-$it", "Movie").copy(backdropTag = "wide-$it") }
         val history = HeroExposureHistory()
         var account by mutableStateOf("account-a")
         var hour by mutableStateOf(10L)
