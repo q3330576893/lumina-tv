@@ -1076,6 +1076,7 @@ fun HomeScreen(
                                 }
                                 HomeRowKind.Resume -> {
                                     RowSection("继续观看", homeLists.continueWatching, baseWidth = LuminaSize.PosterRowWidth, topPadding = LuminaSpacing.Md,
+                                        displayTitle = ::resumeDisplayTitle,
                                         sectionKey = "resume", registry = homeFocus, rows = homeRows,
                                         selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
                                         onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("resume", it); focusMemory.mediaId = it; focusMemory.mediaSection = "resume" },
@@ -1444,7 +1445,7 @@ fun HomeScreen(
                 title = { Text("从继续观看中移除") },
                 text = {
                     Column {
-                        Text("《${item.name}》")
+                        Text("《${resumeDisplayTitle(item)}》")
                         Text("只从这一行移除，不影响播放记录", color = TextSub, fontSize = LuminaType.Label.fontSize)
                     }
                 },
@@ -2636,6 +2637,16 @@ internal fun posterContentPadding(
     )
 }
 
+private val episodeNumberTitle = Regex(
+    """第\s*[0-9一二三四五六七八九十百零两]+\s*[集话]|(?:S\d+\s*)?E(?:P)?\s*\d+""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun resumeDisplayTitle(item: MediaItem): String =
+    item.seriesName?.takeIf { it.isNotBlank() }
+        ?: item.name.takeIf { it.isNotBlank() && !episodeNumberTitle.matches(it.trim()) }
+        ?: "未命名剧集"
+
 @Composable
 private fun RowSection(
     title: String,
@@ -2651,6 +2662,7 @@ private fun RowSection(
     selectedThumbnail: () -> FocusRequester,
     onItemFocused: ((String) -> Unit)? = null,
     onRowFocusChanged: ((Boolean) -> Unit)? = null,
+    displayTitle: ((MediaItem) -> String)? = null,
     onItemMenu: ((MediaItem) -> Unit)? = null,
     onClick: (MediaItem) -> Unit,
 ) {
@@ -2683,6 +2695,7 @@ private fun RowSection(
             itemsIndexed(items, key = { _, it -> it.id }) { index, media ->
                 PosterCard(
                     item = media, imageUrl = client?.imageUrl(media, maxHeight = requestHeight, maxWidth = ImageSizes.widthForHeight(requestHeight, 1f / aspectRatio)), width = width,
+                    titleOverride = displayTitle?.invoke(media),
                     aspectRatio = aspectRatio, titleOverlay = titleOverlay, titleAlwaysVisible = true,
                     focusScale = FocusScale.POSTER_MEDIUM,
                     neighborFocusStrength = if (rowHasFocus && rowFocusedIndex >= 0) {

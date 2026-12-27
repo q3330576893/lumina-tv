@@ -423,6 +423,7 @@ fun PosterCard(
     aspectRatio: Float = 1.5f,
     titleOverlay: Boolean = false,
     titleAlwaysVisible: Boolean = false,
+    titleOverride: String? = null,
     focusScale: Float = FocusScale.POSTER_LARGE,
     neighborFocusStrength: Float = 0f,
     requestInitialFocus: Boolean = false,
@@ -434,6 +435,7 @@ fun PosterCard(
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val cardTitle = titleOverride ?: item.name
     val initialFocusRequester = remember { FocusRequester() }
     var focused by remember(item.id) { mutableStateOf(false) }
     val cardShape = if (titleOverlay) RoundedCornerShape(10.dp) else ShapeScale.card
@@ -544,7 +546,7 @@ fun PosterCard(
                     model = rememberSizedMediaImage(imageUrl, maxWidth, maxHeight,
                         requestHeight = if (aspectRatio < 1f) ImageSizes.THUMB_HEIGHT else ImageSizes.POSTER_HEIGHT),
                     placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
-                    contentDescription = item.name,
+                    contentDescription = cardTitle,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize().graphicsLayer {
                         val imageScale = 1f + 0.04f * focusProgress()
@@ -593,7 +595,7 @@ fun PosterCard(
                         .background(Color.Black.copy(alpha = 0.55f))
                 )
                 Text(
-                    item.name,
+                    cardTitle,
                     modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, end = 8.dp, bottom = 9.dp),
                     color = Color.White,
                     fontSize = 14.sp,
@@ -658,7 +660,7 @@ fun PosterCard(
                     .padding(top = 10.dp)
             ) {
                 Text(
-                    item.name,
+                    cardTitle,
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,

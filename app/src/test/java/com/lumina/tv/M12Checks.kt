@@ -16,6 +16,13 @@ object M12Checks {
         fallbackLoading()
         prefetchFrames()
         lowMemoryFrames()
+        val episode = MediaItem("ep", "第 1 集", "Episode", seriesName = "繁花")
+        check(resumeDisplayTitle(episode) == "繁花")
+        listOf("", "  ", "第 1 集", "第十集", "S01E02", " s3e7 ", "EP04").forEach {
+            check(resumeDisplayTitle(episode.copy(name = it, seriesName = " ")) == "未命名剧集")
+        }
+        check(resumeDisplayTitle(episode.copy(name = "第 1 集 初遇", seriesName = null)) == "第 1 集 初遇")
+        check(resumeDisplayTitle(MediaItem("movie", "1917", "Movie")) == "1917")
         homeWiring()
         println("M12 PASS: up to 24 tagged backdrops; 152/85.5/16 and 5.5 visible; independent resume; selection; 8000ms/30000ms; indexed Backdrop fallback; local 120ms Crossfade")
     }
@@ -206,6 +213,11 @@ object M12Checks {
         val root = if (File("src/main").isDirectory) File(".") else File("app")
         val home = root.resolve("src/main/java/com/lumina/tv/ui/screens/HomeScreen.kt").readText()
         val hero = home.substringAfter("private fun Hero(").substringBefore("private fun RowSection(")
+        val resume = root.resolve("src/main/java/com/lumina/tv/data/EmbyClient.kt").readText()
+            .substringAfter("suspend fun getResume(").substringBefore("parseItems(arr)")
+        check("SeriesName" in resume && "LastPlayedDate" in resume)
+        check("fun resumeDisplayTitle(" in home && "displayTitle = ::resumeDisplayTitle" in home)
+        check("titleOverride = displayTitle?.invoke(media)" in home)
         check("c.getLatest(null, 24)" in home)
         check("homeLists.recommendations, emptyList(), emptyList(), emptyList()" in home)
         check("&& homeLists.recommendations.isNotEmpty()" in home && "if (showHomeHero) item(" in home)

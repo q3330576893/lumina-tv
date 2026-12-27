@@ -156,6 +156,10 @@ object UChecks {
         val home = source("ui/screens/HomeScreen.kt")
         val dialog = home.substringAfter("pendingResumeRemoval?.let { item ->").substringBefore("private fun NavBar(")
         check("ResumeRemovalPill(" in dialog && "focusRequester = removeFocus" in dialog)
+        check("resumeDisplayTitle(item)" in dialog)
+        val card = source("ui/components/Components.kt").substringAfter("fun PosterCard(")
+        check("val cardTitle = titleOverride ?: item.name" in card && "contentDescription = cardTitle" in card)
+        check(Regex("""Text\(\s*cardTitle,""").findAll(card).count() == 2)
         check("hideResumeItem(item)" in dialog && "dismissButton" in dialog)
         println("B14 PASS U4: glass action is wired to the existing confirmation and removal")
     }

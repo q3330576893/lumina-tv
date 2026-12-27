@@ -563,7 +563,7 @@ class EmbyClient(
         val params = mapOf(
             "Limit" to limit.toString(),
             "MediaTypes" to "Video",
-            "Fields" to "Overview,PrimaryImageAspectRatio,UserData,Genres,ProductionYear,EndDate,ProductionLocations,OriginalLanguage,LastPlayedDate",
+            "Fields" to "Overview,PrimaryImageAspectRatio,UserData,Genres,ProductionYear,EndDate,ProductionLocations,OriginalLanguage,LastPlayedDate,SeriesName",
             "EnableImageTypes" to "Primary,Thumb,Backdrop,Logo",
         )
         val arr = getJson(url("/Users/$userId/Items/Resume", params)).optJSONArray("Items") ?: JSONArray()
