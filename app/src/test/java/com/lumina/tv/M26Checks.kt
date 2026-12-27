@@ -57,29 +57,26 @@ object M26Checks {
     }
 
     private fun unchangedLayout() {
-        // Middle-tier rows use a 24sp header, 10dp gap, and either 130x195 posters
-        // with 36dp captions or 280x150 library tiles.
+        // Both remaining rows have a 24sp header, 10dp gap and 130x195 posters with 36dp captions.
         // Source guards below tie these constants to the actual section/card configuration.
         data class Baseline(val name: String, val top: Int, val cards: Int, val height: Int)
         val baseline = listOf(
             Baseline("resume", 12, 231, 277),
-            Baseline("libraries", 28, 150, 212),
-            Baseline("favorites", 28, 231, 293),
             Baseline("latest", 28, 231, 293),
         )
         check(Space.section == 28.dp)
         val row = block(home, "private fun RowSection(")
-        val library = block(home, "private fun HomeLibraryRow(")
+        val library = block(home, "private fun MediaLibrary(")
         check("baseWidth: Dp = LuminaSize.PosterRowWidth" in row && "aspectRatio: Float = 1.5f" in row && LuminaSize.PosterRowWidth == 130.dp)
         check("topPadding: Dp = Space.section" in row && "titleOverlay: Boolean = false" in row)
-        check("baseWidth = LuminaSize.PosterRowWidth, topPadding = LuminaSpacing.Md" in home && "baseWidth = LuminaSize.FavoritePosterWidth" in home && LuminaSize.PosterRowWidth == 130.dp && LuminaSpacing.Md == 12.dp && LuminaSize.FavoritePosterWidth == 130.dp)
-        check("rowLayout.rowCardWidth(LuminaSize.LibraryRowImageWidth)" in library && "rowLayout.rowCardWidth(LuminaSize.LibraryRowImageHeight)" in library && LuminaSize.LibraryRowImageWidth == 280.dp && LuminaSize.LibraryRowImageHeight == 150.dp)
+        check("baseWidth = LuminaSize.PosterRowWidth, topPadding = LuminaSpacing.Md" in home && LuminaSpacing.Md == 12.dp)
+        // Library dimensions now belong only to the full-page grid.
+        check("Modifier.width(LuminaSize.LibraryCardWidth).height(LuminaSize.LibraryCardHeight)" in library)
+        check(LuminaSize.LibraryCardWidth == 300.dp && LuminaSize.LibraryCardHeight == 132.dp)
         val poster = block(source("components/Components.kt"), "fun PosterCard(")
         check(".height(36.dp)" in poster && ".aspectRatio(1f / aspectRatio)" in poster)
-        for (owner in listOf(row, library)) {
-            check("fontSize = LuminaType.SectionTitle.fontSize" in owner && "lineHeight = LuminaType.SectionTitle.lineHeight" in owner && LuminaType.SectionTitle.fontSize.value == 18f && LuminaType.SectionTitle.lineHeight.value == 24f)
-            check("bottom = LuminaSpacing.Compact" in owner && LuminaSpacing.Compact == 10.dp)
-        }
+        check("fontSize = LuminaType.SectionTitle.fontSize" in row && "lineHeight = LuminaType.SectionTitle.lineHeight" in row && LuminaType.SectionTitle.fontSize.value == 18f && LuminaType.SectionTitle.lineHeight.value == 24f)
+        check("bottom = LuminaSpacing.Compact" in row && LuminaSpacing.Compact == 10.dp)
 
         var cases = 0
         for (value in densities) {
@@ -164,7 +161,7 @@ object M26Checks {
         check(Regex("""\browLift\b""").findAll(lift.replace(layer, "")).count() == 3) // target definition/call + animation declaration only
         check("clip = false" !in lift && "clipToBounds" !in lift)
 
-        val owners = listOf("HomeLibraryRow", "RowSection").map { block(home, "private fun $it(") }
+        val owners = listOf("RowSection").map { block(home, "private fun $it(") }
         for (owner in owners) {
             check(Regex("""Column\(Modifier.padding\(top = (Space.section|topPadding)\).homeRowFocusLift\(""").containsMatchIn(owner))
             val lazyRow = block(owner, "LazyRow(")
@@ -172,7 +169,7 @@ object M26Checks {
             check("top = HomeRowLiftSpec.Lift, bottom = HomeRowLiftSpec.Lift" in lazyRow)
             check("homeRowFocusLift" !in lazyRow) // entire section, never each card or just the list
         }
-        check(".homeRowFocusLift(onRowFocusChanged)" in owners[1])
+        check(".homeRowFocusLift(onRowFocusChanged)" in owners.single())
         val otherHome = owners.fold(home) { remaining, owner -> remaining.replace(owner, "") }
         val tokens = listOf("homeRowFocusLift", "homeRowLiftSpace", "HomeRowLiftSpec", "rowFocusLift")
         for (file in ui.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name != "HomeRowFocusLift.kt" }) {
@@ -182,8 +179,8 @@ object M26Checks {
         // The only section call sites are inside the recommendation branch, never media/search/detail pages.
         val recommendation = home.substringAfter("tab == HomeTab.Recommend -> BoxWithConstraints")
             .substringBefore("tab == HomeTab.Media && selectedLibrary == null")
-        check(Regex("""\bRowSection\(""").findAll(recommendation).count() == 3)
-        check(Regex("""\bHomeLibraryRow\(""").findAll(recommendation).count() == 1)
+        check(Regex("""\bRowSection\(""").findAll(recommendation).count() == 2)
+        check(Regex("""\bHomeLibraryRow\(""").findAll(recommendation).count() == 0)
         val outside = otherHome.replace(recommendation, "")
         check(!Regex("""\b(RowSection|HomeLibraryRow)\(""").containsMatchIn(outside))
         println("M26 FOCUS/SCOPE PASS descendant hasFocus; title+all cards lifted; blur=0 immediately, one focused sibling group; Hero/navigation/settings/search/detail/grid/skeleton excluded")

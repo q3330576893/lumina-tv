@@ -38,7 +38,15 @@ internal class HomeHeroFocusState {
 @Stable
 internal class HomeFocusMemory {
     var hasRequestedInitialFocus = false
+    private var lastContent: HomeFocusTarget? = null
     var lastTarget: HomeFocusTarget? = null
+        set(value) {
+            field = value
+            if (value?.section != "nav") lastContent = value
+        }
+
+    fun restoreHomeContent() { lastTarget = lastContent }
+
     var mediaId: String? = null
     var mediaSection: String? = null
     var libraryId: String? = null
@@ -89,15 +97,15 @@ internal fun Modifier.observeHomeFocus(requester: FocusRequester, registry: Home
 internal fun homeInitialTargets(
     memory: HomeFocusMemory, heroIds: List<String>, rows: List<HomeFocusRow>,
 ): List<HomeFocusTarget> {
-    val first = HomeFocusTarget("hero", heroIds.firstOrNull().orEmpty())
+    val first = heroIds.firstOrNull()?.let { HomeFocusTarget("hero", it) } ?: homeDownTargets(rows).first()
     if (!memory.hasRequestedInitialFocus) {
         memory.hasRequestedInitialFocus = true
-        return listOf(first, HomeNavTarget)
+        return listOf(first, HomeNavTarget).distinct()
     }
     val saved = memory.lastTarget
     val valid = saved?.takeIf { target ->
         when (target.section) {
-            "hero" -> target.id in heroIds || (heroIds.isEmpty() && target.id.isEmpty())
+            "hero" -> target.id in heroIds
             "nav" -> target.id in listOf("home", "favorites", "media", "search", "settings", "server")
             else -> rows.any { it.section == target.section && target.id in it.ids }
         }
@@ -113,11 +121,8 @@ internal fun homeDownTargets(rows: List<HomeFocusRow>, section: String = "hero",
 internal fun homeUpTargets(
     rows: List<HomeFocusRow>, section: String, column: Int, selectedHero: HomeFocusTarget,
 ): List<HomeFocusTarget> {
-    if (section == "resume") return listOf(selectedHero, HomeNavTarget)
     val previous = rows.takeWhile { it.section != section }.asReversed()
-    val resume = previous.firstOrNull { it.section == "resume" }
-    return (listOfNotNull(resume?.at(column)) + previous.mapNotNull { it.at(column) } +
-        selectedHero + HomeNavTarget).distinct()
+    return (previous.mapNotNull { it.at(column) } + selectedHero + HomeNavTarget).distinct()
 }
 
 /** A transformed focus ring must not move a list when the untransformed item is visible. */

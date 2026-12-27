@@ -23,7 +23,6 @@ object M27Checks {
         check(ImageSizes.THUMB_HEIGHT == 200)
         check(ImageSizes.POSTER_HEIGHT == 480)
         check(ImageSizes.HERO_MAX_WIDTH == 2560 && ImageSizes.HERO_MAX_HEIGHT == 1440)
-        check(ImageSizes.LIBRARY_HEIGHT == 360)
         check(ImageSizes.BACKDROP_HEIGHT == 720)
 
         val client = EmbyClient("https://example.invalid/emby")
@@ -73,11 +72,12 @@ object M27Checks {
             assertSize(posterUrl, 320, 480)
             assertSize(checkNotNull(sizedMediaImageUrl(posterUrl, poster)), 320, 480)
 
-            val library = mediaImageSize(280.dp, 150.dp, 2f, requestHeight = ImageSizes.LIBRARY_HEIGHT)
-            val libraryUrl = client.libraryPrimaryImageUrl("library", maxHeight = ImageSizes.LIBRARY_HEIGHT, maxWidth = library.width)
-            assertSize(libraryUrl, 672, 360)
-            assertSize(checkNotNull(sizedMediaImageUrl(libraryUrl, library)), 672, 360)
-            check(ImageSizes.widthForHeight(ImageSizes.LIBRARY_HEIGHT, 2f) == 720)
+            // One quarter of a 300 x 132 MediaLibrary card.
+            val library = mediaImageSize(150.dp, 66.dp, 2f, requestHeight = ImageSizes.THUMB_HEIGHT)
+            val libraryUrl = checkNotNull(client.imageUrl(item, maxHeight = ImageSizes.THUMB_HEIGHT, maxWidth = library.width))
+            assertSize(libraryUrl, 455, 200)
+            assertSize(checkNotNull(sizedMediaImageUrl(libraryUrl, library)), 455, 200)
+            check(ImageSizes.widthForHeight(ImageSizes.THUMB_HEIGHT, 2f) == 400)
 
             val backdrop = mediaImageSize(1920.dp, 1080.dp, 1f, requestHeight = ImageSizes.BACKDROP_HEIGHT)
             assertSize(checkNotNull(sizedMediaImageUrl(client.backdropUrl(item), backdrop)), 1280, 720)
@@ -100,7 +100,7 @@ object M27Checks {
         }
 
         cacheAndCallSites()
-        println("M27 PASS mem=0.15 thumb=356x200 poster=320x480 hero=viewport up to 2560x1440 quality=90 library=672x360 backdrop=1280x720; final URLs and defaults verified")
+        println("M27 PASS mem=0.15 thumb=356x200 poster=320x480 hero=viewport up to 2560x1440 quality=90 library tile=455x200 backdrop=1280x720; final URLs and defaults verified")
     }
 
     private fun assertSize(url: String, width: Int, height: Int) {
@@ -129,7 +129,7 @@ object M27Checks {
             }
         }
         // Hero no longer calls either Primary URL builder, even when all backdrops fail.
-        check(calls == 15) { "Review new image call sites: $calls" }
+        check(calls == 13) { "Review new image call sites: $calls" }
         val heroCandidates = source("ui/screens/HomeHeroCarousel.kt").substringAfter("fun homeHeroImageCandidates(")
         check("client.backdropUrl(" in heroCandidates && "imageUrl(" !in heroCandidates && "libraryPrimaryImageUrl(" !in heroCandidates)
 
@@ -140,7 +140,11 @@ object M27Checks {
         check("homeHeroImageSize(rememberMediaImageSize(heroWidth, heroHeight))" in home)
         check("maxWidth = heroImageSize.width, maxHeight = heroImageSize.height" in home)
         check(".size(heroImageSize.width, heroImageSize.height)" in home)
-        check("rememberSizedMediaImage(imageUrl, imageWidth, imageHeight, requestHeight = ImageSizes.LIBRARY_HEIGHT)" in home)
+        val library = home.substringAfter("private fun MediaLibrary(").substringBefore("internal fun libraryCategoryCountLabel")
+        check("libraryItems.getOrNull(column * 2 + row)" in library)
+        check("rememberMediaImageSize(maxWidth, maxHeight, requestHeight = ImageSizes.THUMB_HEIGHT)" in library)
+        check("imageUrl(media, maxHeight = ImageSizes.THUMB_HEIGHT, maxWidth = imageSize.width)" in library)
+        check("rememberSizedMediaImage(" in library && "maxWidth, maxHeight, requestHeight = ImageSizes.THUMB_HEIGHT" in library)
         check("requestHeight = if (aspectRatio < 1f) ImageSizes.THUMB_HEIGHT else ImageSizes.POSTER_HEIGHT" in source("ui/components/Components.kt"))
         val request = source("ui/components/MediaImage.kt")
         check("val size = rememberMediaImageSize(width, height, requestHeight)" in request)

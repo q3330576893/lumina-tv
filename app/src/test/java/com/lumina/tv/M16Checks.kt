@@ -36,7 +36,7 @@ object M16Checks {
         val pages = listOf("HomeScreen.kt", "SearchScreen.kt", "FavoritesScreen.kt", "DetailScreen.kt", "settings/SettingsScreen.kt")
         for (page in pages) check("TvSafeArea." in source("screens/$page")) { "$page missing safe area" }
         val home = source("screens/HomeScreen.kt")
-        for (section in listOf("Hero", "NavBar", "MediaLibrary", "RowSection", "HomeLibraryRow")) {
+        for (section in listOf("Hero", "NavBar", "MediaLibrary", "RowSection")) {
             check("TvSafeArea." in home.substringAfter("private fun $section(").substringBefore("\nprivate fun ")) { "$section missing root inset" }
         }
         check("TvSafeArea" !in com.lumina.tv.playerScreenSource())
@@ -155,7 +155,7 @@ object M16Checks {
         val home = source("screens/HomeScreen.kt")
         check("availableWidth < 840.dp" in policy && "availableWidth >= 1120.dp" in policy)
         check("720.dp" !in home && "840.dp" !in home && "1120.dp" !in home)
-        check(home.split("HomeHeroSpec.forWidth(").size == 4)
+        check(home.split("HomeHeroSpec.forWidth(").size == 3) // Hero and RowSection only.
         check("Modifier.size(rowLayout.cardWidth, rowLayout.cardHeight)" in home)
         check("val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)" in home)
         val hero = home.substringAfter("private fun Hero(").substringBefore("private fun HeroThumbnail(")
@@ -187,8 +187,8 @@ object M16Checks {
             attemptFocusRecovery(FocusDirection.Up, listOf("a"), { throw CancellationException("cancelled") }, logs::add)
             error("cancellation swallowed")
         } catch (_: CancellationException) { }
-        val rows = listOf(HomeFocusRow("favorites", listOf("poster-0", "poster-1"), 1))
-        check(homeDownTargets(rows).first() == HomeFocusTarget("favorites", "poster-0"))
+        val rows = listOf(HomeFocusRow("view-a", listOf("poster-0", "poster-1"), 1))
+        check(homeDownTargets(rows).first() == HomeFocusTarget("view-a", "poster-0"))
         println("M16-4 PASS real unattached requester -> near=true; all rejected -> false+exhausted log; cancellation propagated; empty resume -> first poster")
     }
 

@@ -1095,9 +1095,6 @@ class EmbyClient(
         return url("/Items/$id/Images/Primary", mapOf("maxHeight" to maxHeight.toString(), "maxWidth" to maxWidth?.toString(), "tag" to tag, "quality" to "90"))
     }
 
-    fun libraryPrimaryImageUrl(id: String, maxHeight: Int = 360, maxWidth: Int? = null): String =
-        url("/Items/$id/Images/Primary", mapOf("maxHeight" to maxHeight.toString(), "maxWidth" to maxWidth?.toString(), "quality" to "90"))
-
     fun libraryBackdropImageUrl(id: String): String = url("/Items/$id/Images/Backdrop", mapOf("maxWidth" to "640", "quality" to "90"))
 
     fun personImageUrl(person: MediaPerson, maxHeight: Int = 320): String? {

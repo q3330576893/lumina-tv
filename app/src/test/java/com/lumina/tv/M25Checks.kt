@@ -96,7 +96,7 @@ object M25Checks {
     }
 
     private fun titles() {
-        for (name in listOf("HomeLibraryRow", "RowSection", "HomeRowSkeleton")) {
+        for (name in listOf("RowSection", "HomeRowSkeleton")) {
             val owner = function(home, "private fun $name(")
             val header = owner.substringBefore("LazyRow(").substringBefore("        Row(")
             val fontSource = Regex("""fontSize\s*=\s*([^,\n]+)""").findAll(header).single().groupValues[1].trim()

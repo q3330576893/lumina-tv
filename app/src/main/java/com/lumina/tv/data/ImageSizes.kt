@@ -8,7 +8,6 @@ object ImageSizes {
     const val POSTER_HEIGHT = 480
     const val HERO_MAX_WIDTH = 2560
     const val HERO_MAX_HEIGHT = 1440
-    const val LIBRARY_HEIGHT = 360
     const val BACKDROP_HEIGHT = 720
 
     fun widthForHeight(height: Int, widthToHeight: Float): Int =

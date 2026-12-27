@@ -186,7 +186,6 @@ import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.enterSpring
 import com.lumina.tv.ui.theme.exitTween
 import com.lumina.tv.ui.theme.Ink
-import com.lumina.tv.ui.theme.InkSoft
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
@@ -234,7 +233,7 @@ internal fun collectionTypeToItemTypes(type: String?): String = when (type?.lowe
     else -> "Movie,Series,Video"
 }
 
-internal enum class HomeRowKind { Empty, Resume, Libraries, Favorites, View }
+internal enum class HomeRowKind { Empty, Resume, View }
 
 internal data class HomeRowUi(
     val key: String,
@@ -500,7 +499,7 @@ fun HomeScreen(
                 selectedLibraryId = null
                 gridItems = emptyList()
                 restoreTargetId = null
-                if (showHomeHero && !loading && error == null) resetToHero()
+                focusMemory.restoreHomeContent()
             }
             showHomeHero && !loading && error == null && homeNeedsHeroReset(
                 recListState.firstVisibleItemIndex,
@@ -815,19 +814,12 @@ fun HomeScreen(
         views.filterNot { it.id in hiddenHomeViewIds }
     }
     // Single source of truth for row visibility, order, and loading state.
-    val homeRowsUi: List<HomeRowUi> = remember(resume, favorites, homeLibraries, viewContents) {
+    val homeRowsUi: List<HomeRowUi> = remember(resume, homeLibraries, viewContents) {
         buildList {
-            if (resume.isEmpty() && favorites.isEmpty()) {
+            if (resume.isEmpty()) {
                 add(HomeRowUi("empty", "", HomeRowKind.Empty, loading = false, ids = listOf("browse")))
-            }
-            if (resume.isNotEmpty()) {
+            } else {
                 add(HomeRowUi("resume", "继续观看", HomeRowKind.Resume, loading = false, ids = resume.map { it.id }))
-            }
-            if (homeLibraries.isNotEmpty()) {
-                add(HomeRowUi("libraries", "", HomeRowKind.Libraries, loading = false, ids = homeLibraries.map { it.id }))
-            }
-            if (favorites.isNotEmpty()) {
-                add(HomeRowUi("favorites", "我的收藏", HomeRowKind.Favorites, loading = false, ids = favorites.map { it.id }))
             }
             homeLibraries.forEach { view ->
                 val content = viewContents[view.id]
@@ -842,7 +834,7 @@ fun HomeScreen(
     val homeRows: List<HomeFocusRow> = remember(homeRowsUi, showHomeHero) {
         homeRowsUi.mapIndexed { index, row -> HomeFocusRow(row.key, row.ids, index + (if (showHomeHero) 1 else 0)) }
     }
-    val heroIds = remember(heroItems) { heroItems.map { it.id } }
+    val heroIds = remember(heroItems, showHomeHero) { if (showHomeHero) heroItems.map { it.id } else emptyList() }
     val thumbnailFocus = remember(heroIds, homeFocus) { heroIds.map { homeFocus.requester(HomeFocusTarget("hero", it)) } }
     val thumbnailRowState = homeFocus.rowState("hero")
     val navKey = when (tab) {
@@ -948,10 +940,7 @@ fun HomeScreen(
             homeFocus.entryRestored = true
             // With the hero visible, first entry targets thumbnailFocus[0]; later entries restore the saved region/item.
             if (!heroResetPending) {
-                val initialTargets = homeInitialTargets(focusMemory, heroIds, homeRows)
-                val firstContent = homeRowsUi.firstOrNull { it.ids.isNotEmpty() }
-                    ?.let { HomeFocusTarget(it.key, it.ids.first()) }
-                homeFocus.navigate(if (showHomeHero) initialTargets else listOfNotNull(firstContent, HomeNavTarget))
+                homeFocus.navigate(homeInitialTargets(focusMemory, heroIds, homeRows))
             }
         }
     }
@@ -1082,20 +1071,6 @@ fun HomeScreen(
                                         onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("resume", it); focusMemory.mediaId = it; focusMemory.mediaSection = "resume" },
                                         onRowFocusChanged = { resumeRowFocused = it }, onItemMenu = { pendingResumeRemoval = it },
                                     ) { onOpenDetail(it.seriesId ?: it.id) }
-                                }
-                                HomeRowKind.Libraries -> {
-                                    HomeLibraryRow(
-                                        views = homeLibraries, contents = viewContents, counts = libraryCounts,
-                                        registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget,
-                                        onFocused = { focusMemory.lastTarget = HomeFocusTarget("libraries", it) },
-                                        onOpenLibrary = { tab = HomeTab.Media; selectedLibraryId = it.id; focusMemory.libraryId = it.id; focusMemory.mediaId = null; restoreTargetId = RESTORE_FIRST; LibraryCache.clearGridPosition(libraryBrowseKey(it.id, librarySort, librarySortOrder)) },
-                                    )
-                                }
-                                HomeRowKind.Favorites -> {
-                                    RowSection("我的收藏", favorites, baseWidth = LuminaSize.FavoritePosterWidth, sectionKey = "favorites",
-                                        registry = homeFocus, rows = homeRows, selectedHero = ::selectedHeroTarget, selectedThumbnail = ::selectedThumbnailFocus,
-                                        onItemFocused = { focusMemory.lastTarget = HomeFocusTarget("favorites", it); focusMemory.mediaId = it; focusMemory.mediaSection = "favorites" },
-                                    ) { onOpenDetail(it.id) }
                                 }
                                 HomeRowKind.View -> {
                                     val v = homeLibraries.first { view -> "view-${view.id}" == row.key }
@@ -1396,7 +1371,12 @@ fun HomeScreen(
         if (!(tab == HomeTab.Media && selectedLibraryId != null)) NavBar(
             modifier = Modifier.fillMaxWidth().wrapContentHeight().zIndex(2f),
                 tab = tab,
-                onSelect = { t, _ -> tab = t; selectedLibraryId = null; restoreTargetId = null },
+                onSelect = { t, _ ->
+                    if (t == HomeTab.Recommend && tab != t) focusMemory.restoreHomeContent()
+                    tab = t
+                    selectedLibraryId = null
+                    restoreTargetId = null
+                },
                 onSearch = onSearch,
                 onSettings = onSettings,
                 onSwitchServer = onSwitchServer,
@@ -1464,7 +1444,7 @@ fun HomeScreen(
                             scope.launch {
                                 withFrameNanos { }
                                 if (nextFocus == null) {
-                                    if (showHomeHero) resetToHero() else homeFocus.navigate(listOf(HomeNavTarget))
+                                    if (showHomeHero) resetToHero() else homeFocus.navigate(listOf(HomeFocusTarget("empty", "browse"), HomeNavTarget))
                                 } else homeFocus.navigate(listOf(HomeFocusTarget("resume", nextFocus.id), selectedHeroTarget(), HomeNavTarget))
                             }
                         }
@@ -1919,101 +1899,6 @@ private fun TabChip(
                 modifier = Modifier.padding(horizontal = LuminaSpacing.Compact),
             )
         }
-    }
-}
-
-/** 媒体库：展示服务器自带的全部分类（按 setup 顺序），可一直往下滑；隐藏项由设置页控制。 */
-@Composable
-private fun HomeLibraryRow(
-    views: List<LibraryView>,
-    contents: Map<String, List<MediaItem>>,
-    counts: Map<String, Int?>,
-    registry: HomeFocusRegistry,
-    rows: List<HomeFocusRow>,
-    selectedHero: () -> HomeFocusTarget,
-    onFocused: (String) -> Unit,
-    onOpenLibrary: (LibraryView) -> Unit,
-) {
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val rowLayout = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2)
-    Column(Modifier.padding(top = Space.section).homeRowFocusLift()) {
-        Text(
-            "媒体库",
-            color = TextMain,
-            fontSize = LuminaType.SectionTitle.fontSize,
-            lineHeight = LuminaType.SectionTitle.lineHeight,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = TvSafeArea.horizontal(LuminaSpacing.PageInset), bottom = LuminaSpacing.Compact),
-        )
-        LazyRow(
-            state = registry.rowState("libraries"),
-            modifier = Modifier.fillMaxWidth().homeRowLiftSpace().focusGroup(),
-            contentPadding = PaddingValues(
-                start = TvSafeArea.horizontal(LuminaSpacing.PageInset), end = TvSafeArea.horizontal(LuminaSpacing.PageInset),
-                top = HomeRowLiftSpec.Lift, bottom = HomeRowLiftSpec.Lift,
-            ),
-            horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Xl),
-        ) {
-            itemsIndexed(views, key = { _, view -> "libcard-${view.id}" }) { index, view ->
-                val shape = RoundedCornerShape(LuminaRadius.Control)
-                val imageWidth = rowLayout.rowCardWidth(LuminaSize.LibraryRowImageWidth)
-                val imageHeight = rowLayout.rowCardWidth(LuminaSize.LibraryRowImageHeight)
-                val imageSize = rememberMediaImageSize(imageWidth, imageHeight, requestHeight = ImageSizes.LIBRARY_HEIGHT)
-                val ownImage = remember(view.id, view.imageTag, imageSize) {
-                    view.imageTag?.let { AppRuntime.client?.libraryPrimaryImageUrl(view.id, maxHeight = ImageSizes.LIBRARY_HEIGHT, maxWidth = imageSize.width) }
-                }
-                val posterImage = contents[view.id]?.firstOrNull()?.let { AppRuntime.client?.imageUrl(it, maxHeight = ImageSizes.LIBRARY_HEIGHT, maxWidth = imageSize.width) }
-                val imageUrl = ownImage ?: posterImage
-                FocusSurface(
-                    modifier = Modifier.width(imageWidth).height(imageHeight)
-                        .homeRowNavigation(registry, rows, "libraries", index, selectedHero),
-                    corner = LuminaRadius.Control,
-                    scaleTo = 1.04f,
-                    focusRequester = registry.requester(HomeFocusTarget("libraries", view.id)),
-                    onFocused = { onFocused(view.id) },
-                    onClick = { onOpenLibrary(view) },
-                ) { focused ->
-                    Box(Modifier.fillMaxSize().background(InkSoft, shape)) {
-                        if (imageUrl != null) {
-                            AsyncImage(
-                                model = rememberSizedMediaImage(imageUrl, imageWidth, imageHeight, requestHeight = ImageSizes.LIBRARY_HEIGHT),
-                                placeholder = mediaImagePlaceholder(), error = mediaImagePlaceholder(), fallback = mediaImagePlaceholder(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                        Box(
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.55f)
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to Color.Transparent,
-                                        0.45f to Color.Black.copy(alpha = 0.72f),
-                                        1f to Color.Black.copy(alpha = 0.88f),
-                                    ),
-                                ),
-                        )
-                        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(LuminaSpacing.Md)) {
-                            Text(
-                                view.name,
-                                color = Color.White,
-                                fontSize = LuminaType.Title.fontSize,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                libraryCategoryCountLabel(counts[view.id], contents[view.id].orEmpty().size),
-                                color = Color.White.copy(alpha = 0.6f),
-                                fontSize = LuminaType.Label.fontSize,
-                            )
-                        }
-                        if (focused) Box(Modifier.fillMaxSize().border(LuminaStroke.Medium, Accent, shape))
-                    }
-                }
-            }
-        }
-    }
     }
 }
 

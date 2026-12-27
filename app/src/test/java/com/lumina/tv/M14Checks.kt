@@ -20,8 +20,9 @@ object M14Checks {
     private val heroIds = (0 until 24).map { "hero-$it" }
     private val rows = listOf(
         HomeFocusRow("resume", listOf("r0", "r1", "r2"), 1),
-        HomeFocusRow("libraries", listOf("l0", "l1"), 2),
-        HomeFocusRow("favorites", (0..8).map { "f$it" }, 3),
+        HomeFocusRow("view-a", listOf("a0", "a1"), 2),
+        HomeFocusRow("view-loading", emptyList(), 3),
+        HomeFocusRow("view-b", (0..8).map { "b$it" }, 4),
     )
 
     private fun initialAndReturn() {
@@ -40,7 +41,17 @@ object M14Checks {
             memory.lastTarget = saved
             repeat(10) { check(homeInitialTargets(memory, heroIds, rows).first() == saved) }
         }
+        val savedView = HomeFocusTarget("view-b", "b5")
+        memory.lastTarget = savedView
+        memory.lastTarget = HomeFocusTarget("nav", "favorites")
+        memory.restoreHomeContent()
+        check(homeInitialTargets(memory, emptyList(), rows).first() == savedView)
+        check(homeInitialTargets(memory, heroIds, rows).first() == savedView)
         memory.lastTarget = HomeFocusTarget("resume", "removed")
+        val empty = listOf(HomeFocusRow("empty", listOf("browse"), 0)) + rows.drop(1)
+        check(homeInitialTargets(memory, emptyList(), empty).first() == HomeFocusTarget("empty", "browse"))
+        check(homeUpTargets(empty, "view-a", 1, HomeNavTarget).first().section == "empty")
+        check(homeUpTargets(empty, "empty", 0, HomeNavTarget) == listOf(HomeNavTarget))
         check(homeInitialTargets(memory, heroIds, rows).first() == first.first())
         check(homeInitialTargets(HomeFocusMemory(), emptyList(), emptyList()).last() == HomeNavTarget)
         println("M14 initial PASS: first thumbnail once; 40 returns restore hero/content/search/settings; removed anchor falls back")
@@ -75,14 +86,16 @@ object M14Checks {
     private fun verticalRoutes() {
         val selected = HomeFocusTarget("hero", "hero-17")
         check(homeDownTargets(rows).first() == HomeFocusTarget("resume", "r0"))
-        check(homeDownTargets(rows.drop(1)).first() == HomeFocusTarget("libraries", "l0"))
+        check(homeDownTargets(rows.drop(1)).first() == HomeFocusTarget("view-a", "a0"))
         check(homeDownTargets(emptyList()) == listOf(HomeNavTarget))
         check(homeDownTargets(listOf(HomeFocusRow("empty", listOf("browse"), 1))).first().section == "empty")
         check(homeUpTargets(rows, "resume", 2, selected).first() == selected)
         for (column in 0..8) {
-            check(homeUpTargets(rows, "favorites", column, selected).first() == HomeFocusTarget("resume", "r${column.coerceAtMost(2)}"))
+            check(homeUpTargets(rows, "view-a", column, selected).first() == HomeFocusTarget("resume", "r${column.coerceAtMost(2)}"))
         }
-        println("M14 vertical PASS: resume priority, empty fallback, selected thumbnail, same-column/clamped resume")
+        check(homeDownTargets(rows, "view-a", 1).first() == HomeFocusTarget("view-b", "b1"))
+        check(homeUpTargets(rows, "view-b", 8, selected).first() == HomeFocusTarget("view-a", "a1"))
+        println("M14 vertical PASS: adjacent rows, skip skeletons, empty fallback, selected thumbnail, clamped columns")
     }
 
     private fun focusAndViewport() {
@@ -137,6 +150,10 @@ object M14Checks {
         val heroHeightLine = home.lineSequence().first { "val heroHeight =" in it }.trim()
         check(heroHeightLine == "val heroHeight = maxHeight" && "currentIndex" !in heroHeightLine)
         check("hasRequestedInitialFocus" in focus && "homeInitialTargets(focusMemory, heroIds, homeRows)" in home)
+        val rowsUi = home.substringAfter("val homeRowsUi:").substringBefore("val heroIds =")
+        check("if (resume.isEmpty())" in rowsUi && "favorites" !in rowsUi && "HomeRowKind.Libraries" !in home)
+        check("index + (if (showHomeHero) 1 else 0)" in rowsUi && "HomeRowKind.View, loading = true" in rowsUi)
+        check("if (showHomeHero) resetToHero() else homeFocus.navigate(listOf(HomeFocusTarget(\"empty\", \"browse\")" in home)
         check("HomeNoAutomaticFocusScroll" in home && "heroFocus.update(it)" in home)
         check(home.split("LocalBringIntoViewSpec provides menuFocusScroll").size == 3)
         check("Key.DirectionRight -> listOfNotNull(row?.at(column + 1)) + HomeNavTarget" in home)

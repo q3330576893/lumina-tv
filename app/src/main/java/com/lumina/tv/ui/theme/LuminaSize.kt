@@ -73,9 +73,6 @@ internal object LuminaSize {
     /** 对应关系未知时的播放器音轨标签宽度 */
     val FallbackTrackChipWidth = 210.dp
 
-    /** 首页收藏行海报基准卡宽 */
-    val FavoritePosterWidth = 130.dp
-
     /** 首页主图影片 Logo 预留高度 */
     val HeroLogoHeight = 96.dp
 
@@ -132,12 +129,6 @@ internal object LuminaSize {
 
     /** 媒体库标题与排序栏整体高度 */
     val LibraryHeaderHeight = 96.dp
-
-    /** 媒体库横卡缩放前的图片基准高度 */
-    val LibraryRowImageHeight = 150.dp
-
-    /** 媒体库横卡缩放前的图片基准宽度 */
-    val LibraryRowImageWidth = 280.dp
 
     /** 媒体库排序按钮宽度 */
     val LibrarySortButtonWidth = 112.dp
