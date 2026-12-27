@@ -227,7 +227,7 @@ internal object LuminaSize {
     val PortFieldWidth = 92.dp
 
     /** 首页续播、默认海报行与骨架的基准卡宽 */
-    val PosterRowWidth = 170.dp
+    val PosterRowWidth = 130.dp
 
     /** 详情推荐海报及骨架宽度 */
     val PosterWidth = 138.dp

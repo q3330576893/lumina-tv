@@ -57,22 +57,22 @@ object M26Checks {
     }
 
     private fun unchangedLayout() {
-        // 0dd7834 / 1.24.34 middle-tier dimensions: header 24sp + 10dp gap;
-        // 170x255 / 130x195 posters + 36dp captions; 280x150 library tiles.
+        // Middle-tier rows use a 24sp header, 10dp gap, and either 130x195 posters
+        // with 36dp captions or 280x150 library tiles.
         // Source guards below tie these constants to the actual section/card configuration.
         data class Baseline(val name: String, val top: Int, val cards: Int, val height: Int)
         val baseline = listOf(
-            Baseline("resume", 12, 291, 337),
+            Baseline("resume", 12, 231, 277),
             Baseline("libraries", 28, 150, 212),
             Baseline("favorites", 28, 231, 293),
-            Baseline("latest", 28, 291, 353),
+            Baseline("latest", 28, 231, 293),
         )
         check(Space.section == 28.dp)
         val row = block(home, "private fun RowSection(")
         val library = block(home, "private fun HomeLibraryRow(")
-        check("baseWidth: Dp = LuminaSize.PosterRowWidth" in row && "aspectRatio: Float = 1.5f" in row && LuminaSize.PosterRowWidth == 170.dp)
+        check("baseWidth: Dp = LuminaSize.PosterRowWidth" in row && "aspectRatio: Float = 1.5f" in row && LuminaSize.PosterRowWidth == 130.dp)
         check("topPadding: Dp = Space.section" in row && "titleOverlay: Boolean = false" in row)
-        check("baseWidth = LuminaSize.PosterRowWidth, topPadding = LuminaSpacing.Md" in home && "baseWidth = LuminaSize.FavoritePosterWidth" in home && LuminaSize.PosterRowWidth == 170.dp && LuminaSpacing.Md == 12.dp && LuminaSize.FavoritePosterWidth == 130.dp)
+        check("baseWidth = LuminaSize.PosterRowWidth, topPadding = LuminaSpacing.Md" in home && "baseWidth = LuminaSize.FavoritePosterWidth" in home && LuminaSize.PosterRowWidth == 130.dp && LuminaSpacing.Md == 12.dp && LuminaSize.FavoritePosterWidth == 130.dp)
         check("rowLayout.rowCardWidth(LuminaSize.LibraryRowImageWidth)" in library && "rowLayout.rowCardWidth(LuminaSize.LibraryRowImageHeight)" in library && LuminaSize.LibraryRowImageWidth == 280.dp && LuminaSize.LibraryRowImageHeight == 150.dp)
         val poster = block(source("components/Components.kt"), "fun PosterCard(")
         check(".height(36.dp)" in poster && ".aspectRatio(1f / aspectRatio)" in poster)

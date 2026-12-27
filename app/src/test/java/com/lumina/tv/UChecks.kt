@@ -54,7 +54,7 @@ object UChecks {
         }
 
         val home = source("ui/screens/HomeScreen.kt")
-        check("maxHeight * 0.86f" in home && "maxHeight - 80.dp" in home)
+        check("val heroHeight = maxHeight" in home && "maxHeight * 0.86f" !in home && "maxHeight - 80.dp" !in home)
         check("heroHeight = heroHeight" in home && "item(key = \"home-hero\")" in home)
         check("homeInitialTargets(focusMemory, heroIds, homeRows)" in home && "requester = thumbnailFocus[index]" in home)
         check(".focusRequester(artworkFocus)" in home && "heroFocus.update(it)" in home)

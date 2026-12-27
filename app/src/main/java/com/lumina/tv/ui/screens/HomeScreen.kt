@@ -1005,9 +1005,7 @@ fun HomeScreen(
                 }
                 tab == HomeTab.Recommend -> BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
                     val heroWidth = maxWidth
-                    // M33C 保留 80.dp：主图高度公式中的视口预留量；公式原样保留。
-                    // M33C 保留 400.dp：主图高度公式的下限；公式原样保留。
-                    val heroHeight = minOf(maxHeight * 0.86f, maxHeight - 80.dp).coerceAtLeast(400.dp)
+                    val heroHeight = maxHeight
                     LazyColumn(
                         state = recListState,
                         contentPadding = PaddingValues(bottom = TvSafeArea.Vertical),
@@ -1272,14 +1270,8 @@ fun HomeScreen(
                         Text("此媒体库暂无内容", color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
                     }
                     else BoxWithConstraints {
-                        val libraryGridColumns = when {
-                            // M33C 保留 1400.dp：媒体网格列数响应式断点。
-                            maxWidth < 1400.dp -> 5
-                            // M33C 保留 2400.dp：媒体网格列数响应式断点。
-                            maxWidth < 2400.dp -> 7
-                            else -> 9
-                        }
                         val horizontalInset = TvSafeArea.horizontal(LuminaSpacing.Xxxl)
+                        val libraryGridColumns = libraryGridColumnCount(maxWidth, horizontalInset, LuminaSpacing.Md)
                         val cardWidth = mediaGridCardWidth(maxWidth, libraryGridColumns, horizontalInset, LuminaSpacing.Md)
                         LazyVerticalGrid(
                             state = gridState,
@@ -1343,14 +1335,8 @@ fun HomeScreen(
                     Text("这里还没有内容", color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
                 }
                 else -> BoxWithConstraints {
-                    val gridColumns = when {
-                        // M33C 保留 1400.dp：媒体网格列数响应式断点。
-                        maxWidth < 1400.dp -> 5
-                        // M33C 保留 2400.dp：媒体网格列数响应式断点。
-                        maxWidth < 2400.dp -> 7
-                        else -> 9
-                    }
                     val horizontalInset = TvSafeArea.horizontal(LuminaSpacing.Xxxl)
+                    val gridColumns = libraryGridColumnCount(maxWidth, horizontalInset, LuminaSpacing.Md)
                     val cardWidth = mediaGridCardWidth(maxWidth, gridColumns, horizontalInset, LuminaSpacing.Md)
                     LazyVerticalGrid(
                         state = gridState,
@@ -2465,11 +2451,13 @@ private fun Hero(
         ) { loaded ->
             loaded?.let { HeroBackdropImage(it.drawable) }
         }
-        // Keep the v1.24.20 bottom fade and its haze source; the directional tint stays translucent.
+        // Shade the floating navigation and keep the existing bottom fade behind the controls.
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
             0f to Ink.copy(alpha = 0.64f), 0.52f to Ink.copy(alpha = 0.20f), 1f to Color.Transparent,
         )))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Ink.copy(alpha = 0.45f),
+            0.28f to Color.Transparent,
             0.45f to Ink.copy(alpha = 0f),
             1.00f to Ink.copy(alpha = 0.92f),
         )))
