@@ -1,7 +1,5 @@
 package com.lumina.tv.ui.screens
 
-import com.lumina.tv.ui.theme.TvTypeFloor
-
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -10,6 +8,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
@@ -39,10 +39,13 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.lumina.tv.R
 import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.Accent2
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
+import com.lumina.tv.ui.theme.TvTypeFloor
+
 internal fun splashShimmerOffsetPx(offsetDp: Float, density: Density): Int =
     with(density) { offsetDp.dp.roundToPx() }
 
@@ -72,15 +75,11 @@ fun SplashScreen(serverName: String, modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(
-                modifier = Modifier
-                    .size(84.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Brush.linearGradient(listOf(Accent, Accent2))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("L", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
-            }
+            Image(
+                painter = painterResource(R.drawable.lumina_icon),
+                contentDescription = null,
+                modifier = Modifier.size(96.dp),
+            )
             Spacer(Modifier.height(16.dp))
             Text(
                 "LUMINA",

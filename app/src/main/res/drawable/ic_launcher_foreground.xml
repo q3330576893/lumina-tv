@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path android:pathData="M36,30 H50 V66 H74 V80 H36 Z" android:fillColor="#FFFFFFFF" />
-</vector>
+<!-- On a 108dp canvas the 67.5dp tile keeps the glass mark inside the 66dp safe circle. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/lumina_icon"
+    android:inset="18.75%" />
