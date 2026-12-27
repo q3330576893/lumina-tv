@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
@@ -34,6 +35,8 @@ import com.lumina.tv.player.PlaybackLoadKey
 import com.lumina.tv.player.PlaybackHttpTrace
 import com.lumina.tv.player.PlaybackPath
 import com.lumina.tv.player.PlaybackPathFailures
+import com.lumina.tv.player.erika.ErikaFallbackMemory
+import com.lumina.tv.player.erika.erikaUnavailableReason
 import com.lumina.tv.player.FirstFrameRecovery
 import com.lumina.tv.player.NextEpisodePrewarm
 import com.lumina.tv.player.PlaybackRecoveryBudget
@@ -203,8 +206,9 @@ internal class PlayerController(
     var erikaBackend by mutableStateOf<com.lumina.tv.player.erika.ErikaPlayerController?>(null)
     var erikaState by mutableStateOf(com.lumina.tv.player.erika.ErikaPlayerController.State())
     var erikaMenuTrackRevision by mutableIntStateOf(0)
-    var erikaInitializationFailed by mutableStateOf(false)
-    val erikaAvailable get() = com.lumina.tv.player.erika.erikaUnavailableReason(context, playbackSource, erikaInitializationFailed) == null
+    val erikaFallbacks = ErikaFallbackMemory(mutableStateMapOf())
+    val erikaAvailable get() = erikaFallbacks[currentSourceId ?: playbackSource?.id] == null &&
+        erikaUnavailableReason(context, playbackSource) == null
 
     var currentSurface by mutableStateOf<Surface?>(null)
 
@@ -324,7 +328,7 @@ internal class PlayerController(
 
     var loadJob by mutableStateOf<Job?>(null)
 
-    var phaseTimes by mutableStateOf(JSONObject())
+    val phaseTimes = JSONObject()
 
     var droppedFrames by mutableLongStateOf(0L)
 

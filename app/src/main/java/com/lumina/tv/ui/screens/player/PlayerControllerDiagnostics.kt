@@ -18,6 +18,7 @@ import com.lumina.tv.player.PlaybackFailureInput
 import com.lumina.tv.diag.PlaybackFailureStore
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.player.PlaybackLoadKey
+import com.lumina.tv.player.erika.ErikaFallback
 import com.lumina.tv.diag.DiagPayload
 import com.lumina.tv.player.playbackPathJson
 import com.lumina.tv.player.playbackSourceJson
@@ -129,6 +130,31 @@ internal fun PlayerController.currentPlaybackSourceJson() =
 
 internal data class PlaybackDiagBundle(val payload: DiagPayload, val erikaStatsJson: String?)
 
+internal fun PlayerController.traceEngineSwitch(from: String, to: String, sourceId: String, reason: String) {
+    engineSwitchTrace.add("$from->$to sourceId=$sourceId generation=$sessionGeneration $reason")
+}
+
+private fun PlayerController.erikaStatsSnapshot(generation: Int, sourceId: String?): String {
+    val state = erikaState
+    return JSONObject().put("engine", "erika").put("generation", generation)
+        .put("sourceId", sourceId ?: JSONObject.NULL)
+        .put("renderedFrames", state.renderedFrames).put("droppedFrames", state.backpressureDrops ?: 0L)
+        .put("droppedFramesSupported", state.backpressureDrops != null)
+        .put("droppedFramesScope", "video_frame_backpressure_drops")
+        .put("bufferingCount", state.bufferStats.count)
+        .put("bufferingDurationMs", state.bufferStats.durationAt(SystemClock.elapsedRealtime()))
+        .put("loadToFirstFrameMs", phaseTimes.opt("loadToFirstFrameMs") ?: JSONObject.NULL)
+        .toString()
+}
+
+internal fun PlayerController.rememberErikaFallback(sourceId: String, fallbackReason: String) {
+    val fallback = ErikaFallback(fallbackReason, erikaStatsSnapshot(sessionGeneration, sourceId))
+    if (erikaFallbacks.record(sourceId, fallback)) {
+        phaseTimes.put("fallbackReason", fallbackReason)
+        traceEngineSwitch("erika", "media3", sourceId, "fallbackReason=$fallbackReason")
+    }
+}
+
 internal fun PlayerController.buildDiagPayload(outcome: String): PlaybackDiagBundle {
     val exo = media3Player
     check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
@@ -162,14 +188,11 @@ internal fun PlayerController.buildDiagPayload(outcome: String): PlaybackDiagBun
         selectedAudioStreamIndex, audioOutputLedger.current().takeIf { load.current },
     )
     val failure = PlaybackFailureStore.snapshot(playbackDiagnostics.sessionId)
-    val stats = erika?.let {
-        JSONObject().put("engine", "erika").put("generation", load.key.generation)
-            .put("renderedFrames", frames).put("droppedFrames", drops)
-            .put("droppedFramesSupported", it.backpressureDrops != null)
-            .put("droppedFramesScope", "video_frame_backpressure_drops")
-            .put("bufferingCount", buffers).put("bufferingDurationMs", bufferMs)
-            .put("loadToFirstFrameMs", phaseTimes.opt("loadToFirstFrameMs") ?: JSONObject.NULL)
-            .toString()
+    val stats = when {
+        !load.current -> null
+        erika != null && erikaBackend?.generation == load.key.generation ->
+            erikaStatsSnapshot(load.key.generation, load.key.sourceId)
+        else -> erikaFallbacks[load.key.sourceId]?.statsJson
     }
     return PlaybackDiagBundle(payload.copy(playbackFailureJson = failure,
         diagnosticsGapJson = DiagExporter.failureGap(JSONObject(failure)).toString()), stats)

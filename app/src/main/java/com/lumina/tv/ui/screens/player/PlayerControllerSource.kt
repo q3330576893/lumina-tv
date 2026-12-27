@@ -5,6 +5,7 @@ import com.lumina.tv.data.LuminaUserAgent
 import com.lumina.tv.data.logSourceUserAgent
 import com.lumina.tv.data.sourceUserAgent
 import com.lumina.tv.player.PlaybackRetirementFence
+import com.lumina.tv.player.erika.erikaUnavailableReason
 import com.lumina.tv.player.RetirementBlockedException
 import com.lumina.tv.player.Media3DecoderRetirements
 import com.lumina.tv.player.ServerCertificateErrors
@@ -156,7 +157,14 @@ internal fun PlayerController.loadSource(
     }
     PageLog.add("playback reload session=${playbackDiagnostics.sessionId} load=${playbackDiagnostics.identity} gen=$generation fromGen=${generation - 1} positionMs=$resumePosition engine=$activeEngine")
     playStartAt = android.os.SystemClock.elapsedRealtime()
-    phaseTimes = JSONObject().put("identity", playbackDiagnostics.identityJson())
+    // Preserve session evidence across engine reloads. Only observations and gates tied to
+    // the previous physical load must expire before a new callback can use them.
+    for (key in listOf("seekConfirmation", "seekOffsetMs", "readyPositionMs", "rendererFailure",
+        "firstFrameRecovery", "readyKind", "firstFramePositionMs", "decoderInitMs", "stableOutputMs", "rangeProbe")) {
+        phaseTimes.remove(key)
+    }
+    phaseTimes.put("identity", playbackDiagnostics.identityJson())
+        .put("fallbackReason", erikaFallbacks[sourceId]?.reason ?: JSONObject.NULL)
         .put("strmResumeFallback", strmResumeFallback ?: JSONObject.NULL)
         .put("loadToReadyMs", JSONObject.NULL)
         .put("loadToFirstFrameMs", JSONObject.NULL)
@@ -291,17 +299,31 @@ internal fun PlayerController.loadSource(
             val dvCapability = DeviceCodecCapabilities.supportsDolbyVision
             val hdrCapability = isHdr && supportsContentHdr(displayHdrTypes, rangeType) == true
             val preference = AppRuntime.prefs?.playerEngine ?: "auto"
-            val erikaUnavailable = com.lumina.tv.player.erika.erikaUnavailableReason(context, target.source, erikaInitializationFailed)
+            val fallback = erikaFallbacks[sourceKey]
+            phaseTimes.put("fallbackReason", fallback?.reason ?: JSONObject.NULL)
+            val erikaUnavailable = fallback?.reason ?: erikaUnavailableReason(context, target.source)
             val explicitErika = (enginePinned ?: preference) == "erika" && erikaUnavailable == null
             val selectedEngine = when {
                 explicitErika -> "erika"
                 else -> selectPlaybackEngine(path, pathFailures) ?: if (erikaUnavailable == null) "erika" else null
             }
-            if ((enginePinned ?: preference) == "erika" && erikaUnavailable != null) {
+            if ((enginePinned ?: preference) == "erika" && erikaUnavailable != null && fallback == null) {
                 audioDecodeNotice = "$erikaUnavailable，已切回 Media3"
             }
             if (selectedEngine == null) {
                 throw EmbyException("当前片源的播放路径均已失败，请重试或更换片源、音轨")
+            }
+            val alreadyTraced = fallback != null && previousSource?.id == sourceKey && activeEngine == "erika"
+            if (!alreadyTraced && (selectedEngine != activeEngine ||
+                    (enginePinned ?: preference) == "erika" && erikaUnavailable != null && fallback == null)) {
+                val reason = when {
+                    fallback != null -> "fallbackReason=${fallback.reason}"
+                    erikaUnavailable != null && (enginePinned ?: preference) == "erika" -> "unavailable=$erikaUnavailable"
+                    selectedEngine == "erika" && !explicitErika -> "media3 path excluded"
+                    enginePinned != null -> "pinned=$enginePinned"
+                    else -> "preference=$preference"
+                }
+                traceEngineSwitch(activeEngine, selectedEngine, sourceKey, reason)
             }
             val tunnelingEligible = if (isDolbyVision) dvCapability else isHdr && hdrCapability
             val enableTunnelingForLoad = selectedEngine == "media3" && tunnelingEligible && !tunnelingFallbackTried

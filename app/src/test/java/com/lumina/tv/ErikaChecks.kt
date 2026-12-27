@@ -1,11 +1,24 @@
 package com.lumina.tv
 
+import com.lumina.tv.player.PlaybackDelivery
+import com.lumina.tv.player.PlaybackFailureReason
+import com.lumina.tv.player.PlaybackPath
+import com.lumina.tv.player.PlaybackPathFailure
+import com.lumina.tv.player.PlaybackPathFailures
 import com.lumina.tv.player.erika.DIAGNOSTICS_INTERVAL_MS
+import com.lumina.tv.player.erika.ERIKA_FIRST_FRAME_TIMEOUT_MS
+import com.lumina.tv.player.erika.ErikaFailure
+import com.lumina.tv.player.erika.ErikaFailureKind
+import com.lumina.tv.player.erika.ErikaFallback
+import com.lumina.tv.player.erika.ErikaFallbackMemory
+import com.lumina.tv.player.erika.ErikaFirstFrameClock
 import com.lumina.tv.player.erika.ErikaLifecycle
 import com.lumina.tv.player.erika.ErikaPump
+import com.lumina.tv.player.erika.ErikaStage
 import com.lumina.tv.player.erika.ErikaState
 import com.lumina.tv.player.erika.STATS_INTERVAL_MS
 import com.lumina.tv.player.erika.SurfaceAction
+import com.lumina.tv.player.erika.classifyErikaFailure
 import com.lumina.tv.player.erika.erikaPump
 import com.lumina.tv.player.erika.surfaceAction
 
@@ -13,6 +26,9 @@ internal object ErikaChecks {
     fun run() {
         lifecycle()
         pumps()
+        failures()
+        firstFrameClock()
+        fallbackMemory()
     }
 
     private fun pumps() {
@@ -61,5 +77,60 @@ internal object ErikaChecks {
         check(surfaceAction(valid = false, sameSurface = false) == SurfaceAction.INVALID)
         check(surfaceAction(valid = true, sameSurface = true) == SurfaceAction.REUSE)
         check(surfaceAction(valid = true, sameSurface = false) == SurfaceAction.ATTACH)
+    }
+
+    private fun failures() {
+        fun open(text: String) = classifyErikaFailure(ErikaStage.OPEN, text)
+        check(open("HTTP error 503").kind == ErikaFailureKind.NETWORK)
+        check(open("Connection refused").kind == ErikaFailureKind.NETWORK)
+        check(open("unsupported container").kind == ErikaFailureKind.UNSUPPORTED_CONTAINER)
+        check(open("Failed to initialize decoder").kind == ErikaFailureKind.DECODER_INITIALIZATION)
+        check(open("Erika presenter creation failed").kind == ErikaFailureKind.ENGINE_INITIALIZATION)
+        check(open("UnsatisfiedLinkError: dlopen failed").kind == ErikaFailureKind.ENGINE_INITIALIZATION)
+        check(open("ANativeWindow_fromSurface returned NULL").kind == ErikaFailureKind.SURFACE_UNAVAILABLE)
+        check(classifyErikaFailure(ErikaStage.SURFACE, "status=9").fallbackReason ==
+            "Erika SURFACE_UNAVAILABLE surface unavailable")
+        check(open("Erika open failed (status=9)").kind == ErikaFailureKind.UNKNOWN)
+        val unknown = classifyErikaFailure(ErikaStage.PLAYBACK, "status=9 https://example.test/surface?token=timeout")
+        check(unknown.fallbackReason == "Erika UNKNOWN")
+        val native = open("Erika native timeout operation=open timeoutMs=800")
+        check(native.kind.pathReason == PlaybackFailureReason.WATCHDOG)
+        check(native.fallbackReason == "Erika TIMEOUT 800ms operation=open")
+        check(open("network timed out after 3500ms").fallbackReason == "Erika TIMEOUT 3500ms")
+        val frame = ErikaFailure(ErikaFailureKind.FIRST_FRAME_TIMEOUT, ERIKA_FIRST_FRAME_TIMEOUT_MS)
+        check(frame.kind.pathReason == PlaybackFailureReason.FIRST_FRAME_TIMEOUT)
+        check(frame.fallbackReason == "Erika FIRST_FRAME_TIMEOUT 5000ms")
+        val path = PlaybackPath("a", "erika", PlaybackDelivery.DIRECT_PLAY, null, "auto")
+        for (failure in listOf(native, frame)) {
+            val paths = PlaybackPathFailures()
+            val first = PlaybackPathFailure(path, failure.kind.pathReason, 1, failure.fallbackReason)
+            paths.record(first)
+            paths.record(first)
+            check(!paths.excludes(path))
+            paths.record(PlaybackPathFailure(path, failure.kind.pathReason, 2, failure.fallbackReason))
+            check(paths.excludes(path) && !paths.excludes(path.copy(sourceId = "b")))
+        }
+    }
+
+    private fun firstFrameClock() {
+        val clock = ErikaFirstFrameClock()
+        fun expired(now: Long, playing: Boolean = true, visible: Boolean = true, focus: Boolean = true) =
+            clock.expired(now, playing, visible, focus)
+        check(!expired(0, focus = false) && !expired(10_000))
+        check(!expired(11_000) && !expired(11_000, playing = false))
+        check(!expired(30_000) && !expired(31_000))
+        check(!expired(31_000, visible = false) && !expired(60_000))
+        check(!expired(61_000) && !expired(61_000, focus = false))
+        check(!expired(90_000) && !expired(91_999) && expired(92_000))
+    }
+
+    private fun fallbackMemory() {
+        val page = ErikaFallbackMemory()
+        val a = ErikaFallback("Erika FIRST_FRAME_TIMEOUT 5000ms", """{"generation":1,"renderedFrames":0}""")
+        val b = ErikaFallback("Erika NETWORK", """{"generation":3}""")
+        check(page["a"] == null && page.record("a", a))
+        check(page["b"] == null && page.record("b", b))
+        check(!page.record("a", b) && page["a"] == a && page["b"] == b)
+        check(ErikaFallbackMemory()["a"] == null)
     }
 }
