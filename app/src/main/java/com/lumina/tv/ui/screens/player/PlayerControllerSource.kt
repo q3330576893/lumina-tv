@@ -109,8 +109,7 @@ internal fun PlayerController.loadSource(
     loadJob?.cancel()
     rangeProbeJob?.cancel()
     loadWorkJob.cancel()
-    val loadWork = SupervisorJob(instanceJob)
-    loadWorkJob = loadWork
+    loadWorkJob = SupervisorJob(instanceJob)
     val generation = loadCoordinator.beginLoad(sourceId)
     firstFrameRecovery.beginLoad(generation, android.os.SystemClock.elapsedRealtime())
     frameObservation = firstFrameRecovery.observation
@@ -216,18 +215,8 @@ internal fun PlayerController.loadSource(
             if (!isCurrentLoad(generation)) { PageLog.add("stale callback dropped gen=$generation/cur=$sessionGeneration"); return@launch }
             if (reloadPending || !loadCoordinator.resolveSource(generation, resolvedTarget.source.id)) return@launch
             val targetIsHls = resolvedTarget.url.contains(".m3u8", ignoreCase = true)
-            val useProxy = AppRuntime.prefs?.streamProxyEnabled == true &&
-                resolvedTarget.mode != PlaybackMode.Transcode && !targetIsHls
-            val playUrl = if (useProxy) runCatching {
-                val proxy = AppRuntime.streamProxy
-                val sessionId = "${playbackDiagnostics.sessionId}-$generation"
-                val url = proxy.register(sessionId, resolvedTarget.url, resolvedTarget.headers)
-                // Playback outlives preparation. Replacement and disposal both cancel loadWork.
-                loadWork.invokeOnCompletion { runCatching { proxy.unregister(sessionId) } }
-                url
-            }.getOrDefault(resolvedTarget.url) else resolvedTarget.url
-            // Cached negotiation is reusable; the playback URL and measurements belong to this load only.
-            val target = resolvedTarget.copy(url = playUrl,
+            // Keep the original URL. Measurements must not mutate the cached negotiation.
+            val target = resolvedTarget.copy(
                 negotiationDiagnostics = JSONObject(resolvedTarget.negotiationDiagnostics.toString()))
             phaseTimes.put("compatMappingMs", android.os.SystemClock.elapsedRealtime() - playStartAt)
             details.acceptTarget(target)

@@ -271,6 +271,9 @@ object B9Checks {
             PageLog.add("owner-cookie " + """{"Cookie":"""" + "cookie-overflow-secret".repeat(100) + "\"}")
             NetLog.add(2L, "GET", "https://example.test/owner-cookie-network", 2L, 500,
                 """{"Set-Cookie":"""" + "cookie-overflow-secret".repeat(100) + "\"}")
+            val net = JSONObject(NetLog.exportJson())
+            check(net.getJSONArray("records").length() >= 2)
+            check(listOf("proxyEnabled", "bytesFromCache", "bytesFromUpstream", "hitCount", "missCount").none(net::has))
             AppLog.start(File(directory, "must-not-initialize"), "second owner")
             val current = File(directory, "app.log")
             var text = ""
@@ -331,7 +334,19 @@ object B9Checks {
         val receiver = source("BootReceiver.kt")
         check("isDeviceOwnerApp(context.packageName)" in receiver)
         check("BAL acceptance unobservable" in receiver && "EXTRA_BOOT_LAUNCH, true" in receiver)
-        check("bootCapability.description" in source("ui/screens/settings/SettingsBackend.kt"))
+        val backend = source("ui/screens/settings/SettingsBackend.kt")
+        check("bootCapability.description" in backend && "streamProxyEnabled" !in backend)
+        val keys = listOf("playerEngine", "decoderPreference", "matchDisplayFrameRate",
+            "declareDtsDirectPlay", "bootLaunch", "sourcePreferences")
+        check(Regex("""add\("compat:(\w+)"\)""").findAll(backend).map { it.groupValues[1] }.toList() == keys)
+        for ((above, below) in keys.zipWithNext()) {
+            val row = backend.substringAfter("Row(\"compat:$above\"").substringBefore("Row(\"compat:$below\"")
+            check("downRequester = requesters.getValue(\"compat:$below\")" in row)
+            val next = if (below == "sourcePreferences") backend.substringAfter("val disclosureRequester =")
+                else backend.substringAfter("Row(\"compat:$below\"").substringBefore("Row(\"compat:")
+            val up = if (below == "sourcePreferences") "up" else "upRequester"
+            check("$up = requesters.getValue(\"compat:$above\")" in next)
+        }
         check("bootLaunch activity_created" in source("MainActivity.kt"))
     }
 

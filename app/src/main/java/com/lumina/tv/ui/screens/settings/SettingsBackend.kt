@@ -73,7 +73,6 @@ fun SettingsBackend(
     var decoderPreference by remember { mutableStateOf(prefs?.decoderPreference ?: "auto") }
     var matchDisplayFrameRate by remember { mutableStateOf(prefs?.matchDisplayFrameRate ?: false) }
     var declareDtsDirectPlay by remember { mutableStateOf(prefs?.declareDtsDirectPlay ?: false) }
-    var streamProxyEnabled by remember { mutableStateOf(prefs?.streamProxyEnabled ?: false) }
     var bootLaunch by remember { mutableStateOf(prefs?.bootLaunch ?: false) }
     var sourceDynamicRange by remember { mutableStateOf(prefs?.sourceDynamicRange ?: DynamicRangePref.UNSET) }
     var sourceBitrate by remember { mutableStateOf(prefs?.sourceBitratePreference ?: NumericPref.UNSET) }
@@ -86,7 +85,6 @@ fun SettingsBackend(
         add("compat:decoderPreference")
         add("compat:matchDisplayFrameRate")
         add("compat:declareDtsDirectPlay")
-        add("compat:streamProxyEnabled")
         add("compat:bootLaunch")
         add("compat:sourcePreferences")
     }
@@ -122,15 +120,11 @@ fun SettingsBackend(
                 ToggleRow("compat:declareDtsDirectPlay", "声明 DTS/TrueHD 直放", "开启后服务器可能直接提供原音轨，设备不支持时可能无声", declareDtsDirectPlay, {
                     declareDtsDirectPlay = it; prefs?.declareDtsDirectPlay = it
                 }, requesters.getValue("compat:declareDtsDirectPlay"), railRequester, onFocused,
-                    upRequester = requesters.getValue("compat:matchDisplayFrameRate"), downRequester = requesters.getValue("compat:streamProxyEnabled"))
-                ToggleRow("compat:streamProxyEnabled", "本地流代理（实验）", "为直放视频启用本地缓存，HLS 和转码仍直连", streamProxyEnabled, {
-                    streamProxyEnabled = it; prefs?.streamProxyEnabled = it
-                }, requesters.getValue("compat:streamProxyEnabled"), railRequester, onFocused,
-                    upRequester = requesters.getValue("compat:declareDtsDirectPlay"), downRequester = requesters.getValue("compat:bootLaunch"))
+                    upRequester = requesters.getValue("compat:matchDisplayFrameRate"), downRequester = requesters.getValue("compat:bootLaunch"))
                 ToggleRow("compat:bootLaunch", "开机自启", bootCapability.description, bootLaunch, {
                     bootLaunch = it; prefs?.bootLaunch = it
                 }, requesters.getValue("compat:bootLaunch"), railRequester, onFocused,
-                    upRequester = requesters.getValue("compat:streamProxyEnabled"), downRequester = requesters.getValue("compat:sourcePreferences"))
+                    upRequester = requesters.getValue("compat:declareDtsDirectPlay"), downRequester = requesters.getValue("compat:sourcePreferences"))
 
                 var disclosureFocused by remember { mutableStateOf(false) }
                 val disclosureRequester = requesters.getValue("compat:sourcePreferences")
