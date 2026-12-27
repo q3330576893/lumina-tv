@@ -51,8 +51,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 190
-        versionName = "1.24.49"
+        versionCode = 191
+        versionName = "1.24.50"
         ndk {
             // 可选瘦包：./gradlew ... -PabiOnly=arm64-v8a
             // 不传该属性时保持原有双 ABI 行为。
