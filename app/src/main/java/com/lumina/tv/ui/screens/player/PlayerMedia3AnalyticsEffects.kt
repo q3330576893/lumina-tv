@@ -12,7 +12,6 @@ import com.lumina.tv.diag.releaseWithDiagnosticSnapshot
 import com.lumina.tv.player.PlayerLifecycle
 import com.lumina.tv.player.AudioOutputConfidence
 import com.lumina.tv.player.AudioOutputSnapshot
-import com.lumina.tv.player.Media3AudioPath
 import com.lumina.tv.player.media3AudioPath
 import com.lumina.tv.diag.PageLog
 import kotlinx.coroutines.delay
@@ -81,10 +80,7 @@ internal fun PlayerMedia3AnalyticsEffects(c: PlayerController) = with(c) {
                 val encoding = audioTrackConfig.encoding
                 val offload = audioTrackConfig.offload
                 val outputPath = media3AudioPath(encoding)
-                val passthrough = outputPath == Media3AudioPath.ENCODED_PASSTHROUGH
                 PageLog.add("audioSink path=${outputPath.name} encoding=$encoding offload=$offload")
-                activeAudioPassthrough = passthrough
-                passthroughVolumeAdjustments = 0
                 audioOutputLedger.current()?.binding?.takeIf { it.engine == "media3" }?.let { binding ->
                     audioOutputLedger.record(AudioOutputSnapshot(
                         binding = binding,
@@ -111,8 +107,6 @@ internal fun PlayerMedia3AnalyticsEffects(c: PlayerController) = with(c) {
                 eventTime: AnalyticsListener.EventTime, audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig,
             ) {
                 if (currentExo !== exo || !isCurrentMedia3Event(eventTime, exo)) return
-                activeAudioPassthrough = false
-                passthroughVolumeAdjustments = 0
                 audioOutputLedger.invalidateSample()
                 playbackDiagnostics.identity?.let { playbackDiagnostics.releaseAudioTrack(it) }
             }

@@ -158,6 +158,7 @@ internal fun BoxScope.PlayerNextEpisodePrompt(c: PlayerController) = with(c) {
                 .onFocusChanged { if (!it.isFocused) dispatchHiddenInput(HiddenPlaybackEvent.Cancel) }
                 .focusable()
                 .onKeyEvent { ev ->
+                    if (ev.key.isSystemVolumeKey()) return@onKeyEvent false
                     if (controlsVisible || optionMenu || quickPanel != QuickPanel.NONE || error != null) return@onKeyEvent false
                     if (ev.type == KeyEventType.KeyDown && creditsCountdown.nextItem != null) {
                         cancelCreditsCountdown("remote-key", allowRestart = false)

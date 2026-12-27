@@ -147,22 +147,6 @@ internal class PlayerController(
 
     var audioDecodeNotice by mutableStateOf<String?>(null)
 
-    var playerVolumePercent by mutableIntStateOf((AppRuntime.prefs?.playerVolume ?: 100).coerceIn(0, 100))
-
-    var lastAudibleVolumePercent by mutableIntStateOf((AppRuntime.prefs?.playerVolume ?: 100).let { if (it > 0) it.coerceAtMost(100) else 100 })
-
-    var volumeOsdVisible by mutableStateOf(false)
-
-    var volumeOsdUntil by mutableLongStateOf(0L)
-
-    var activeAudioPassthrough by mutableStateOf(false)
-
-    var passthroughVolumeAdjustments by mutableIntStateOf(0)
-
-    var passthroughPromptShown by mutableStateOf(false)
-
-    var passthroughPromptVisible by mutableStateOf(false)
-
     val inputSilenceUntil = android.os.SystemClock.elapsedRealtime() + 600L
 
     var lastMediaPlayPauseAt by mutableLongStateOf(-800L)

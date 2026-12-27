@@ -115,47 +115,6 @@ internal fun PlayerController.togglePlayback(src: String = "player") {
 }
 
 
-internal fun PlayerController.setPlayerVolume(percent: Int) {
-    val exo = media3Player
-    val value = percent.coerceIn(0, 100)
-    playerVolumePercent = value
-    if (value > 0) lastAudibleVolumePercent = value
-    AppRuntime.prefs?.playerVolume = value
-    if (activeEngine == "erika") erikaBackend?.setVolumePercent(value) else exo?.volume = value / 100f
-    volumeOsdUntil = android.os.SystemClock.elapsedRealtime() + 1_500L
-    volumeOsdVisible = true
-    if (activeAudioPassthrough) {
-        passthroughVolumeAdjustments++
-        if (passthroughVolumeAdjustments >= 2 && !passthroughPromptShown) {
-            passthroughPromptShown = true
-            passthroughPromptVisible = true
-            PageLog.add("audioSink volume-unchanged adjustments=$passthroughVolumeAdjustments action=offer-soft")
-        }
-    } else {
-        passthroughVolumeAdjustments = 0
-    }
-}
-
-
-internal fun PlayerController.switchToSoftAudio() {
-    if (!passthroughPromptVisible) return
-    passthroughPromptVisible = false
-    audioDecodeMode = "soft"
-    AppRuntime.prefs?.audioDecodeMode = "soft"
-    enginePinned = "media3"
-    reloadForceTranscode = false
-    PageLog.add("audioSink action=soft-decode engine=$enginePinned")
-    requestPlaybackReload(sessionGeneration)
-}
-
-
-internal fun PlayerController.currentVolumePercent(): Int = if (activeEngine == "erika") {
-    erikaBackend?.volumePercent() ?: playerVolumePercent
-} else {
-    ((exo?.volume ?: playerVolumePercent / 100f) * 100f + 0.5f).toInt().coerceIn(0, 100)
-}
-
-
 internal fun PlayerController.setPlaybackSpeed(value: Float) {
     val exo = media3Player
     when (activeEngine) {

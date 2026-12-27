@@ -39,8 +39,6 @@ internal fun PlayerController.requestPlaybackReload(generation: Int, explicitInt
     val sample = (observedPlayerPositionMs() ?: lastPlayerPositionMs)?.let(this@requestPlaybackReload::timelinePosition)
     val retryIntent = explicitIntent ?: playbackReloadIntent(recoveryStartIntent, sample)
     reportStopInAppScope()
-    activeAudioPassthrough = false
-    passthroughVolumeAdjustments = 0
     reloadPending = true
     reloadUsesRecoveryAttempt = recovering
     media3LoadGeneration = -1

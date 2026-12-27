@@ -199,9 +199,6 @@ internal object LuminaColors {
     /** 播放器进度预览、状态反馈和下集提示的面板底色 */
     val SurfacePlayerOverlay = Color(0xE6070A12)
 
-    /** 播放器音量/亮度反馈进度条的轨道 */
-    val SurfacePlayerProgressTrack = Color(0x44FFFFFF)
-
     /** 播放器续播信息的底色 */
     val SurfacePlayerResume = Color(0xCC0B1018)
 

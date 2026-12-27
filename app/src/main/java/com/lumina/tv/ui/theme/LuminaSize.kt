@@ -313,12 +313,6 @@ internal object LuminaSize {
     /** 播放器拖动预览图宽度 */
     val TrickplayImageWidth = 160.dp
 
-    /** 音量反馈进度条高度 */
-    val VolumeTrackHeight = 4.dp
-
-    /** 音量反馈进度条宽度 */
-    val VolumeTrackWidth = 150.dp
-
     /** 组件宽度 120dp；用于现有 WideButtonWidth 控件，不借用间距令牌 */
     val WideButtonWidth = 120.dp
 }

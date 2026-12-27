@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens.player
 
+import android.app.Activity
+import android.media.AudioManager
 import com.lumina.tv.ui.components.TvFocusBoundary
 import com.lumina.tv.data.PlaybackStartIntent
 import com.lumina.tv.player.HiddenPlaybackKey
@@ -9,8 +11,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,6 +30,9 @@ import com.lumina.tv.ui.screens.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
+internal fun Key.isSystemVolumeKey(): Boolean =
+    this == Key.VolumeUp || this == Key.VolumeDown || this == Key.VolumeMute
+
 @Composable
 fun PlayerScreen(
     item: MediaItem,
@@ -38,6 +43,12 @@ fun PlayerScreen(
 ) {
     val c = rememberPlayerController(item, initialSourceId, startIntent, onBack, onPlayNext)
     com.lumina.tv.ui.theme.glass.PlayerGlassVisibility()
+    DisposableEffect(c.context) {
+        val activity = c.context as? Activity ?: return@DisposableEffect onDispose { }
+        val previousStream = activity.volumeControlStream
+        activity.volumeControlStream = AudioManager.STREAM_MUSIC
+        onDispose { activity.volumeControlStream = previousStream }
+    }
     with(c) {
     val exo = media3Player
     val pauseIndicatorAlpha by animateFloatAsState(
@@ -48,31 +59,10 @@ fun PlayerScreen(
     TvFocusBoundary(entry = playFocus, navigation = menuFocus, modifier = Modifier.fillMaxSize()) {
     Box(
         Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
+            // Let Android handle down, repeat and up even during the initial input guard.
+            if (event.key.isSystemVolumeKey()) return@onPreviewKeyEvent false
             val now = android.os.SystemClock.elapsedRealtime()
             if (now < inputSilenceUntil) return@onPreviewKeyEvent true
-            if (passthroughPromptVisible) {
-                if ((event.key == Key.DirectionCenter || event.key == Key.Enter) &&
-                    event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0
-                ) {
-                    switchToSoftAudio()
-                } else if (event.key == Key.Back && event.type == KeyEventType.KeyDown) {
-                    passthroughPromptVisible = false
-                }
-                return@onPreviewKeyEvent true
-            }
-            if (event.key == Key.VolumeUp || event.key == Key.VolumeDown || event.key == Key.VolumeMute) {
-                if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-                    lastInteractionAt = now
-                    when (event.key) {
-                        Key.VolumeUp -> setPlayerVolume(currentVolumePercent() + 5)
-                        Key.VolumeDown -> setPlayerVolume(currentVolumePercent() - 5)
-                        Key.VolumeMute -> setPlayerVolume(
-                            if (currentVolumePercent() == 0) lastAudibleVolumePercent else 0,
-                        )
-                    }
-                }
-                return@onPreviewKeyEvent true
-            }
             if (event.key == Key.MediaPlayPause) {
                 if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0 &&
                     now - lastMediaPlayPauseAt >= 800L
@@ -133,7 +123,7 @@ fun PlayerScreen(
         PlayerQuickPanel(c)
         PlayerExitPrompt(c)
         PlayerTrackMenus(c)
-        PlayerVolumeOsd(c)
+        PlayerAudioDecodeNotice(c)
     }
     DiagExportDialog(visible = showDiagExport, onDismiss = { showDiagExport = false }) { outcome ->
         val payload = withContext(Dispatchers.Main.immediate) { buildDiagPayload(outcome) }

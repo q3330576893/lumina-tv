@@ -25,7 +25,7 @@ internal object LuminaRadius {
     /** 胶囊圆角的完整基础档位；现值来源于 Radius.pill。本轮保持已有 CircleShape 与圆角调用，不将固定半径改成 Full。 */
     val Full = 999.dp
 
-    /** 2dp；导航指示条及音量进度条圆角；不与相邻半径档位合并 */
+    /** 2dp；导航指示条圆角；不与相邻半径档位合并 */
     val Indicator = 2.dp
 
     /** 16dp；服务器菜单行及播放器提示面板的大圆角；不与相邻半径档位合并 */

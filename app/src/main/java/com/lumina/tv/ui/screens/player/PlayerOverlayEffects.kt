@@ -42,18 +42,6 @@ internal fun PlayerOverlayEffects(c: PlayerController) = with(c) {
         }
     }
 
-    LaunchedEffect(volumeOsdUntil) {
-        if (volumeOsdUntil <= 0L) return@LaunchedEffect
-        delay((volumeOsdUntil - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L))
-        if (volumeOsdUntil <= android.os.SystemClock.elapsedRealtime()) volumeOsdVisible = false
-    }
-
-    LaunchedEffect(passthroughPromptVisible) {
-        if (!passthroughPromptVisible) return@LaunchedEffect
-        delay(8_000L)
-        passthroughPromptVisible = false
-    }
-
     LaunchedEffect(controlsVisible, optionMenu, quickPanel, hiddenInputState.active) {
         delay(80)
         if (!optionMenu && quickPanel == QuickPanel.NONE &&

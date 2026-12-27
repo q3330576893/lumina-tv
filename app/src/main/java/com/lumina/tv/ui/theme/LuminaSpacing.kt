@@ -76,9 +76,6 @@ internal object LuminaSpacing {
     /** 播放器快进反馈及警告条的底部避让间距 */
     val PlayerSeekBottom = 132.dp
 
-    /** 播放器音量面板底部避让间距 */
-    val PlayerVolumeBottom = 156.dp
-
     /** 大区段间距；用于详情操作内容、区段底部和首页主图底边 */
     val Section = 28.dp
 

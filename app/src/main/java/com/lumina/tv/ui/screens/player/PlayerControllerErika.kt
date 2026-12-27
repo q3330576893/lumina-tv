@@ -122,7 +122,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
         subtitle?.subtitleIndex, subtitlePreference == "off" || subtitle?.requestedSubtitleIndex == -1,
         target.source.subtitleStreams.filter { it.isExternal }.map { it.index to
             checkNotNull(client).subtitleUrl(item.id, target.source.id, it.index, "vtt") }, checkNotNull(client).playbackHttpClient)
-    backend.setVolumePercent(playerVolumePercent)
+    backend.setVolumePercent(100)
     backend.setSpeed(speedState.effectiveSpeed)
     backend.setSubtitleScale(subScale)
     backend.setSubtitleOffset(subtitleOffsetMs)

@@ -196,7 +196,6 @@ internal class ErikaPlayerController(
     fun play() { if (opened && !closed.get()) audioFocus.play(focusTarget) }
     fun pause() { audioFocus.pauseByUser(); command(engine::pause) }
     fun setVolumePercent(value: Int) { volume = value.coerceIn(0, 100); command { engine.setVolume(if (ducked) volume / 5 else volume) } }
-    fun volumePercent(): Int = volume
     fun setSpeed(value: Float) { speed = value; command { engine.setPlaybackRate(value) } }
     fun setSubtitleScale(value: Float) { scale = value; command { engine.setSubtitleScale(value) } }
     fun setSubtitleOffset(value: Long) { offset = value; command { engine.setSubtitleDelay(value) } }

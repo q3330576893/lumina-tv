@@ -1,5 +1,9 @@
 package com.lumina.tv.player
 
+import androidx.compose.ui.input.key.Key
+import com.lumina.tv.ui.screens.player.isSystemVolumeKey
+import java.io.File
+
 internal object B1InputChecks {
     fun run() {
         var state = HiddenPlaybackInputState()
@@ -49,7 +53,20 @@ internal object B1InputChecks {
             check(!trickplayCanPresent(visible, false, 900_000, false))
             check(!trickplayCanPresent(visible, true, 0, false))
         }
+        for (key in listOf(Key.VolumeUp, Key.VolumeDown, Key.VolumeMute)) check(key.isSystemVolumeKey())
+        for (key in listOf(Key.DirectionLeft, Key.DirectionCenter, Key.MediaPlayPause)) check(!key.isSystemVolumeKey())
         val source = com.lumina.tv.playerScreenSource()
+        val preview = source.substringAfter(".onPreviewKeyEvent { event ->").substringBefore("if (now < inputSilenceUntil)")
+        check("if (event.key.isSystemVolumeKey()) return@onPreviewKeyEvent false" in preview)
+        val hidden = source.substringAfter(".onKeyEvent { ev ->").substringBefore("cancelCreditsCountdown(")
+        check("if (ev.key.isSystemVolumeKey()) return@onKeyEvent false" in hidden)
+        check("activity.volumeControlStream = AudioManager.STREAM_MUSIC" in source)
+        check("onDispose { activity.volumeControlStream = previousStream }" in source)
+        val root = (if (File("src/main").isDirectory) File(".") else File("app")).resolve("src/main/java/com/lumina/tv")
+        check("volume = 1f" in source)
+        check("backend.setVolumePercent(100)" in root.resolve("ui/screens/player/PlayerControllerErika.kt").readText())
+        check("player_volume" !in root.resolve("data/Prefs.kt").readText())
+        check("PlayerVolumeOsd" !in source && "playerVolumePercent" !in source && "setPlayerVolume" !in source)
         check(!source.contains("if ((!controlsVisible || seekHoldDirection"))
         check(source.contains("visible = controlsOverlayVisible"))
         check(source.contains("pointerInput(item.id)"))

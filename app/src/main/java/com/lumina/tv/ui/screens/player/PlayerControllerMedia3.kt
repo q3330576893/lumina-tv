@@ -104,7 +104,7 @@ internal fun PlayerController.createMedia3Player(resourcePlan: Media3ResourcePla
         .build()
         .apply {
             PlayerLifecycle.registry.created(this, "media3", "playback:${item.id}")
-            volume = playerVolumePercent / 100f
+            volume = 1f
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
                 true)
             playWhenReady = false

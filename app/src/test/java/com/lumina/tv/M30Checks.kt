@@ -138,7 +138,6 @@ object M30Checks {
             "ui/screens/player/PlayerQuickPanel.kt" to 1,
             "ui/screens/player/PlayerOptionsMenu.kt" to 1,
             "ui/screens/player/PlayerEpisodePrompts.kt" to 1,
-            "ui/screens/player/PlayerOsd.kt" to 1,
             "ui/components/TvFocusGuard.kt" to 2,
             "ui/screens/DetailScreen.kt" to 2,
         )
@@ -150,6 +149,8 @@ object M30Checks {
         check("liquidGlass" !in home.substringAfter("private fun HeroThumb("))
         check("liquidGlass" !in source("ui/components/Components.kt"))
         check(".hazeEffect(" !in source("ui/components/Components.kt")) // No unbudgeted legacy effects.
+        // The volume dialog is gone. The remaining playback notices must stay free of glass layers.
+        check(".liquidGlass(" !in source("ui/screens/player/PlayerOsd.kt"))
         check("PlayerGlassVisibility()" in source("ui/screens/player/PlayerScreen.kt"))
         println("M30 SOURCE PASS applied=${actual.values.sum()} sites, allowlisted navigation/controls/modals only; poster/thumb/list/fullscreen effects=0; runtime layers<=3")
     }
