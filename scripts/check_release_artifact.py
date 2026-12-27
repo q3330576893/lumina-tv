@@ -14,42 +14,56 @@ import zipfile
 
 
 ABIS = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40)}
-# Inventory from dev.jdtech.mpv libmpv 1.0.0, FFmpeg decoder 1.6.1+2 and Compose graphics-path.
+# Each ABI ships Erika's C API, JNA dispatch, FFmpeg JNI, the C++ runtime and graphics-path.
 NATIVE_LIBRARIES = {
-    "libandroidx.graphics.path.so", "libavcodec.so", "libavdevice.so",
-    "libavfilter.so", "libavformat.so", "libavutil.so", "libc++_shared.so",
-    "libffmpegJNI.so", "libmpv.so", "libplayer.so", "libswresample.so",
-    "libswscale.so",
+    "libandroidx.graphics.path.so", "libc++_shared.so", "liberika_capi.so",
+    "libffmpegJNI.so", "libjnidispatch.so",
 }
+ERIKA_SOURCE = Path("app/src/main/java/com/lumina/tv/player/erika/ErikaNative.kt")
+ERIKA_API = "com.lumina.tv.player.erika.ErikaNative$Api"
+ERIKA_OPTIONS = "com.lumina.tv.player.erika.ErikaNative$OpenOptions"
+JNA_NATIVE = "com.sun.jna.Native"
 KEPT_CLASSES = (
-    "dev.jdtech.mpv.MPVLib",
-    "androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer",
-    "androidx.media3.decoder.ffmpeg.FfmpegAudioDecoder",
-    "androidx.media3.decoder.ffmpeg.FfmpegLibrary",
+    ERIKA_API,
+    ERIKA_OPTIONS,
+    JNA_NATIVE,
+    "com.sun.jna.Structure",
+    "com.sun.jna.Library",
     "fi.iki.elonen.NanoHTTPD",
 )
-NATIVE_METHODS = {
-    # dev.jdtech 1.0.0 omits nativeSetSurfaceDataSpace (unused here); restore for org.jellycine 1.0.4.
-    "dev.jdtech.mpv.MPVLib": {
-        "nativeCreate", "nativeInit", "nativeDestroy", "nativeCommand",
-        "nativeAttachSurface", "nativeDetachSurface", "nativeObserveProperty",
-        "nativeGetPropertyBoolean", "nativeGetPropertyDouble", "nativeGetPropertyInt",
-        "nativeGetPropertyString", "nativeSetOptionString", "nativeSetPropertyBoolean",
-        "nativeSetPropertyDouble", "nativeSetPropertyInt", "nativeSetPropertyString",
-    },
-    "androidx.media3.decoder.ffmpeg.FfmpegAudioDecoder": {
-        "ffmpegInitialize", "ffmpegDecode", "ffmpegRelease", "ffmpegReset",
-        "ffmpegGetChannelCount", "ffmpegGetSampleRate",
-    },
-    "androidx.media3.decoder.ffmpeg.FfmpegLibrary": {
-        "ffmpegGetVersion", "ffmpegGetInputBufferPaddingSize", "ffmpegHasDecoder",
-    },
+KEEP_RULES = (
+    ("class", "com.sun.jna.**"),
+    ("class", "com.lumina.tv.player.erika.ErikaNative$**"),
+    ("interface", "com.lumina.tv.player.erika.ErikaNative$**"),
+)
+OPEN_OPTIONS_FIELDS = {
+    "headers", "header_count", "http_read_ahead_bytes", "http_back_buffer_bytes",
+    "start_position_micros", "reserved",
 }
+JNA_LOAD_SIGNATURE = "(Ljava/lang/String;Ljava/lang/Class;Ljava/util/Map;)Lcom/sun/jna/Library;"
+
+# DEX access flags used for JNA interfaces, structure fields and loader methods.
+ACC_PUBLIC = 0x1
+ACC_STATIC = 0x8
+ACC_INTERFACE = 0x200
+ACC_ABSTRACT = 0x400
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def erika_api_methods():
+    """JNA looks up C symbols by the names declared in ErikaNative.Api."""
+    source = ERIKA_SOURCE.read_text(encoding="utf-8")
+    source = re.sub(r"//[^\n]*|/\*.*?\*/", "", source, flags=re.DOTALL)
+    api = re.search(r"\binterface\s+Api\s*:\s*Library\s*\{([^{}]*)\}", source)
+    require(api, f"Cannot find Api : Library in {ERIKA_SOURCE}")
+    methods = re.findall(r"\bfun\s+(\w+)\s*\(", api.group(1))
+    require(len(methods) == len(set(methods)) == 27 and all(m.startswith("erika_") for m in methods),
+            f"Expected 27 distinct erika_* methods in {ERIKA_SOURCE}")
+    return set(methods)
 
 
 def run_tool(path, *args):
@@ -101,6 +115,8 @@ def dex_definitions(data):
         name = wanted.get(types[u4(offset)])
         if name is None:
             continue
+        require(name not in found, f"Duplicate required DEX class: {name}")
+        public_fields = set()
         methods = []
         cursor = u4(offset + 24)
         if cursor:
@@ -108,9 +124,15 @@ def dex_definitions(data):
             for _ in range(4):
                 count, cursor = uleb(cursor)
                 counts.append(count)
-            for _ in range(counts[0] + counts[1]):
-                _, cursor = uleb(cursor)  # field index delta
-                _, cursor = uleb(cursor)  # field access flags
+            for count in counts[:2]:  # static and instance field index deltas reset
+                index = 0
+                for _ in range(count):
+                    delta, cursor = uleb(cursor)
+                    index += delta
+                    flags, cursor = uleb(cursor)
+                    if flags & ACC_PUBLIC and not flags & ACC_STATIC:
+                        field_offset = u4(84) + index * 8
+                        public_fields.add(strings[u4(field_offset + 4)])
             for count in counts[2:]:  # direct and virtual method index deltas reset
                 index = 0
                 for _ in range(count):
@@ -129,7 +151,8 @@ def dex_definitions(data):
                     ]
                     signature = "(" + "".join(params) + ")" + types[u4(proto_offset + 4)]
                     methods.append((method_name, flags, signature))
-        found[name] = methods
+        found[name] = {"methods": methods, "public_fields": public_fields,
+                       "is_interface": bool(u4(offset + 4) & ACC_INTERFACE)}
     return found
 
 
@@ -150,39 +173,38 @@ def check_r8(mapping_dir, definitions):
     require(any(k.startswith("com.lumina.tv.") and k != v for k, v in classes.items()),
             "No obfuscated application classes: Release minification did not run")
     config = files["configuration"].read_text(encoding="utf-8")
+    config = re.sub(r"#[^\n]*", "", config)
     require(not re.search(r"(?m)^\s*-(dontshrink|dontobfuscate)\s*$", config),
             "Release R8 shrinking/obfuscation is disabled")
-    for rule in (r"-keep\s+class\s+dev\.jdtech\.mpv\.MPVLib\s*\{\s*\*;\s*\}",
-                 r"-keep\s+class\s+androidx\.media3\.decoder\.ffmpeg\.\*\*\s*\{\s*\*;\s*\}"):
-        require(re.search(rule, config), "Required JNI/reflection keep rule is missing")
+    for kind, target in KEEP_RULES:
+        rule = rf"(?m)^\s*-keep\s+{kind}\s+{re.escape(target)}" r"\s*\{\s*\*;\s*\}\s*$"
+        require(re.search(rule, config), f"Missing JNA keep rule: -keep {kind} {target} {{ *; }}")
     seeds = set(files["seeds"].read_text(encoding="utf-8").splitlines())
     for name in KEPT_CLASSES:
         require(classes.get(name) == name, f"Required class removed or renamed in mapping: {name}")
         require(name in seeds, f"Required class absent from R8 seeds: {name}")
         require(name in definitions, f"Required class not DEFINED in APK DEX: {name}")
-    for name, expected in NATIVE_METHODS.items():
-        actual = {method for method, flags, _ in definitions[name] if flags & 0x100}
-        require(expected == actual, f"JNI method inventory mismatch for {name}: "
-                f"missing={sorted(expected - actual)}, unexpected={sorted(actual - expected)}")
-    for name, expected in {
-        "dev.jdtech.mpv.MPVLib": {"event", "eventProperty", "logMessage"},
-        "androidx.media3.decoder.ffmpeg.FfmpegAudioDecoder": {"growOutputBuffer"},
-    }.items():
-        actual = {method for method, _, _ in definitions[name]}
-        require(expected <= actual, f"Native callback removed/renamed: {name}")
-    renderer = definitions["androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer"]
-    # Parameter types may be renamed safely: reflection supplies their Class objects.
-    parameters = ("android.os.Handler", "androidx.media3.exoplayer.audio.AudioRendererEventListener",
-                  "androidx.media3.exoplayer.audio.AudioSink")
-    constructor = "(" + "".join("L" + classes.get(p, p).replace(".", "/") + ";"
-                                for p in parameters) + ")V"
-    require(any(method == "<init>" and flags & 1 and signature == constructor
-                for method, flags, signature in renderer),
-            "FFmpeg reflection constructor removed or changed")
+
+    # JNA proxies public abstract interface methods, which have no DEX native flag.
+    api = definitions[ERIKA_API]
+    expected = erika_api_methods()
+    actual = {method for method, _, _ in api["methods"]}
+    require(actual == expected, f"JNA method inventory mismatch for {ERIKA_API}: "
+            f"missing={sorted(expected - actual)}, unexpected={sorted(actual - expected)}")
+    require(api["is_interface"] and len(api["methods"]) == len(expected) and
+            all(flags & ACC_PUBLIC and flags & ACC_ABSTRACT for _, flags, _ in api["methods"]),
+            f"Expected a public abstract method per JNA symbol in interface {ERIKA_API}")
+    fields = definitions[ERIKA_OPTIONS]["public_fields"]
+    require(fields == OPEN_OPTIONS_FIELDS, f"JNA field inventory mismatch for {ERIKA_OPTIONS}: "
+            f"missing={sorted(OPEN_OPTIONS_FIELDS - fields)}, "
+            f"unexpected={sorted(fields - OPEN_OPTIONS_FIELDS)}")
+    require(any(method == "load" and flags & ACC_PUBLIC and flags & ACC_STATIC
+                and signature == JNA_LOAD_SIGNATURE
+                for method, flags, signature in definitions[JNA_NATIVE]["methods"]),
+            "Missing public static com.sun.jna.Native.load(String, Class, Map)")
     return {"compiler": "R8", "app_obfuscated": True, "kept_classes": list(KEPT_CLASSES),
-            "native_methods": {name: sorted(method for method, flags, _ in definitions[name]
-                                              if flags & 0x100) for name in NATIVE_METHODS},
-            "reflection_constructor": "present", "native_callbacks": "present"}
+            "native_methods": {ERIKA_API: sorted(actual)},
+            "open_options_fields": sorted(fields), "jna_load": JNA_LOAD_SIGNATURE}
 
 
 def check(args):
