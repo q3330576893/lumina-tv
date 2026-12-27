@@ -200,7 +200,9 @@ internal fun PlayerPlaybackEffects(c: PlayerController) = with(c) {
                     else watchdogBackend != null && erikaBackend === watchdogBackend)
             val ownsEngine = if (activeEngine == "media3") isCurrentMedia3(exo)
                 else watchdogBackend != null && erikaBackend === watchdogBackend && !reloadPending && !erikaState.ended
-            val reason = if (ownsEngine) watchdog.onTick(
+            // The synchronous native probe has its own deadline. Network traffic here may be the range probe.
+            val openingErika = activeEngine == "erika" && watchdogBackend?.opening == true
+            val reason = if (ownsEngine && !openingErika) watchdog.onTick(
                 timeline = nativeTimeline,
                 expectedLoad = WatchdogLoadIdentity(sessionGeneration),
                 bufferedMs = if (activeEngine == "media3") runCatching { exo?.bufferedPosition?.takeIf { it >= 0L } }.getOrNull() else null,

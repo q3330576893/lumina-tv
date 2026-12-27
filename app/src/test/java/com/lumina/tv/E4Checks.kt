@@ -19,6 +19,11 @@ import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import org.json.JSONObject
+import com.lumina.tv.player.erika.ErikaFailure
+import com.lumina.tv.player.erika.ErikaFailureKind
+import com.lumina.tv.player.erika.ErikaOpenProbe
+import com.lumina.tv.player.erika.ErikaStage
+import com.lumina.tv.player.erika.freezeErikaFailure
 
 /** E4 uses the same recovery and control decisions as the app, without a device or credentials. */
 object E4Checks {
@@ -35,6 +40,7 @@ object E4Checks {
         directMimeAndOffload()
         bufferBounds()
         pathFailureScope()
+        erikaFailureSnapshot()
         watchdogEndWait()
         audioModeEngineOrder()
         println("E4 PASS: container transcoding, Stop sample gate, real Compose hero recomposition, decoder lifetimes, boost/selection/reload, countdown cancellation/resume and soft-mode engine exclusions")
@@ -400,6 +406,33 @@ object E4Checks {
         check(!failures.excludes(path.copy(engine = "media3")))
         failures.clearForManualRetry()
         check(!failures.excludes(path))
+    }
+
+    private fun erikaFailureSnapshot() {
+        val phases = JSONObject()
+        val probe = ErikaOpenProbe(2.0, "1920x1080", 10L, 25L, 2, 4)
+            .record("attach", 0).record("open", 0).record("drainEvents", 5)
+            .record("refreshTracks", 0).record("tracks", 3)
+        fun freeze(id: String, gen: Int) = freezeErikaFailure(phases, id, gen, ErikaStage.OPEN,
+            ErikaFailure(ErikaFailureKind.HTTP_STATUS, operation = "tracks", status = 3,
+                rawMessage = "HTTP 403 https://private.test/hidden?token=secret"), "https://private.test/hidden?token=secret",
+            setOf("Referer", "Authorization"), 345L, probe, 85L, """{"renderedFrames":0}""")
+        val first = checkNotNull(freeze("a", 7))
+        check(freeze("a", 7) == null)
+        val snapshot = JSONObject(first)
+        check("private" !in first && "secret" !in first && "hidden" !in first)
+        check(snapshot.getString("urlScheme") == "https" && snapshot.getString("urlHostHash").length == 16)
+        check(snapshot.getInt("headerCount") == 2 && snapshot.getJSONArray("headerNames").length() == 2)
+        check(snapshot.getString("surfaceWxH") == "1920x1080" && snapshot.getDouble("surfaceScale") == 2.0)
+        check(snapshot.getLong("createToOpenMs") == 15L && snapshot.getLong("openToFailMs") == 60L)
+        check(snapshot.getInt("status") == 3 && snapshot.getString("operation") == "tracks")
+        check(snapshot.getJSONObject("operations").getInt("open") == 0 && snapshot.getJSONObject("operations").getInt("tracks") == 3)
+        check(snapshot.getJSONObject("outputStatus").getInt("activeEncoding") == 2)
+        check(snapshot.getJSONObject("outputStatus").getInt("fallbackReason") == 4)
+        check(snapshot.getJSONObject("statsJson").getInt("renderedFrames") == 0)
+        check(freeze("a", 8) != null && freeze("b", 8) != null)
+        check(phases.getJSONObject("erikaFailure").getString("sourceId") == "b")
+        check(snapshot.getString("sourceId") == "a" && snapshot.getInt("generation") == 7)
     }
 
     private fun watchdogEndWait() {

@@ -125,7 +125,15 @@ object UChecks {
         val failures = PlaybackPathFailures()
         check(selectPlaybackEngine("auto", null, path, failures, true) == "media3")
         check(selectPlaybackEngine("erika", null, path, failures, false) == "media3")
+        check(selectPlaybackEngine("erika", null, path, failures, true) == "erika")
+        check(selectPlaybackEngine("auto", "erika", path, failures, true) == "erika")
+        check("normalizedEngine(sp.getString(\"engine\", \"auto\"))" in source("data/Prefs.kt"))
+        check("selectPlaybackEngine(preference, enginePinned, path, pathFailures, erikaUnavailable == null)" in
+            source("ui/screens/player/PlayerControllerSource.kt"))
+        check("自动（优先 Media3）" in source("ui/screens/settings/SettingsBackend.kt"))
+        check("https" !in source("player/erika/ErikaAvailability.kt").lowercase())
         failures.record(PlaybackPathFailure(path, PlaybackFailureReason.DECODING, 1, "injected"))
+        check(selectPlaybackEngine("auto", null, path, failures, true) == "erika")
         check(selectPlaybackEngine("auto", null, path, failures, false) == null)
         println("B14 PASS U10: Media3 default, unavailable engine fallback and path exclusions")
     }

@@ -48,6 +48,11 @@ internal fun redactDiagnosticSecrets(text: String, currentToken: String = ""): S
     return LogRedactor.redact(withoutToken)
 }
 
+// Keep the structured PageLog failure. The native logcat tag can contain raw request URLs.
+private val nativeErikaLine = Regex("""(?i)\sErika\s*:""")
+internal fun redactPlaybackLogcat(text: String): String =
+    LogRedactor.redact(text.lineSequence().filterNot { nativeErikaLine.containsMatchIn(it) }.joinToString("\n"))
+
 object DiagExporter {
     private const val MAX_ARCHIVE_BYTES = 2 * 1024 * 1024
 
@@ -151,7 +156,7 @@ object DiagExporter {
                 .redirectErrorStream(true).start()).inputStream
         }
         return "[logcat] status=${capture.status} truncated=${capture.truncated}\n" +
-            LogRedactor.redact(capture.bytes.toString(Charsets.UTF_8))
+            redactPlaybackLogcat(capture.bytes.toString(Charsets.UTF_8))
     }
 
     fun export(context: Context, payload: DiagPayload, kind: String = "playback"): File {

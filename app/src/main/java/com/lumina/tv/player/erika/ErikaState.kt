@@ -6,5 +6,10 @@ sealed interface ErikaState {
     data object Playing : ErikaState
     data object Paused : ErikaState
     data object Ended : ErikaState
-    data class Error(val message: String) : ErikaState
+    data class Error(
+        val message: String,
+        val status: Int? = null,
+        val operation: String? = null,
+        val rawMessage: String? = null, // Sanitized before crossing the worker boundary.
+    ) : ErikaState
 }

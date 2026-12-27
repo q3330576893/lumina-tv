@@ -11,6 +11,7 @@ internal enum class ErikaLifecycle {
     fun beginRelease() = if (this == ACTIVE) RELEASING else this
     fun destroyed() = if (this == RELEASING) DESTROYED else this
     fun timedOut() = if (this == DESTROYED) DESTROYED else POISONED
+    fun afterStatus(status: Int) = if (status == ErikaNative.PANIC && this != DESTROYED) POISONED else this
 }
 
 internal enum class SurfaceAction { INVALID, REUSE, ATTACH }

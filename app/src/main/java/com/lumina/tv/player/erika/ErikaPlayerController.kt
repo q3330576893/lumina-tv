@@ -36,7 +36,8 @@ internal class ErikaPlayerController(
         val ended: Boolean = false,
         val positionMs: Long = 0,
         val durationMs: Long = -1,
-        val error: String? = null,
+        val error: ErikaState.Error? = null,
+        val probe: ErikaOpenProbe = ErikaOpenProbe(),
         val renderedFrames: Long = 0,
         val backpressureDrops: Long? = null,
         val bufferStats: ErikaEngine.BufferStats = ErikaEngine.BufferStats(),
@@ -53,6 +54,7 @@ internal class ErikaPlayerController(
     private val visibilityObserver = LifecycleEventObserver { _, _ -> engine.setForeground(foreground) }
     val foreground get() = lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
     private var opened = false
+    val opening get() = !opened && state.error == null
     private var source: MediaSource? = null
     private var mappingContext = TrackMappingContext()
     private var audioMapping = com.lumina.tv.player.TrackMapping<Long>(emptyList())
@@ -196,8 +198,7 @@ internal class ErikaPlayerController(
         io.submit({ engine.open(url, headers, startPositionMs) }) { result ->
             opened = result.getOrDefault(false)
             if (!opened) {
-                state = state.copy(buffering = false, error = engine.lastError ?: result.exceptionOrNull()?.message ?: "Erika 打开失败")
-                onState(this, state)
+                publishFailure("open", result.exceptionOrNull()?.message ?: "Erika 打开失败")
             } else {
                 publish()
                 if (closed.get()) return@submit
@@ -209,6 +210,15 @@ internal class ErikaPlayerController(
             }
         }
     }
+    private fun publishFailure(operation: String, message: String) {
+        if (closed.get()) return
+        val error = engine.lastError ?: ErikaState.Error("Erika $operation failed",
+            operation = operation, rawMessage = sanitizeErikaError(message))
+        state = state.copy(buffering = false, renderedFrames = engine.renderedVideoFrames,
+            error = error, probe = engine.probe, bufferStats = engine.bufferStats)
+        onState(this, state)
+    }
+
     fun publish() {
         if (closed.get()) return
         val native = engine.state.value
@@ -222,7 +232,7 @@ internal class ErikaPlayerController(
             buffering = buffers.startedAt != null || native == ErikaState.Opening || (!opened && native == ErikaState.Idle),
             ended = native == ErikaState.Ended,
             positionMs = engine.positionMs(), durationMs = engine.durationMs(),
-            error = (native as? ErikaState.Error)?.message,
+            error = native as? ErikaState.Error, probe = engine.probe,
             renderedFrames = video.frames ?: 0L, backpressureDrops = video.backpressureDrops,
             firstFrameAt = video.firstFrameAt, bufferStats = buffers, tracks = tracks, subtitleNotice = subtitleNotice,
         )
@@ -240,8 +250,7 @@ internal class ErikaPlayerController(
         if (!opened || closed.get()) return
         io.submit(action) { result ->
             if (result.isFailure) {
-                state = state.copy(error = result.exceptionOrNull()?.message ?: "Erika 操作失败")
-                onState(this, state)
+                publishFailure("command", result.exceptionOrNull()?.message ?: "Erika 操作失败")
             } else publish()
         }
     }
@@ -273,6 +282,13 @@ internal class ErikaPlayerController(
         val action = surfaceAction(surface.isValid, attachedSurface === surface)
         val sizeChanged = width > 0 && height > 0 && (width != attachedWidth || height != attachedHeight)
         if (action == SurfaceAction.REUSE && !sizeChanged) return true
+        // A same-window resize must not queue an 800ms control behind a synchronous HTTP open.
+        // The worker re-reads the actual native extent just before starting the pumps.
+        if (action == SurfaceAction.REUSE && openStartedAt != 0L && opening) {
+            attachedWidth = width
+            attachedHeight = height
+            return true
+        }
         if (action != SurfaceAction.REUSE) matchedFps = null
         if (action != SurfaceAction.INVALID && engine.setSurface(surface)) {
             attachedSurface = surface
@@ -281,9 +297,7 @@ internal class ErikaPlayerController(
             return true
         }
         detachSurface()
-        state = state.copy(buffering = false, renderedFrames = engine.renderedVideoFrames,
-            error = engine.lastError ?: "Erika surface unavailable")
-        onState(this, state)
+        publishFailure("attach", "Erika surface unavailable")
         return false
     }
     fun detachSurface() {

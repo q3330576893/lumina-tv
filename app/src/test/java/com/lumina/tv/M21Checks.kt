@@ -78,7 +78,10 @@ object M21Checks {
                 assertHeaders(effective, sourceUa)
                 check(effective.header("Referer") == headers["Referer"])
 
-                val native = nativePlaybackHeaders(headers + ("X-Emby-Authorization" to "test-only"))
+                val managed = listOf("rAnGe", "HOST", "content-Length", "Transfer-Encoding", "connection")
+                val native = nativePlaybackHeaders(headers + ("X-Emby-Authorization" to "test-only") +
+                    managed.associateWith { "native-owned" })
+                check(managed.none(native::containsKey) && native["Referer"] == headers["Referer"])
                 check(native.sourceUserAgent() == sourceUa && "X-Emby-Authorization" !in native)
 
                 val before = PageLog.tail().lineSequence().count { "ua source=source-override" in it }

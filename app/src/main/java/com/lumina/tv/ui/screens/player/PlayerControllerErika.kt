@@ -2,6 +2,7 @@ package com.lumina.tv.ui.screens.player
 
 import android.os.SystemClock
 import com.lumina.tv.data.EmbyClient
+import com.lumina.tv.data.nativePlaybackHeaders
 import com.lumina.tv.player.erika.ERIKA_FIRST_FRAME_TIMEOUT_MS
 import com.lumina.tv.player.erika.ERIKA_SURFACE_WAIT_MS
 import com.lumina.tv.player.erika.ErikaFailure
@@ -34,7 +35,12 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
     bufferingDurationMs = 0L
     bufferingStartedAt = 0L
     val path = checkNotNull(currentPath).copy(engine = "erika")
+    val headers = nativePlaybackHeaders(target.headers)
+    val startPositionMs = target.playerStartPositionMs ?: 0L
     var stage = ErikaStage.SURFACE
+    fun freeze(failure: ErikaFailure, reason: String = failure.fallbackReason) =
+        captureErikaFailure(path.sourceId, generation, stage, failure, reason, target.url, headers.keys, startPositionMs)
+
     fun fallbackFromErika(failure: ErikaFailure) {
         if (erikaFallbacks[path.sourceId] != null || firstFrameRendered || reloadPending || !isCurrentLoad(generation) ||
             activeEngine != "erika") return
@@ -43,21 +49,23 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
         } else {
             failure.fallbackReason
         }
+        val snapshot = freeze(failure, reason) ?: return
         // Timeouts retain the two-attempt exclusion rule. The page separately remembers
         // this fallback, without pinning Media3 for other sources.
         if (!pathFailures.excludes(path)) recordPathFailure(failure.kind.pathReason, reason)
-        audioDecodeNotice = "Erika 播放失败，已切换 Media3（${failure.kind.notice}）"
         // Snapshot progress before release. The reload effect awaits the retirement fence.
         requestPlaybackReload(generation)
-        if (!reloadPending) return
-        rememberErikaFallback(path.sourceId, reason)
+        if (!reloadPending || !erikaFallbacks.record(path.sourceId, snapshot)) return
+        phaseTimes.put("fallbackReason", reason)
+        traceEngineSwitch("erika", "media3", path.sourceId, "fallbackReason=$reason")
+        audioDecodeNotice = "Erika 播放失败，已切换 Media3（${failure.kind.notice}）"
         erikaBackend?.release("erika-startup-fallback")
         erikaBackend = null
     }
 
     if (erikaFallbacks[path.sourceId] != null) return
     if (pathFailures.excludes(path)) {
-        fallbackFromErika(ErikaFailure(ErikaFailureKind.PATH_EXCLUDED))
+        fallbackFromErika(ErikaFailure(ErikaFailureKind.PATH_EXCLUDED, operation = "select"))
         return
     }
     val deadline = SystemClock.elapsedRealtime() + ERIKA_SURFACE_WAIT_MS
@@ -68,7 +76,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
     if (!isCurrentLoad(generation) || reloadPending || !loadCoordinator.accepts(playbackLoadPermit)) return
     val surface = currentSurface?.takeIf { it.isValid }
     if (surface == null) {
-        fallbackFromErika(ErikaFailure(ErikaFailureKind.SURFACE_UNAVAILABLE, ERIKA_SURFACE_WAIT_MS))
+        fallbackFromErika(ErikaFailure(ErikaFailureKind.SURFACE_UNAVAILABLE, ERIKA_SURFACE_WAIT_MS, "attach"))
         return
     }
     val backend = ErikaPlayerController(context, generation, desiredPlaying = { desiredPlaying }, onVideoFrameRate = { output, fps ->
@@ -77,10 +85,11 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
         }
     }, onOpened = { owner ->
         if (erikaBackend === owner && isCurrentLoad(generation) && !reloadPending) {
+            erikaState = owner.state
             stage = ErikaStage.PLAYBACK
             if (!firstFrameRendered) launchLoadWork {
                 awaitErikaFirstFrame(owner) {
-                    fallbackFromErika(ErikaFailure(ErikaFailureKind.FIRST_FRAME_TIMEOUT, ERIKA_FIRST_FRAME_TIMEOUT_MS))
+                    fallbackFromErika(ErikaFailure(ErikaFailureKind.FIRST_FRAME_TIMEOUT, ERIKA_FIRST_FRAME_TIMEOUT_MS, "firstFrame"))
                 }
             }
             pendingStartIntent = null
@@ -130,7 +139,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
                     fallbackFromErika(failure)
                     return@ErikaPlayerController
                 }
-                reportError("Erika ${failure.kind.notice}")
+                if (freeze(failure) != null) reportError("Erika ${failure.kind.notice}")
             }
             if (state.ended && !wasEnded) { reportStopInAppScope(); startAutoNext() }
         }
@@ -149,5 +158,5 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
     backend.setSubtitleStyle(subtitleColor, subtitleOutline, subtitlePosition, subtitleBg)
     if (!backend.attachSurface(surface)) return
     stage = ErikaStage.OPEN
-    backend.open(target.url, com.lumina.tv.data.nativePlaybackHeaders(target.headers), target.playerStartPositionMs ?: 0L)
+    backend.open(target.url, headers, startPositionMs)
 }

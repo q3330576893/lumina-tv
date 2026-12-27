@@ -162,8 +162,8 @@ internal fun PlayerController.loadSource(
         "firstFrameRecovery", "readyKind", "firstFramePositionMs", "decoderInitMs", "stableOutputMs", "rangeProbe")) {
         phaseTimes.remove(key)
     }
+    erikaFallbacks.restore(phaseTimes, sourceId)
     phaseTimes.put("identity", playbackDiagnostics.identityJson())
-        .put("fallbackReason", erikaFallbacks[sourceId]?.reason ?: JSONObject.NULL)
         .put("strmResumeFallback", strmResumeFallback ?: JSONObject.NULL)
         .put("loadToReadyMs", JSONObject.NULL)
         .put("loadToFirstFrameMs", JSONObject.NULL)
@@ -192,6 +192,7 @@ internal fun PlayerController.loadSource(
                 audioForPreparation, subtitleForPreparation)
             if (!isCurrentLoad(generation) || reloadPending || !loadCoordinator.resolveSource(generation, preparedTracks.source.id)) return@launch
             details.bindSource(preparedTracks.source.id)
+            erikaFallbacks.restore(phaseTimes, preparedTracks.source.id)
             if (client === c && AppRuntime.client === c && preparedTracks.availableSources.isNotEmpty()) {
                 mediaSources = preparedTracks.availableSources
             }
@@ -223,7 +224,7 @@ internal fun PlayerController.loadSource(
             currentTarget = target
             recordTimelineDiagnostics(target.timeline.position(null))
             lastRequestedStartMs = target.startPositionMs
-            PageLog.add("timeline requestStartMs=$resumePosition playMethod=${target.playMethod} direct=${target.direct} sourceId=${target.source?.id} url=${target.url.substringBefore('?').take(120)}")
+            PageLog.add("timeline requestStartMs=$resumePosition playMethod=${target.playMethod} direct=${target.direct} sourceId=${target.source?.id} scheme=${target.url.substringBefore(':', "unknown").take(12)}")
             phaseTimes.put("requestedStartMs", resumePosition)
                 .put("playMethod", target.playMethod)
                 .put("direct", target.direct)
@@ -289,13 +290,10 @@ internal fun PlayerController.loadSource(
             val hdrCapability = isHdr && supportsContentHdr(displayHdrTypes, rangeType) == true
             val preference = AppRuntime.prefs?.playerEngine ?: "auto"
             val fallback = erikaFallbacks[sourceKey]
-            phaseTimes.put("fallbackReason", fallback?.reason ?: JSONObject.NULL)
+            erikaFallbacks.restore(phaseTimes, sourceKey)
             val erikaUnavailable = fallback?.reason ?: erikaUnavailableReason(context, target.source)
             val explicitErika = (enginePinned ?: preference) == "erika" && erikaUnavailable == null
-            val selectedEngine = when {
-                explicitErika -> "erika"
-                else -> selectPlaybackEngine(path, pathFailures) ?: if (erikaUnavailable == null) "erika" else null
-            }
+            val selectedEngine = selectPlaybackEngine(preference, enginePinned, path, pathFailures, erikaUnavailable == null)
             if ((enginePinned ?: preference) == "erika" && erikaUnavailable != null && fallback == null) {
                 audioDecodeNotice = "$erikaUnavailable，已切回 Media3"
             }
@@ -341,7 +339,7 @@ internal fun PlayerController.loadSource(
             if (isDolbyVision && !isDvP7 && !DeviceCodecCapabilities.supportsDolbyVision) {
                 dvDecoderPath = "hevc-fallback"
             }
-            if (audioCodec.isNotBlank() && audioSupport == AudioSupport.UNSUPPORTED && !softDecodeNoticeShown) {
+            if (fallback == null && audioCodec.isNotBlank() && audioSupport == AudioSupport.UNSUPPORTED && !softDecodeNoticeShown) {
                 audioDecodeNotice = "当前音轨（${audioCodec.trim().ifBlank { "未知 codec" }}）本机可能无法解码，可切换其他音轨或避免直通"
                 softDecodeNoticeShown = true
             }

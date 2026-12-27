@@ -21,12 +21,19 @@ import com.lumina.tv.player.erika.SurfaceAction
 import com.lumina.tv.player.erika.classifyErikaFailure
 import com.lumina.tv.player.erika.erikaPump
 import com.lumina.tv.player.erika.surfaceAction
+import com.lumina.tv.player.erika.ErikaNative
+import com.lumina.tv.player.erika.erikaStatusOk
+import com.lumina.tv.player.erika.erikaTimeoutMs
+import com.lumina.tv.player.erika.sanitizeErikaError
+import java.io.File
+import org.json.JSONObject
 
 internal object ErikaChecks {
     fun run() {
         lifecycle()
         pumps()
         failures()
+        nativeBoundary()
         firstFrameClock()
         fallbackMemory()
     }
@@ -81,7 +88,20 @@ internal object ErikaChecks {
 
     private fun failures() {
         fun open(text: String) = classifyErikaFailure(ErikaStage.OPEN, text)
-        check(open("HTTP error 503").kind == ErikaFailureKind.NETWORK)
+        check(open("HTTP error 503").kind == ErikaFailureKind.HTTP_STATUS)
+        check(open("HTTP/1.1 403 Forbidden").kind == ErikaFailureKind.HTTP_STATUS)
+        check(open("HTTPS protocol not supported").kind == ErikaFailureKind.PROTOCOL)
+        check(open("too many redirects").kind == ErikaFailureKind.REDIRECT)
+        check(open("range not supported").kind == ErikaFailureKind.RANGE)
+        for (cause in listOf("SSL", "TLS", "certificate verify failed", "handshake failure"))
+            check(open(cause).kind == ErikaFailureKind.TLS)
+        check(open("input/output error").kind == ErikaFailureKind.NETWORK)
+        check(open("Input output failure").kind == ErikaFailureKind.NETWORK)
+        val fromRaw = classifyErikaFailure(ErikaStage.OPEN, ErikaState.Error("PlayerError", 3, "tracks",
+            "TLS handshake failed https://host.invalid/private?token=secret"))
+        check(fromRaw.kind == ErikaFailureKind.TLS && fromRaw.status == 3 && fromRaw.operation == "tracks")
+        check("secret" !in fromRaw.rawMessage.orEmpty() && "host" !in fromRaw.fallbackReason)
+        check("handshake" !in fromRaw.kind.notice && "handshake" !in fromRaw.fallbackReason)
         check(open("Connection refused").kind == ErikaFailureKind.NETWORK)
         check(open("unsupported container").kind == ErikaFailureKind.UNSUPPORTED_CONTAINER)
         check(open("Failed to initialize decoder").kind == ErikaFailureKind.DECODER_INITIALIZATION)
@@ -112,6 +132,50 @@ internal object ErikaChecks {
         }
     }
 
+    private fun nativeBoundary() {
+        for (value in listOf("https://private.invalid/media?token=bad", "rtsp://private.invalid/bad",
+            "Authorization: Bearer bad", "Basic bad", "token=bad", "access_token: bad", "?signed=bad",
+            "api_key=bad", "query=bad", """{"token":"bad bad"}""", "x-emby-token: bad")) {
+            val sanitized = sanitizeErikaError("TLS error $value")
+            check(sanitized.startsWith("TLS error") && listOf("private", "bad", "?", "://", "Bearer", "Basic").none { it in sanitized })
+        }
+        val limited = sanitizeErikaError("x".repeat(140) + " Bearer " + "private".repeat(100) + " later " + "a".repeat(200))
+        check(limited.length == 160 && "private" !in limited && "later" in limited)
+        check(sanitizeErikaError("a\r\nb") == "a b")
+        val logcat = com.lumina.tv.diag.redactPlaybackLogcat("1.1 12 34 I Erika   : private\n1.2 12 34 I Lumina: Erika open failed")
+        check("private" !in logcat && "Erika open failed" in logcat)
+        check((1..5).map { ErikaNative.statusName(it) } ==
+            listOf("NullPointer", "InvalidUtf8", "PlayerError", "Panic", "NoEvent"))
+        for (status in 1..5) {
+            check(!erikaStatusOk(status, "open"))
+            check(erikaStatusOk(status, "drainEvents") == (status == 5))
+            val next = ErikaLifecycle.ACTIVE.afterStatus(status)
+            check(next.canCallPresenter == (status != 4))
+            if (status == 4) check(next == ErikaLifecycle.POISONED && next.beginRelease().destroyed() == next)
+        }
+        check(ErikaLifecycle.RELEASING.afterStatus(4) == ErikaLifecycle.POISONED)
+        check(classifyErikaFailure(ErikaStage.OPEN, ErikaState.Error("panic", 4, "open")).kind == ErikaFailureKind.PANIC)
+        check(erikaTimeoutMs("open") in 8_000L..15_000L)
+        for (op in listOf("attach", "drainEvents", "refreshTracks", "tracks", "seek", "play", "pause", "release"))
+            check(erikaTimeoutMs(op) == 800L)
+        val src = File(if (File("src").exists()) "src/main/java/com/lumina/tv" else "app/src/main/java/com/lumina/tv")
+        val engine = src.resolve("player/erika/ErikaEngine.kt").readText()
+        val native = src.resolve("player/erika/ErikaNative.kt").readText()
+        check("if (lastError != null) return" in engine && "lifecycle.afterStatus(status)" in engine)
+        check("drainEvents.eventError" in engine && "drainEvents.stateError" in engine)
+        check("erika_presenter_get_output_status" in native && "OutputStatus().checkLayout()" in native)
+        check("if (headers.isNotEmpty())" in native && "var headers: Pointer? = null" in native)
+        check("erika_last_error_message()" in native && "api.erika_string_free(pointer)" in native)
+        val backend = src.resolve("player/erika/ErikaPlayerController.kt").readText()
+        check("error = native as? ErikaState.Error" in backend && "publishFailure(\"open\"" in backend)
+        val screen = com.lumina.tv.playerScreenSource()
+        check(screen.split("Erika open failed operation=").size == 2)
+        check("action == SurfaceAction.REUSE && openStartedAt != 0L && opening" in backend)
+        check("if (ownsEngine && !openingErika)" in screen)
+        check("erikaState = owner.state" in screen && "erikaState = state" in screen)
+        check("erikaFallbacks.restore(phaseTimes, sourceKey)" in screen && "erikaFallbacks.restore(phaseTimes, sourceId)" in screen)
+    }
+
     private fun firstFrameClock() {
         val clock = ErikaFirstFrameClock()
         fun expired(now: Long, playing: Boolean = true, visible: Boolean = true, focus: Boolean = true) =
@@ -126,11 +190,21 @@ internal object ErikaChecks {
 
     private fun fallbackMemory() {
         val page = ErikaFallbackMemory()
-        val a = ErikaFallback("Erika FIRST_FRAME_TIMEOUT 5000ms", """{"generation":1,"renderedFrames":0}""")
-        val b = ErikaFallback("Erika NETWORK", """{"generation":3}""")
+        val a = ErikaFallback("Erika FIRST_FRAME_TIMEOUT 5000ms", """{"generation":1,"renderedFrames":0}""", """{"generation":1,"sourceId":"a"}""")
+        val b = ErikaFallback("Erika NETWORK", """{"generation":3}""", """{"generation":3,"sourceId":"b"}""")
         check(page["a"] == null && page.record("a", a))
         check(page["b"] == null && page.record("b", b))
         check(!page.record("a", b) && page["a"] == a && page["b"] == b)
         check(ErikaFallbackMemory()["a"] == null)
+        val phases = JSONObject()
+        page.restore(phases, "a")
+        phases.getJSONObject("erikaFailure").put("generation", 99)
+        page.restore(phases, "b")
+        check(phases.getJSONObject("erikaFailure").getInt("generation") == 3)
+        check(phases.getString("fallbackReason") == b.reason)
+        page.restore(phases, "other")
+        check(!phases.has("erikaFailure") && phases.isNull("fallbackReason"))
+        page.restore(phases, "a")
+        check(phases.getJSONObject("erikaFailure").getInt("generation") == 1)
     }
 }

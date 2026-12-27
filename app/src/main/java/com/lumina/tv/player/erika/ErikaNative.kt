@@ -15,7 +15,22 @@ import java.io.File
 /** Minimal, pointer-based subset of the v0.3.9 C ABI. All strings are UTF-8. */
 internal object ErikaNative {
     const val OK = 0
+    const val NULL_POINTER = 1
+    const val INVALID_UTF8 = 2
+    const val PLAYER_ERROR = 3
+    const val PANIC = 4
     const val NO_EVENT = 5
+
+    fun statusName(status: Int): String = when (status) {
+        OK -> "Ok"
+        NULL_POINTER -> "NullPointer"
+        INVALID_UTF8 -> "InvalidUtf8"
+        PLAYER_ERROR -> "PlayerError"
+        PANIC -> "Panic"
+        NO_EVENT -> "NoEvent"
+        else -> "Unknown"
+    }
+
     const val ANDROID_NATIVE_WINDOW = 7
 
     const val STATE_IDLE = 0
@@ -56,6 +71,7 @@ internal object ErikaNative {
         fun erika_presenter_select_subtitle_track(handle: Pointer, id: Long): Int
         fun erika_presenter_add_external_subtitle(handle: Pointer, uri: String, id: com.sun.jna.ptr.LongByReference): Int
         fun erika_presenter_get_stats(handle: Pointer, stats: PresenterStats): Int
+        fun erika_presenter_get_output_status(handle: Pointer, status: OutputStatus): Int
         fun erika_presenter_attach_wgpu_surface(
             handle: Pointer,
             kind: Int,
@@ -240,10 +256,39 @@ internal object ErikaNative {
         @JvmField var video_frame_backpressure_drops = 0L
     }
 
+    // v0.3.9 crates/erika_capi/include/erika.h, ErikaOutputStatus. C bool occupies one byte.
+    @Structure.FieldOrder(
+        "requested_mode", "active_encoding", "surface_format", "native_data_space",
+        "requested_headroom", "active_headroom", "active_headroom_known", "extended_linear_active",
+        "fallback_reason", "fallback_count", "data_space_failures", "headroom_updates", "extended_linear_frames",
+    )
+    class OutputStatus : Structure(ALIGN_GNUC) {
+        @JvmField var requested_mode = 0
+        @JvmField var active_encoding = 0
+        @JvmField var surface_format = 0
+        @JvmField var native_data_space = 0
+        @JvmField var requested_headroom = 0f
+        @JvmField var active_headroom = 0f
+        @JvmField var active_headroom_known: Byte = 0
+        @JvmField var extended_linear_active: Byte = 0
+        @JvmField var fallback_reason = 0
+        @JvmField var fallback_count = 0L
+        @JvmField var data_space_failures = 0L
+        @JvmField var headroom_updates = 0L
+        @JvmField var extended_linear_frames = 0L
+
+        fun checkLayout() {
+            check(size() == 64 && fieldOffset("active_encoding") == 4)
+            check(fieldOffset("active_headroom_known") == 24 && fieldOffset("fallback_reason") == 28)
+            check(fieldOffset("fallback_count") == 32 && fieldOffset("extended_linear_frames") == 56)
+        }
+    }
+
     fun load(nativeLibraryDirectory: String): Api {
         check(Native.POINTER_SIZE == 4 || Native.POINTER_SIZE == 8)
         OpenOptions().checkLayout()
         Event().checkLayout()
+        OutputStatus().checkLayout()
         check(HttpHeader().size() == 2 * Native.POINTER_SIZE)
 
         val path = File(nativeLibraryDirectory, "liberika_capi.so").absolutePath
@@ -270,10 +315,10 @@ internal object ErikaNative {
     )
 
     /** The error slot is thread-local. Copy before any other fallible native call. */
-    fun takeError(api: Api, fallback: String): String {
-        val pointer = api.erika_last_error_message() ?: return fallback
+    fun takeError(api: Api): String? {
+        val pointer = api.erika_last_error_message() ?: return null
         return try {
-            pointer.getString(0, "UTF-8").takeIf { it.isNotBlank() } ?: fallback
+            pointer.getString(0, "UTF-8").takeIf { it.isNotBlank() }?.let(::sanitizeErikaError)
         } finally {
             api.erika_string_free(pointer)
         }
@@ -281,8 +326,8 @@ internal object ErikaNative {
 
     data class JsonCapture(val status: String, val json: String? = null)
 
-    fun diagnostics(api: Api, handle: Pointer): JsonCapture = readJson(api, 64 * 1024) {
-        api.erika_presenter_get_diagnostics_json(handle, it)
+    fun diagnostics(api: Api, handle: Pointer, onStatus: (Int) -> Unit): JsonCapture = readJson(api, 64 * 1024) {
+        api.erika_presenter_get_diagnostics_json(handle, it).also(onStatus)
     }
 
     // The native ring itself is bounded to 2000 entries / 512 KiB; each entry is <= 4 KiB.

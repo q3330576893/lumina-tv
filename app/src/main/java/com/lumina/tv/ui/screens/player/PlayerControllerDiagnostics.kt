@@ -19,6 +19,9 @@ import com.lumina.tv.diag.PlaybackFailureStore
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.player.PlaybackLoadKey
 import com.lumina.tv.player.erika.ErikaFallback
+import com.lumina.tv.player.erika.ErikaFailure
+import com.lumina.tv.player.erika.ErikaStage
+import com.lumina.tv.player.erika.freezeErikaFailure
 import com.lumina.tv.diag.DiagPayload
 import com.lumina.tv.player.playbackPathJson
 import com.lumina.tv.player.playbackSourceJson
@@ -147,12 +150,20 @@ private fun PlayerController.erikaStatsSnapshot(generation: Int, sourceId: Strin
         .toString()
 }
 
-internal fun PlayerController.rememberErikaFallback(sourceId: String, fallbackReason: String) {
-    val fallback = ErikaFallback(fallbackReason, erikaStatsSnapshot(sessionGeneration, sourceId))
-    if (erikaFallbacks.record(sourceId, fallback)) {
-        phaseTimes.put("fallbackReason", fallbackReason)
-        traceEngineSwitch("erika", "media3", sourceId, "fallbackReason=$fallbackReason")
-    }
+internal fun PlayerController.captureErikaFailure(
+    sourceId: String, generation: Int, stage: ErikaStage, failure: ErikaFailure, reason: String,
+    url: String, headerNames: Set<String>, startPositionMs: Long,
+): ErikaFallback? {
+    if (!isCurrentLoad(generation) || currentPath?.sourceId != sourceId || reloadPending) return null
+    val stats = erikaStatsSnapshot(generation, sourceId)
+    val probe = erikaState.probe
+    val snapshot = freezeErikaFailure(phaseTimes, sourceId, generation, stage, failure, url, headerNames,
+        startPositionMs, probe.copy(
+            surfaceWxH = probe.surfaceWxH ?: currentSurfaceSize?.let { "${it.first}x${it.second}" },
+            surfaceScale = probe.surfaceScale ?: context.resources.displayMetrics.density.toDouble(),
+        ), SystemClock.elapsedRealtime(), stats) ?: return null
+    PageLog.add("Erika open failed operation=${failure.operation} status=${failure.status} msg=${failure.rawMessage ?: failure.kind.name}")
+    return ErikaFallback(reason, stats, snapshot)
 }
 
 internal fun PlayerController.buildDiagPayload(outcome: String): PlaybackDiagBundle {

@@ -96,6 +96,12 @@ object B1Checks {
             }
             check(!isSameOrigin("https://emby.invalid", "http://emby.invalid"))
             check(nativePlaybackHeaders(mapOf("x-emby-authorization" to "secret", "Referer" to "business")) == mapOf("Referer" to "business"))
+            val business = mapOf("Authorization" to "business", "User-Agent" to "ua", "Referer" to "origin",
+                "X-Source-Required" to "keep", "Cookie" to "source-owned")
+            val reserved = listOf("range", "Host", "cOnTeNt-LeNgTh", "Transfer-Encoding", "CONNECTION",
+                "X-EMBY-AUTHORIZATION").associateWith { "managed" }
+            check(nativePlaybackHeaders(reserved).isEmpty())
+            check(nativePlaybackHeaders(reserved + business) == business)
             val player = com.lumina.tv.playerScreenSource()
             check(!player.contains("DefaultHttpDataSource.Factory"))
             // The actual source transport derives from the authenticated playback client,
