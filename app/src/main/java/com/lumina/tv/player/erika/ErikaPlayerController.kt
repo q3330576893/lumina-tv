@@ -217,20 +217,25 @@ internal class ErikaPlayerController(
     fun durationMs(): Long = engine.durationMs()
     fun observedPositionMs(): Long? = engine.positionMs().takeIf { opened && engine.positionObserved }
     fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0): Boolean {
-        if (closed.get()) return false
-        if (attachedSurface === surface) return true
+        if (closed.get() || !engine.acceptingCommands) return false
+        val action = surfaceAction(surface.isValid, attachedSurface === surface)
+        if (action == SurfaceAction.REUSE) return true
         matchedFps = null
-        attachedSurface = surface
-        if (engine.setSurface(surface)) return true
+        if (action == SurfaceAction.ATTACH && engine.setSurface(surface)) {
+            attachedSurface = surface
+            return true
+        }
+        detachSurface()
         state = state.copy(buffering = false, renderedFrames = engine.renderedVideoFrames,
-            error = engine.lastError ?: "Erika surface attach failed")
+            error = engine.lastError ?: "Erika surface unavailable")
         onState(this, state)
         return false
     }
     fun detachSurface() {
         if (attachedSurface == null) return
-        engine.setSurface(null)
         attachedSurface = null
+        matchedFps = null
+        if (engine.acceptingCommands) engine.setSurface(null)
     }
     fun release(reason: String) {
         if (!closed.compareAndSet(false, true)) return
