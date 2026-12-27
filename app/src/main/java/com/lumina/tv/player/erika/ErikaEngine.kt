@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Surface
 import com.lumina.tv.diag.PageLog
+import com.lumina.tv.player.PendingSeekConfirmation
 import com.sun.jna.JNIEnv
 import com.sun.jna.Pointer
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -86,23 +87,50 @@ class ErikaEngine(context: Context) {
     private var pumping = false
     private var choreographer: Choreographer? = null
     private var framePosted = false
+    private var foreground = true
+    private var audioOnly = false
+    private var pausedByCommand = false
+    private var resuming = false
+    private var seekUntil = 0L
+    private var selectionUntil = 0L
+    private var nextStatsAt = 0L
     private var nextDiagnosticsAt = 0L
+
+    private fun pump(now: Long = SystemClock.elapsedRealtime()): ErikaPump {
+        val current = mutableState.value
+        return erikaPump(
+            state = if (pausedByCommand && current !is ErikaState.Error) ErikaState.Paused else current,
+            foreground = foreground, drawable = drawable, audioOnly = audioOnly,
+            awaitingFrame = renderedVideoFrames == 0L, seeking = now < seekUntil, selecting = now < selectionUntil,
+            buffering = buffering, resuming = resuming,
+        )
+    }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             framePosted = false
             if (!canPump()) return
+            val mode = pump()
+            if (!mode.render) return
             guarded(Unit) {
-                if (!refreshSurface()) return@guarded
-                if (drawable) {
-                    val handle = presenter ?: return@guarded
-                    if (!checkStatus(native().erika_presenter_render_tick(
-                            handle, frameTimeNanos / 1_000_000_000.0, null,
-                        ), "render")) return@guarded
+                val handle = presenter ?: return@guarded
+                // The v0.3.9 tick can return PresenterStats. Observe frame one immediately,
+                // without another get_stats call or parsing diagnostics on the frame path.
+                val first = renderedVideoFrames == 0L
+                val output = if (first) stats.pointer else null
+                if (!checkStatus(native().erika_presenter_render_tick(
+                        handle, frameTimeNanos / 1_000_000_000.0, output,
+                    ), "render")) return@guarded
+                if (first) {
+                    stats.readField("rendered_video_frames")
+                    if (stats.rendered_video_frames > 0L) {
+                        videoStats.value = videoStats.value.copy(frames = stats.rendered_video_frames,
+                            firstFrameAt = SystemClock.elapsedRealtime())
+                    }
                 }
-                drainEvents()
+                if (mode == ErikaPump.FAST_VIDEO) drainEvents()
             }
-            if (canPump()) postFrame()
+            postFrame()
         }
     }
 
@@ -111,15 +139,25 @@ class ErikaEngine(context: Context) {
             if (!canPump()) return
             guarded(Unit) {
                 val handle = presenter ?: return@guarded
-                if (!drawable) {
+                if (foreground && !drawable && surface != null && mutableState.value !is ErikaState.Error) {
+                    if (!refreshSurface()) return@guarded
+                }
+                if (pump() == ErikaPump.AUDIO) {
                     if (!checkStatus(native().erika_presenter_audio_only_tick(handle, null), "audio tick")) return@guarded
                 }
                 drainEvents()
-                if (checkStatus(native().erika_presenter_get_stats(handle, stats), "stats")) {
-                    updateVideoStats(handle)
+                val now = SystemClock.elapsedRealtime()
+                if (canPump() && pump(now).sampleStats && now >= nextStatsAt) {
+                    nextStatsAt = now + STATS_INTERVAL_MS
+                    if (checkStatus(native().erika_presenter_get_stats(handle, stats), "stats")) {
+                        updateVideoStats(handle)
+                    }
                 }
             }
-            if (canPump()) handler.postDelayed(this, POLL_INTERVAL_MS)
+            if (canPump()) {
+                postFrame()
+                handler.postDelayed(this, pump().pollMs)
+            }
         }
     }
 
@@ -179,7 +217,11 @@ class ErikaEngine(context: Context) {
         bufferStats = BufferStats()
         videoStats.value = VideoStats()
         lastErikaDiagnostics = diagnostics
-        nextDiagnosticsAt = 0L
+        audioOnly = false
+        pausedByCommand = false
+        resuming = false
+        seekUntil = 0L
+        selectionUntil = 0L
         mutableState.value = ErikaState.Opening
         var success = false
         try {
@@ -203,24 +245,39 @@ class ErikaEngine(context: Context) {
     }
 
     fun play() {
-        onWorker(Unit) {
+        onWorker(Unit, "play") {
             val handle = mediaHandle() ?: return@onWorker
-            if (checkStatus(native().erika_presenter_play(handle), "play")) drainEvents()
+            if (checkStatus(native().erika_presenter_play(handle), "play")) {
+                pausedByCommand = false
+                resuming = mutableState.value != ErikaState.Playing
+                drainEvents()
+                wakePumps()
+            }
         }
     }
 
     fun pause() {
-        onWorker(Unit) {
+        onWorker(Unit, "pause") {
             val handle = mediaHandle() ?: return@onWorker
-            if (checkStatus(native().erika_presenter_pause(handle), "pause")) drainEvents()
+            if (checkStatus(native().erika_presenter_pause(handle), "pause")) {
+                pausedByCommand = true
+                resuming = false
+                seekUntil = 0L
+                drainEvents()
+                wakePumps()
+            }
         }
     }
 
     fun seekTo(positionMs: Long) {
-        onWorker(Unit) {
+        onWorker(Unit, "seek") {
             val positionMicros = micros(positionMs)
             val handle = mediaHandle() ?: return@onWorker
-            if (checkStatus(native().erika_presenter_seek(handle, positionMicros), "seek")) drainEvents()
+            if (checkStatus(native().erika_presenter_seek(handle, positionMicros), "seek")) {
+                seekUntil = SystemClock.elapsedRealtime() + PendingSeekConfirmation.TIMEOUT_MS
+                drainEvents()
+                wakePumps()
+            }
         }
     }
 
@@ -253,25 +310,32 @@ class ErikaEngine(context: Context) {
         }
         mediaHandle()?.let { checkStatus(native().erika_presenter_set_subtitle_style(it, style), "subtitle style") }
     }
-    fun selectAudioTrack(id: Long) = onWorker(Unit) {
-        mediaHandle()?.let { if (checkStatus(native().erika_presenter_select_audio_track(it, id), "audio track")) refreshTracks() }
+    fun selectAudioTrack(id: Long) = onWorker(Unit, "audio track") {
+        mediaHandle()?.let { if (checkStatus(native().erika_presenter_select_audio_track(it, id), "audio track")) trackChanged() }
     }
-    fun selectSubtitleTrack(id: Long) = onWorker(Unit) {
-        mediaHandle()?.let { if (checkStatus(native().erika_presenter_select_subtitle_track(it, id), "subtitle track")) refreshTracks() }
+    fun selectSubtitleTrack(id: Long) = onWorker(Unit, "subtitle track") {
+        mediaHandle()?.let { if (checkStatus(native().erika_presenter_select_subtitle_track(it, id), "subtitle track")) trackChanged() }
     }
     fun addExternalSubtitle(path: String): Long? = onWorker(null) {
         val handle = mediaHandle() ?: return@onWorker null
         val result = com.sun.jna.ptr.LongByReference()
         if (!checkStatus(native().erika_presenter_add_external_subtitle(handle, path, result), "external subtitle")) return@onWorker null
-        refreshTracks()
+        trackChanged()
         result.value
     }
+
+    private fun trackChanged() {
+        selectionUntil = SystemClock.elapsedRealtime() + TRACK_CONFIRMATION_MS
+        refreshTracks()
+        wakePumps()
+    }
+
     private fun refreshTracks() {
         val handle = presenter ?: return
         com.sun.jna.Memory(com.sun.jna.Native.POINTER_SIZE.toLong()).use { count ->
             if (!checkStatus(native().erika_presenter_tracks(handle, null, ErikaNative.UIntPtr(), count), "track count")) return
             val size = if (com.sun.jna.Native.POINTER_SIZE == 8) count.getLong(0) else count.getInt(0).toLong()
-            if (size == 0L) { tracks = emptyList(); return }
+            if (size == 0L) { tracks = emptyList(); audioOnly = false; return }
             require(size in 1..1024) { "Invalid track count" }
             val array = ErikaNative.TrackInfo().toArray(size.toInt())
             val library = native()
@@ -289,6 +353,7 @@ class ErikaEngine(context: Context) {
                         t.title?.getString(0, "UTF-8"), t.language?.getString(0, "UTF-8"),
                         t.codec?.getString(0, "UTF-8"), t.channels.takeIf { it > 0 }, fps)
                 }
+                audioOnly = tracks.any { it.kind == 1 } && tracks.none { it.kind == 0 }
             } finally { items.forEach { it.read(); library.erika_track_info_free(it) } }
         }
     }
@@ -303,12 +368,19 @@ class ErikaEngine(context: Context) {
             }
             if (mutableState.value is ErikaState.Error) return@onWorker false
             // Before open just retain the target. Only open creates the presenter and attaches it.
-            if (surface != null && opened) {
-                if (!refreshSurface()) return@onWorker false
-                if (canPump()) postFrame()
-            }
+            if (surface != null && opened && !refreshSurface()) return@onWorker false
+            wakePumps()
             true
         }
+
+    internal fun setForeground(visible: Boolean) {
+        handler.post {
+            if (acceptingCommands && foreground != visible) {
+                foreground = visible
+                wakePumps()
+            }
+        }
+    }
 
     /** -1 until a known duration has been reported; no synchronous native read is necessary. */
     fun durationMs(): Long = cachedDurationMs
@@ -389,7 +461,7 @@ class ErikaEngine(context: Context) {
         val width = platform.ANativeWindow_getWidth(nativeWindow)
         val height = platform.ANativeWindow_getHeight(nativeWindow)
         drawable = false
-        // A newly created Surface can temporarily have no extent; retry at the next display frame.
+        // The poll task retries a zero extent until surfaceChanged supplies a usable window.
         if (width <= 0 || height <= 0) return true
         if (!attached) {
             val rawWindow = if (com.sun.jna.Native.POINTER_SIZE == 4) {
@@ -405,7 +477,6 @@ class ErikaEngine(context: Context) {
                 return false
             }
             attached = true
-            nextDiagnosticsAt = 0L
         } else if (width != surfaceWidth || height != surfaceHeight) {
             if (!checkStatus(native().erika_presenter_resize_surface(handle, width, height, contentScale), "resize surface")) {
                 return false
@@ -468,6 +539,12 @@ class ErikaEngine(context: Context) {
 
     private fun startPumps() {
         pumping = true
+        wakePumps()
+    }
+
+    private fun wakePumps() {
+        if (!canPump()) return
+        handler.removeCallbacks(pollTask)
         handler.post(pollTask)
         postFrame()
     }
@@ -479,10 +556,10 @@ class ErikaEngine(context: Context) {
         framePosted = false
     }
 
-    private fun canPump(): Boolean = acceptingCommands && pumping && opened && presenter != null && mutableState.value !is ErikaState.Error
+    private fun canPump(): Boolean = acceptingCommands && pumping && opened && presenter != null
 
     private fun postFrame() {
-        if (!canPump() || surface == null || framePosted) return
+        if (framePosted || !canPump() || !pump().render) return
         val clock = choreographer ?: Choreographer.getInstance().also { choreographer = it }
         framePosted = true
         clock.postFrameCallback(frameCallback)
@@ -498,16 +575,15 @@ class ErikaEngine(context: Context) {
     }
 
     private fun drainEvents() {
-        if (mutableState.value is ErikaState.Error) return
         val handle = presenter ?: return
         val output = event ?: ErikaNative.Event().also { event = it }
         repeat(MAX_EVENTS_PER_POLL) {
             if (!acceptingCommands) return
             val status = native().erika_presenter_poll_event(handle, output)
-            if (!acceptingCommands) return
+            // Terminal errors stay sticky. Never let a late event restart rendering.
+            if (!acceptingCommands || mutableState.value is ErikaState.Error) return
             if (status == ErikaNative.NO_EVENT) return
             if (!checkStatus(status, "poll event")) return
-            if (mutableState.value is ErikaState.Error) return
             when (output.kind) {
                 ErikaNative.EVENT_DURATION -> cachedDurationMs = if (output.duration_micros < 0) -1L else output.duration_micros / 1_000
                 ErikaNative.EVENT_POSITION -> {
@@ -515,9 +591,13 @@ class ErikaEngine(context: Context) {
                     positionObserved = true
                 }
                 ErikaNative.EVENT_BUFFERING -> recordBuffering(output.buffering.toInt() != 0)
-                ErikaNative.EVENT_VIDEO_DECODER -> nextDiagnosticsAt = 0L
-                ErikaNative.EVENT_TRACKS, ErikaNative.EVENT_SELECTION -> refreshTracks()
+                ErikaNative.EVENT_TRACKS, ErikaNative.EVENT_SELECTION -> {
+                    if (output.kind == ErikaNative.EVENT_SELECTION) selectionUntil = 0L
+                    refreshTracks()
+                }
                 ErikaNative.EVENT_ENDED -> {
+                    resuming = false
+                    seekUntil = 0L
                     recordBuffering(false)
                     mutableState.value = ErikaState.Ended
                 }
@@ -529,7 +609,10 @@ class ErikaEngine(context: Context) {
                     ErikaNative.STATE_IDLE, ErikaNative.STATE_CLOSED -> mutableState.value = ErikaState.Idle
                     ErikaNative.STATE_OPENING -> mutableState.value = ErikaState.Opening
                     ErikaNative.STATE_READY, ErikaNative.STATE_PAUSED -> mutableState.value = ErikaState.Paused
-                    ErikaNative.STATE_PLAYING -> mutableState.value = ErikaState.Playing
+                    ErikaNative.STATE_PLAYING -> {
+                        resuming = false
+                        mutableState.value = ErikaState.Playing
+                    }
                     ErikaNative.STATE_STOPPED -> if (mutableState.value != ErikaState.Ended) mutableState.value = ErikaState.Idle
                     ErikaNative.STATE_ERROR -> {
                         fail(ErikaNative.takeError(native(), "Erika entered the error state (status=${output.status})"))
@@ -613,9 +696,8 @@ class ErikaEngine(context: Context) {
 
     private companion object {
         const val NATIVE_COMMAND_TIMEOUT_MS = 800L
-        const val DIAGNOSTICS_INTERVAL_MS = 1_000L
+        const val TRACK_CONFIRMATION_MS = 1_500L
         val GL_BACKEND = Regex("\\bgl\\b")
-        const val POLL_INTERVAL_MS = 50L
         const val MAX_EVENTS_PER_POLL = 64
         val HEADER_NAME = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
     }

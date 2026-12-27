@@ -5,11 +5,19 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import com.lumina.tv.data.MediaSource
+import com.lumina.tv.player.ExternalSubtitleDownload
 import com.lumina.tv.player.LoadIdentity
 import com.lumina.tv.player.LoadScopedIo
 import com.lumina.tv.player.PlaybackAudioFocusController
 import com.lumina.tv.player.PlaybackRetirementFence
 import com.lumina.tv.player.PlayerLifecycle
+import com.lumina.tv.player.TrackMappingContext
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** One physical load. Commands and retirement share a serial queue; UI reads only snapshots. */
@@ -40,13 +48,18 @@ internal class ErikaPlayerController(
     private val handler = Handler(Looper.getMainLooper())
     private val closed = AtomicBoolean()
     private val io = LoadScopedIo(generation, { !closed.get() }, { handler.post(it) })
+    private val downloads = LoadScopedIo(generation, { !closed.get() }, { handler.post(it) })
+    private val lifecycle = (context as? LifecycleOwner)?.lifecycle
+    private val visibilityObserver = LifecycleEventObserver { _, _ -> engine.setForeground(foreground) }
+    val foreground get() = lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
     private var opened = false
-    private var source: com.lumina.tv.data.MediaSource? = null
-    private var mappingContext = com.lumina.tv.player.TrackMappingContext()
+    private var source: MediaSource? = null
+    private var mappingContext = TrackMappingContext()
     private var audioMapping = com.lumina.tv.player.TrackMapping<Long>(emptyList())
     private var subtitleMapping = com.lumina.tv.player.TrackMapping<Long>(emptyList())
-    private val externalIds = mutableMapOf<Long, Int>()
-    private val subtitleFiles = java.util.concurrent.ConcurrentHashMap.newKeySet<java.io.File>()
+    private var externalIds = emptyMap<Long, Int>()
+    private val downloadingFiles = ConcurrentHashMap.newKeySet<File>()
+    private val subtitleFiles = mutableSetOf<File>()
     private var subtitleNotice: String? = null
     private var requestedAudio: Int? = null
     private var requestedSubtitle: Int? = null
@@ -59,6 +72,7 @@ internal class ErikaPlayerController(
     private var externalSubtitles = emptyList<Pair<Int, String>>()
     private var http: okhttp3.OkHttpClient? = null
     private val audioFocus = PlaybackAudioFocusController(context)
+    val hasAudioFocus get() = audioFocus.ownsFocus
     private var ducked = false
     private val focusTarget = PlaybackAudioFocusController.PlaybackTarget(
         isCurrent = { !closed.get() && opened }, isPlaying = { state.playing }, userWantsPlayback = desiredPlaying,
@@ -68,11 +82,11 @@ internal class ErikaPlayerController(
     private data class SubtitleStyle(val color: Int = android.graphics.Color.WHITE, val outline: Boolean = true,
         val position: Float = 0.08f, val background: Boolean = false)
 
-    fun configure(source: com.lumina.tv.data.MediaSource, originalFile: Boolean, singleOutput: Boolean,
+    fun configure(source: MediaSource, originalFile: Boolean, singleOutput: Boolean,
         audioIndex: Int?, subtitleIndex: Int?, subtitleOff: Boolean, external: List<Pair<Int, String>>,
         http: okhttp3.OkHttpClient) {
         this.source = source
-        mappingContext = com.lumina.tv.player.TrackMappingContext(originalFile = originalFile,
+        mappingContext = TrackMappingContext(originalFile = originalFile,
             negotiatedIndex = audioIndex, singleOutput = singleOutput)
         requestedAudio = audioIndex
         requestedSubtitle = subtitleIndex
@@ -91,7 +105,15 @@ internal class ErikaPlayerController(
     fun currentAudioEmbyIndex(): Int? = state.tracks.firstOrNull { it.kind == 1 && it.selected }?.let { audioMapping.embyFor(it.id) }
     fun currentSubtitleEmbyIndex(): Int? = state.tracks.firstOrNull { it.kind == 2 && it.selected }?.let { subtitleMapping.embyFor(it.id) }
     fun hasAudioMapping(index: Int): Boolean = audioMapping.playerFor(index) != null
+    private data class MappingInputs(
+        val tracks: List<ErikaEngine.Track>, val source: MediaSource?, val context: TrackMappingContext,
+        val subtitleIndex: Int?, val externalIds: Map<Long, Int>,
+    )
+    private var lastMapping: MappingInputs? = null
+
     private fun updateMappings(tracks: List<ErikaEngine.Track>) {
+        val inputs = MappingInputs(tracks, source, mappingContext, requestedSubtitle, externalIds)
+        if (inputs == lastMapping) return
         fun players(kind: Int) = tracks.filter { it.kind == kind }.map {
             com.lumina.tv.player.PlayerTrack(it.id, language = it.language, codec = it.codec, title = it.title,
                 channels = it.channels, external = it.external, externalSourceIndex = externalIds[it.id])
@@ -99,6 +121,7 @@ internal class ErikaPlayerController(
         audioMapping = com.lumina.tv.player.buildTrackMapping(source?.audioStreams.orEmpty(), players(1), mappingContext)
         subtitleMapping = com.lumina.tv.player.buildTrackMapping(source?.subtitleStreams.orEmpty(), players(2),
             mappingContext.copy(negotiatedIndex = requestedSubtitle))
+        lastMapping = inputs
     }
     private fun initializeControls() {
         setVolumePercent(volume)
@@ -108,23 +131,47 @@ internal class ErikaPlayerController(
         subtitleStyle.let { setSubtitleStyle(it.color, it.outline, it.position, it.background) }
         requestedAudio?.let(::setAudioTrack)
         if (subtitlesOff) disableSubtitle() else requestedSubtitle?.let(::setSubtitleTrack)
+    }
+
+    private fun downloadSubtitles() {
         val client = http ?: return
+        if (externalSubtitles.isEmpty() || closed.get()) return
+        val downloader = ExternalSubtitleDownload(client)
         externalSubtitles.forEach { (index, url) ->
-            io.submit({
-                val file = java.io.File.createTempFile("erika-sub-", ".vtt", context.cacheDir)
+            downloads.submit({
+                val file = File.createTempFile("erika-sub-", ".vtt", context.cacheDir)
+                downloadingFiles += file
+                downloader.fetch(url, emptyMap(), file, downloads)
+            }) { download ->
+                val file = download.getOrNull()
+                if (file == null) {
+                    subtitleFailed()
+                    return@submit
+                }
+                // This main-thread handoff transfers cleanup to the queue that owns the presenter.
+                downloadingFiles.remove(file)
                 subtitleFiles += file
-                com.lumina.tv.player.ExternalSubtitleDownload(client).fetch(url, emptyMap(), file, io)
-                engine.addExternalSubtitle(file.absolutePath)
-            }) { result ->
-                result.getOrNull()?.let { externalIds[it] = index }
-                if (result.isFailure) subtitleNotice = "外挂字幕加载失败，可在字幕菜单换轨或关闭字幕"
-                publish()
-                if (requestedSubtitle == index && !subtitlesOff) setSubtitleTrack(index)
-                else if (subtitlesOff) disableSubtitle()
+                io.submit({ engine.addExternalSubtitle(file.absolutePath) }) { result ->
+                    val id = result.getOrNull()
+                    if (id == null) subtitleFailed() else {
+                        externalIds = externalIds + (id to index)
+                        publish()
+                        if (requestedSubtitle == index && !subtitlesOff) setSubtitleTrack(index)
+                        else if (subtitlesOff) disableSubtitle()
+                    }
+                }
             }
         }
     }
+
+    private fun subtitleFailed() {
+        subtitleNotice = "外挂字幕加载失败，可在字幕菜单换轨或关闭字幕"
+        publish()
+    }
+
     private var attachedSurface: Surface? = null
+    private var attachedWidth = 0
+    private var attachedHeight = 0
     private var matchedFps: Float? = null
     var openStartedAt = 0L
         private set
@@ -137,7 +184,11 @@ internal class ErikaPlayerController(
             if (!closed.get()) handler.postDelayed(this, 250L)
         }
     }
-    init { PlayerLifecycle.registry.created(this, "erika", "playback:$generation") }
+    init {
+        PlayerLifecycle.registry.created(this, "erika", "playback:$generation")
+        lifecycle?.addObserver(visibilityObserver)
+        engine.setForeground(foreground)
+    }
 
     fun open(url: String, headers: Map<String, String>, startPositionMs: Long) {
         openStartedAt = SystemClock.elapsedRealtime()
@@ -153,6 +204,7 @@ internal class ErikaPlayerController(
                 initializeControls()
                 onOpened(this)
                 if (desiredPlaying()) play() else pause()
+                downloadSubtitles()
                 publish()
             }
         }
@@ -219,10 +271,13 @@ internal class ErikaPlayerController(
     fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0): Boolean {
         if (closed.get() || !engine.acceptingCommands) return false
         val action = surfaceAction(surface.isValid, attachedSurface === surface)
-        if (action == SurfaceAction.REUSE) return true
-        matchedFps = null
-        if (action == SurfaceAction.ATTACH && engine.setSurface(surface)) {
+        val sizeChanged = width > 0 && height > 0 && (width != attachedWidth || height != attachedHeight)
+        if (action == SurfaceAction.REUSE && !sizeChanged) return true
+        if (action != SurfaceAction.REUSE) matchedFps = null
+        if (action != SurfaceAction.INVALID && engine.setSurface(surface)) {
             attachedSurface = surface
+            attachedWidth = width
+            attachedHeight = height
             return true
         }
         detachSurface()
@@ -234,13 +289,20 @@ internal class ErikaPlayerController(
     fun detachSurface() {
         if (attachedSurface == null) return
         attachedSurface = null
+        attachedWidth = 0
+        attachedHeight = 0
         matchedFps = null
         if (engine.acceptingCommands) engine.setSurface(null)
     }
     fun release(reason: String) {
         if (!closed.compareAndSet(false, true)) return
         handler.removeCallbacks(poll)
+        lifecycle?.removeObserver(visibilityObserver)
         audioFocus.release()
+        downloads.retire {
+            downloadingFiles.forEach { it.delete() }
+            downloadingFiles.clear()
+        }
         detachSurface()
         val retirement = io.retire {
             engine.release()
