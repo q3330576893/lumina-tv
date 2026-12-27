@@ -61,8 +61,8 @@ def erika_api_methods():
     api = re.search(r"\binterface\s+Api\s*:\s*Library\s*\{([^{}]*)\}", source)
     require(api, f"Cannot find Api : Library in {ERIKA_SOURCE}")
     methods = re.findall(r"\bfun\s+(\w+)\s*\(", api.group(1))
-    require(len(methods) == len(set(methods)) == 27 and all(m.startswith("erika_") for m in methods),
-            f"Expected 27 distinct erika_* methods in {ERIKA_SOURCE}")
+    require(len(methods) == len(set(methods)) == 28 and all(m.startswith("erika_") for m in methods),
+            f"Expected 28 distinct erika_* methods in {ERIKA_SOURCE}")
     return set(methods)
 
 
