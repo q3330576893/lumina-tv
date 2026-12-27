@@ -31,7 +31,6 @@ internal fun playerScreenSource(): String {
         "player/PlayerEpisodePrompts.kt",
         "player/PlayerControlsOverlay.kt",
         "player/PlayerQuickPanel.kt",
-        "player/PlayerOptionsMenu.kt",
         "player/PlayerTrackMenus.kt",
         "player/PlayerProgressBar.kt",
         "PlayerSupport.kt",
