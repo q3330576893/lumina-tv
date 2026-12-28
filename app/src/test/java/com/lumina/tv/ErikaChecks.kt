@@ -16,6 +16,9 @@ import com.lumina.tv.player.erika.ErikaLifecycle
 import com.lumina.tv.player.erika.ErikaPump
 import com.lumina.tv.player.erika.ErikaStage
 import com.lumina.tv.player.erika.ErikaState
+import com.lumina.tv.player.erika.ErikaStartup
+import com.lumina.tv.player.erika.ErikaOpenProbe
+import com.lumina.tv.player.erika.readErikaStutter
 import com.lumina.tv.player.erika.ErikaSubtitleSettings
 import com.lumina.tv.player.erika.STATS_INTERVAL_MS
 import com.lumina.tv.player.erika.SurfaceAction
@@ -33,6 +36,7 @@ import org.json.JSONObject
 
 internal object ErikaChecks {
     fun run() {
+        startup()
         lifecycle()
         pumps()
         failures()
@@ -41,6 +45,59 @@ internal object ErikaChecks {
         nativeBoundary()
         firstFrameClock()
         fallbackMemory()
+    }
+
+    private fun startup() {
+        val startup = ErikaStartup(100)
+        val json = startup.json
+        for (key in listOf("openStartAt", "openMs", "decodeInitMs", "firstFrameSource", "jitter", "lateDrops")) {
+            check(json.has(key) && json.isNull(key))
+        }
+        val malformed = readErikaStutter(JSONObject("""{"jitter":"NaN","lateDrops":-3,"seekPrerollDroppedFrames":1.2}"""))
+        check(malformed == readErikaStutter(null))
+        startup.selected("https://secret/?token=secret")
+        startup.preparation(-1, false)
+        startup.resolved(-20)
+        startup.observe(ErikaOpenProbe(openAtMs = 50, openReturnedAtMs = 40), 0, null)
+        check(listOf("engine", "prepMs", "resolvePlaybackMs", "openStartAt", "openMs").all(json::isNull))
+        startup.selected("erika")
+        startup.preparation(32, true)
+        startup.resolved(15)
+        val metrics = readErikaStutter(JSONObject("""{"stats":{"seekPrerollDroppedFrames":7},
+            "presenter":{"jitter":0.35,"lateDrops":12,"url":"https://secret/?token=secret"}}"""))
+        val probe = ErikaOpenProbe(openAtMs = 200, openReturnedAtMs = 350, readyAtMs = 400,
+            decoderAtMs = 370, firstFrameAtMs = 600, firstFrameSource = "render_tick", stutter = metrics)
+        startup.observe(probe, 180, 410, 610)
+        check(json.getString("engine") == "erika" && json.getBoolean("prewarmHit"))
+        check(json.getString("firstFrameSource") == "render_tick" && json.getDouble("jitter") == 0.35)
+        for ((key, value) in mapOf("prepMs" to 32, "resolvePlaybackMs" to 15, "openStartAt" to 100,
+            "openReturnedAt" to 250, "openMs" to 150, "readyAt" to 300, "decodeInitMs" to 170,
+            "firstFrameAt" to 500, "uiFirstFrameAt" to 510, "openToFirstFrameMs" to 400,
+            "loadToReadyMs" to 220, "loadToFirstFrameMs" to 420, "readyToFirstFrameMs" to 200,
+            "seekPrerollDroppedFrames" to 7, "lateDrops" to 12)) check(json.getInt(key) == value) { key }
+        val audio = ErikaStartup(100)
+        audio.observe(ErikaOpenProbe(), 150, 300, 300, true)
+        check(audio.json.getString("firstFrameSource") == "audio-only" && audio.json.getInt("firstFrameAt") == 200)
+
+        val tasks = startup.longTasks
+        val entries = json.getJSONArray("mainThreadLongTasks")
+        fun dispatch(callback: String, ms: Long) {
+            tasks.line(">>>>> Dispatching to Handler (android.os.Handler) {1a2b} $callback: 0", 10)
+            tasks.line("<<<<< Finished to Handler", 10 + ms)
+        }
+        tasks.line("<<<<< Finished to Handler", 12345)
+        dispatch("x0.V@abc", 0)
+        dispatch("x0.V@abc", 50)
+        check(entries.length() == 0)
+        dispatch("x0.V@abc", 754)
+        dispatch("com.example." + "A".repeat(200), 263)
+        dispatch("Authorization: Bearer secret https://secret/?token=secret", 100)
+        repeat(10) { dispatch("android.view.Frame", 51) }
+        check(entries.length() == 8 && entries.getJSONObject(0).getLong("ms") == 754L)
+        check(entries.getJSONObject(0).getString("what") == "x0.V")
+        check(entries.getJSONObject(1).getString("what").length == 96)
+        check(entries.getJSONObject(2).getString("what") == "android.os.Handler")
+        check("secret" !in json.toString() && "Authorization" !in json.toString())
     }
 
     private fun pumps() {

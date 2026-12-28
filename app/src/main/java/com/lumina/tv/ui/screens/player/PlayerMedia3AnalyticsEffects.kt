@@ -195,6 +195,7 @@ internal fun PlayerMedia3AnalyticsEffects(c: PlayerController) = with(c) {
 
     DisposableEffect(item.id) {
         onDispose {
+            startupMonitor?.close()
             cancelSeekPreview("page-exit")
             detachPlaybackAnalytics(media3Player)
             reportStopInAppScope()

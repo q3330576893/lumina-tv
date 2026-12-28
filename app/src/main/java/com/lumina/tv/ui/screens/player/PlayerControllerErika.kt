@@ -12,6 +12,7 @@ import com.lumina.tv.player.erika.ErikaFailureKind
 import com.lumina.tv.player.erika.ErikaFirstFrameClock
 import com.lumina.tv.player.erika.ErikaPlayerController
 import com.lumina.tv.player.erika.ErikaStage
+import com.lumina.tv.player.erika.ErikaStartup
 import com.lumina.tv.player.erika.classifyErikaFailure
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl
@@ -44,7 +45,7 @@ private suspend fun PlayerController.awaitErikaFirstFrame(owner: ErikaPlayerCont
     }
 }
 
-internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarget, generation: Int) {
+internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarget, generation: Int, startup: ErikaStartup) {
     renderedFrames = 0L
     droppedFrames = 0L
     bufferingCount = 0
@@ -66,6 +67,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
             failure.fallbackReason
         }
         val snapshot = freeze(failure, reason) ?: return
+        startupMonitor?.close()
         // Timeouts retain the two-attempt exclusion rule. The page separately remembers
         // this fallback, without pinning Media3 for other sources.
         if (!pathFailures.excludes(path)) recordPathFailure(failure.kind.pathReason, reason)
@@ -128,6 +130,8 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
             val audioOnly = target.source.streams.none { it.type == "Video" } && state.tracks.none { it.kind == 0 }
             if (!firstFrameRendered && (state.renderedFrames > 0 || audioOnly && state.ready)) {
                 firstFrameRendered = true
+                startup.observe(state.probe, owner.openStartedAt, readyAt.takeIf { it > 0 }, now, audioOnly)
+                startupMonitor?.close()
                 initialLoadPending = false
                 firstFrameAt = state.firstFrameAt ?: now
                 firstFrameRecovery.frame(firstFrameRecovery.observation, now)
@@ -137,6 +141,8 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
                     .put("readyToFirstFrameMs", (firstFrameAt - readyAt).coerceAtLeast(0L))
                 playbackDiagnostics.identity?.let { playbackDiagnostics.firstFrame(it, now,
                     if (audioOnly) "Erika.audio-only READY" else "Erika.rendered_video_frames") }
+            } else {
+                startup.observe(state.probe, owner.openStartedAt, readyAt.takeIf { it > 0 })
             }
             playbackDiagnostics.identity?.let { playbackDiagnostics.buffering(it, state.buffering, now, "Erika.BufferingChanged") }
             observeTimelinePosition(target, owner.observedPositionMs(), state.durationMs, SystemClock.elapsedRealtime())

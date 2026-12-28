@@ -6,6 +6,9 @@ import com.lumina.tv.data.logSourceUserAgent
 import com.lumina.tv.data.sourceUserAgent
 import com.lumina.tv.player.PlaybackRetirementFence
 import com.lumina.tv.player.erika.erikaUnavailableReason
+import com.lumina.tv.player.erika.ErikaStartup
+import com.lumina.tv.player.erika.StartupMainMonitor
+import android.os.SystemClock
 import com.lumina.tv.player.RetirementBlockedException
 import com.lumina.tv.player.Media3DecoderRetirements
 import com.lumina.tv.player.ServerCertificateErrors
@@ -158,12 +161,18 @@ internal fun PlayerController.loadSource(
     playStartAt = android.os.SystemClock.elapsedRealtime()
     // Preserve session evidence across engine reloads. Only observations and gates tied to
     // the previous physical load must expire before a new callback can use them.
-    for (key in listOf("seekConfirmation", "seekOffsetMs", "readyPositionMs", "rendererFailure",
+    startupMonitor?.close()
+    val startup = ErikaStartup(playStartAt)
+    val monitor = StartupMainMonitor(startup)
+    startupMonitor = monitor
+    monitor.start(context)
+    for (key in listOf("erikaStartup", "seekConfirmation", "seekOffsetMs", "readyPositionMs", "rendererFailure",
         "firstFrameRecovery", "readyKind", "firstFramePositionMs", "decoderInitMs", "stableOutputMs", "rangeProbe")) {
         phaseTimes.remove(key)
     }
     erikaFallbacks.restore(phaseTimes, sourceId)
     phaseTimes.put("identity", playbackDiagnostics.identityJson())
+        .put("erikaStartup", startup.json)
         .put("strmResumeFallback", strmResumeFallback ?: JSONObject.NULL)
         .put("loadToReadyMs", JSONObject.NULL)
         .put("loadToFirstFrameMs", JSONObject.NULL)
@@ -188,8 +197,10 @@ internal fun PlayerController.loadSource(
             playbackLoadPermit = loadPermit
             val maxStreamingBitrate = AppRuntime.prefs?.maxStreamingBitrate ?: 120_000_000L
             val strategy = AppRuntime.prefs?.sourceStrategy ?: com.lumina.tv.data.SourceStrategy()
+            val prepStart = SystemClock.elapsedRealtime()
             val preparedTracks = c.preparePlaybackTracks(item.id, sourceId, audioStreamIndex, strategy,
                 audioForPreparation, subtitleForPreparation)
+            val prepMs = SystemClock.elapsedRealtime() - prepStart
             if (!isCurrentLoad(generation) || reloadPending || !loadCoordinator.resolveSource(generation, preparedTracks.source.id)) return@launch
             details.bindSource(preparedTracks.source.id)
             erikaFallbacks.restore(phaseTimes, preparedTracks.source.id)
@@ -201,6 +212,8 @@ internal fun PlayerController.loadSource(
                 loadIntent, resumePosition, manualAudioStreamSelection, trackIntent = preparedTracks.intent)
                 else null
             if (requestVariant.stage != 0) PageLog.add("prewarm miss nextId=${item.id} reason=fallback_request")
+            startup.preparation(prepMs, cachedTarget != null)
+            val resolveStart = SystemClock.elapsedRealtime()
             val resolvedTarget = cachedTarget ?: c.resolvePlayback(
                     item, forceTranscode, sourceId, loadIntent, preparedTracks.intent.audioIndex,
                     forceDirect = forceDirectNext,
@@ -212,6 +225,7 @@ internal fun PlayerController.loadSource(
                     preparedTracks = preparedTracks,
                     playbackInfoCapture = details.playbackInfoCapture,
                 )
+            startup.resolved(SystemClock.elapsedRealtime() - resolveStart)
             logSourceUserAgent(resolvedTarget.headers)
             if (!isCurrentLoad(generation)) { PageLog.add("stale callback dropped gen=$generation/cur=$sessionGeneration"); return@launch }
             if (reloadPending || !loadCoordinator.resolveSource(generation, resolvedTarget.source.id)) return@launch
@@ -344,6 +358,8 @@ internal fun PlayerController.loadSource(
                 softDecodeNoticeShown = true
             }
             activeEngine = selectedEngine
+            startup.selected(selectedEngine)
+            if (selectedEngine != "erika") monitor.close()
             bindAudioOutput(target.source?.id ?: sourceId, null, selectedEngine, generation)
             currentResolution = target.source?.resolution
                 ?: if (target.direct) null else "转码"
@@ -367,7 +383,7 @@ internal fun PlayerController.loadSource(
                 .orEmpty()
             val srcId = target.source?.id
             if (activeEngine == "erika") {
-                openErika(target, generation)
+                openErika(target, generation, startup)
             } else {
                 val configs = if (srcId == null) emptyList() else subs.map { st ->
                     androidx.media3.common.MediaItem.SubtitleConfiguration.Builder(
@@ -458,6 +474,7 @@ internal fun PlayerController.loadSource(
                 exo.setPlaybackSpeed(speedState.effectiveSpeed)
             }
         } catch (e: Exception) {
+            monitor.close()
             val handled = finishPlaybackLoadFailure(e,
                 ownsLoad = { isCurrentLoad(generation) && !reloadPending },
                 updateStalled = this@loadSource::updateStalled,

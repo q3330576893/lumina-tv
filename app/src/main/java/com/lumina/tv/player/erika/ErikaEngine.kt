@@ -127,8 +127,8 @@ class ErikaEngine(context: Context) {
                 if (first) {
                     stats.readField("rendered_video_frames")
                     if (stats.rendered_video_frames > 0L) {
-                        videoStats.value = videoStats.value.copy(frames = stats.rendered_video_frames,
-                            firstFrameAt = SystemClock.elapsedRealtime())
+                        publishVideoStats(videoStats.value.copy(frames = stats.rendered_video_frames),
+                            SystemClock.elapsedRealtime(), "render_tick")
                     }
                 }
                 if (mode == ErikaPump.FAST_VIDEO) drainEvents()
@@ -164,6 +164,15 @@ class ErikaEngine(context: Context) {
         }
     }
 
+    private fun publishVideoStats(sample: VideoStats, now: Long, source: String) {
+        if (sample.firstFrameAt == null && (sample.frames ?: 0L) > 0L) {
+            probe = probe.copy(firstFrameAtMs = now, firstFrameSource = source)
+            videoStats.value = sample.copy(firstFrameAt = now)
+        } else {
+            videoStats.value = sample
+        }
+    }
+
     private fun updateVideoStats(handle: Pointer) {
         val previous = videoStats.value
         var decoder = previous.decoder
@@ -177,6 +186,8 @@ class ErikaEngine(context: Context) {
                     if (status == ErikaNative.PANIC) checkStatus(status, "diagnostics")
                 }.json?.let { JSONObject(it) }
             }.getOrNull()
+            val stutter = readErikaStutter(snapshot)
+            if (probe.stutter != stutter) probe = probe.copy(stutter = stutter)
             decoder = when (snapshot?.optJSONObject("decoder")?.optString("activeBackend")?.lowercase()) {
                 "mediacodec", "media_codec" -> "mediacodec"
                 "software" -> "software"
@@ -195,11 +206,11 @@ class ErikaEngine(context: Context) {
             stats.software_video_frames > 0 && stats.hardware_video_frames == 0L -> "software"
             else -> null
         }
-        videoStats.value = VideoStats(
+        publishVideoStats(VideoStats(
             stats.rendered_video_frames, decoder, renderer,
             backpressureDrops = stats.video_frame_backpressure_drops,
-            firstFrameAt = previous.firstFrameAt ?: now.takeIf { stats.rendered_video_frames > 0L },
-        )
+            firstFrameAt = previous.firstFrameAt,
+        ), now, "stats")
     }
 
     /** Only the synchronous native network probe gets the longer deadline. */
@@ -241,7 +252,9 @@ class ErikaEngine(context: Context) {
             val handle = checkNotNull(presenter)
             ErikaNative.OpenRequest(requestHeaders, micros(startPositionMs)).use { request ->
                 probe = probe.copy(openAtMs = SystemClock.elapsedRealtime())
-                checkStatus(native().erika_presenter_open_with_options(handle, url, request.options), "open")
+                val status = native().erika_presenter_open_with_options(handle, url, request.options)
+                probe = probe.copy(openReturnedAtMs = SystemClock.elapsedRealtime())
+                checkStatus(status, "open")
             }
         }
         if (!accepted) return false
@@ -625,7 +638,12 @@ class ErikaEngine(context: Context) {
 
     private fun transition(next: ErikaState) {
         synchronized(submissionLock) {
-            if (acceptingCommands && lastError == null) mutableState.value = next
+            if (acceptingCommands && lastError == null) {
+                if (probe.readyAtMs == null && (next == ErikaState.Paused || next == ErikaState.Playing)) {
+                    probe = probe.copy(readyAtMs = SystemClock.elapsedRealtime())
+                }
+                mutableState.value = next
+            }
         }
     }
 
@@ -639,6 +657,9 @@ class ErikaEngine(context: Context) {
             if (!acceptingCommands || mutableState.value is ErikaState.Error) return
             if (!checkStatus(status, "drainEvents") || status == ErikaNative.NO_EVENT) return
             when (output.kind) {
+                ErikaNative.EVENT_VIDEO_DECODER -> if (probe.decoderAtMs == null) {
+                    probe = probe.copy(decoderAtMs = SystemClock.elapsedRealtime())
+                }
                 ErikaNative.EVENT_DURATION -> cachedDurationMs = if (output.duration_micros < 0) -1L else output.duration_micros / 1_000
                 ErikaNative.EVENT_POSITION -> {
                     cachedPositionMs = java.lang.Long.divideUnsigned(output.position_micros, 1_000L)

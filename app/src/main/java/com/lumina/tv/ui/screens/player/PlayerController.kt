@@ -329,6 +329,7 @@ internal class PlayerController(
     var loadJob by mutableStateOf<Job?>(null)
 
     val phaseTimes = JSONObject()
+    var startupMonitor: com.lumina.tv.player.erika.StartupMainMonitor? = null
 
     var droppedFrames by mutableLongStateOf(0L)
 

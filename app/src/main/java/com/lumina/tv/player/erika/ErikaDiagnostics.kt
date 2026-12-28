@@ -15,7 +15,15 @@ internal data class ErikaOpenProbe(
     val fallbackReason: Int? = null,
     val statuses: Map<String, Int> = emptyMap(),
     val httpStatus: Int? = null,
+    val openReturnedAtMs: Long? = null,
+    val readyAtMs: Long? = null,
+    val decoderAtMs: Long? = null,
+    val firstFrameAtMs: Long? = null,
+    val firstFrameSource: String? = null,
+    val stutter: ErikaStutter = ErikaStutter(),
 ) {
+    val openToFirstFrameMs get() = elapsedMs(openAtMs, firstFrameAtMs)
+
     fun record(operation: String, status: Int): ErikaOpenProbe =
         if (statuses[operation] == status) this else copy(statuses = statuses + (operation to status))
 }
