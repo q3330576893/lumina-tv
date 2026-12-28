@@ -31,6 +31,7 @@ import android.net.Uri
 import java.util.concurrent.TimeUnit
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -175,13 +176,12 @@ class EmbyClient(
     private val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val probes = PlaybackProbes()
     private val prewarms = ConcurrentHashMap<PlaybackRequestKey, PlaybackPrewarm>()
-    // Diagnostic state lives with the client so it survives the next-episode screen replacement.
+    // Only the latest prewarm may transfer its original preparation across a screen replacement.
     private class PrewarmAttempt(
-        val itemId: String,
-        val sourceId: String?,
-        val strategy: SourceStrategy,
+        val request: PlaybackRequestKey,
         val requestKey: TrackAwarePlaybackKey,
     ) {
+        val completed = AtomicReference<PreparedPlaybackTracks?>()
         @Volatile var state: String = "in_progress"
     }
     @Volatile private var lastPrewarmAttempt: PrewarmAttempt? = null
@@ -777,9 +777,9 @@ class EmbyClient(
                                   startIntent: PlaybackStartIntent, requestedPositionMs: Long,
                                   manualAudioSelection: Boolean = false, removeSubtitleParams: Boolean = false,
                                   preferDirectStreamUrl: Boolean = false,
-                                  trackIntent: PlaybackTrackIntent) = TrackAwarePlaybackKey(PlaybackRequestKey(itemId, forceTranscode,
-        trackIntent.sourceId, trackIntent.audioIndex, forceDirect, maxStreamingBitrate, strategy, startIntent, requestedPositionMs,
-        manualAudioSelection, removeSubtitleParams, preferDirectStreamUrl), trackIntent)
+                                  trackIntent: PlaybackTrackIntent) = PlaybackRequestKey(itemId, forceTranscode,
+        sourceId, audioStreamIndex, forceDirect, maxStreamingBitrate, strategy, startIntent, requestedPositionMs,
+        manualAudioSelection, removeSubtitleParams, preferDirectStreamUrl).forTracks(trackIntent)
 
     fun cachedPlaybackTarget(itemId: String, forceTranscode: Boolean, sourceId: String?, audioStreamIndex: Int?,
                              forceDirect: Boolean, maxStreamingBitrate: Long = 120_000_000L, strategy: SourceStrategy = SourceStrategy(),
@@ -790,20 +790,23 @@ class EmbyClient(
         val consistent = (sourceId == null || sourceId == trackIntent.sourceId) && audioStreamIndex == trackIntent.audioIndex
         val cached = if (consistent) playbackTargetCache.remove(key) else null
         val now = System.currentTimeMillis()
-        playbackTargetCache.entries.removeIf { now - it.value.first > 120_000L }
-        val target = cached?.second?.takeIf { now - cached.first in 0 until 120_000L && it.matches(trackIntent) }
+        playbackTargetCache.entries.removeIf { !playbackTargetFresh(it.value.first, now) }
+        val target = cached?.second?.takeIf { playbackTargetFresh(cached.first, now) && it.matches(trackIntent) }
         if (target != null) {
             PageLog.add("prewarm hit nextId=$itemId")
         } else {
-            val attempt = lastPrewarmAttempt?.takeIf { it.itemId == itemId }
+            val attempt = lastPrewarmAttempt?.takeIf { it.request.itemId == itemId }
             val reason = when {
                 attempt == null -> "not_started"
-                sourceId != attempt.sourceId || strategy != attempt.strategy -> "source_changed"
+                sourceId != attempt.request.sourceId || strategy != attempt.request.strategy -> "source_changed"
                 attempt.state == "in_progress" -> "in_progress"
                 attempt.state == "failed" -> "failed"
                 attempt.state == "cancelled" -> "cancelled"
                 !consistent || cached != null && !cached.second.matches(trackIntent) -> "track_changed"
                 cached != null -> "expired"
+                key.request.startIntent != attempt.request.startIntent ||
+                    requestedPositionMs != attempt.request.requestedPositionMs -> "start_changed"
+                trackIntent != attempt.requestKey.tracks -> "track_changed"
                 key != attempt.requestKey -> "request_changed"
                 else -> "consumed_or_unavailable"
             }
@@ -816,8 +819,9 @@ class EmbyClient(
                                 strategy: SourceStrategy = SourceStrategy(), isCurrent: () -> Boolean = { true }) {
         val forceTranscode = com.lumina.tv.AppRuntime.prefs?.forceTranscode ?: false
         val maxBitrate = com.lumina.tv.AppRuntime.prefs?.maxStreamingBitrate ?: 120_000_000L
+        val start = PlaybackStartIntent.Resume
         val request = PlaybackRequestKey(item.id, forceTranscode, sourceId, audioStreamIndex, false,
-            maxBitrate, strategy, PlaybackStartIntent.Resume, item.positionTicks / 10_000L, false, false, false)
+            maxBitrate, strategy, start, start.positionMs(item.positionTicks / 10_000L), false, false, false)
         val flight = PlaybackPrewarm()
         if (prewarms.putIfAbsent(request, flight) != null) return
         var attempt: PrewarmAttempt? = null
@@ -825,22 +829,20 @@ class EmbyClient(
             val prepared = preparePlaybackTracks(item.id, sourceId, audioStreamIndex, strategy,
                 probeKey = request.probeKey())
             flight.preparation.complete(prepared)
-            attempt = PrewarmAttempt(item.id, sourceId, strategy,
-                playbackTargetKey(item.id, forceTranscode, sourceId, audioStreamIndex, false, maxBitrate, strategy,
-                    PlaybackStartIntent.Resume, item.positionTicks / 10_000L, trackIntent = prepared.intent))
+            attempt = PrewarmAttempt(request, request.forTracks(prepared.intent))
             lastPrewarmAttempt = attempt
             val target = resolvePlayback(item, forceTranscode = forceTranscode, maxStreamingBitrate = maxBitrate,
-                mediaSourceId = sourceId, startIntent = PlaybackStartIntent.Resume,
-                audioStreamIndex = audioStreamIndex, cacheResult = false, strategy = strategy,
+                mediaSourceId = sourceId, startIntent = start,
+                audioStreamIndex = prepared.intent.audioIndex, cacheResult = false, strategy = strategy,
                 preparedTracks = prepared)
             // Return to the owner's context before publishing; retired permits cannot populate cache.
             com.lumina.tv.player.commitPrewarmResult(isCurrent) {
                 // A live consumer owns this session exclusively. Never also leave it in cache.
                 if (prewarms.remove(request, flight) && target.url.isNotBlank()) {
                     playbackTargetCache.keys.removeAll { it.request.itemId == item.id }
-                    playbackTargetCache[playbackTargetKey(item.id, forceTranscode, sourceId, audioStreamIndex,
-                        false, maxBitrate, strategy, PlaybackStartIntent.Resume, item.positionTicks / 10_000L,
-                        trackIntent = target.trackIntent ?: prepared.intent)] = System.currentTimeMillis() to target
+                    val key = request.forTracks(target.trackIntent ?: prepared.intent)
+                    playbackTargetCache[key] = System.currentTimeMillis() to target
+                    if (key == attempt.requestKey && target.matches(prepared.intent)) attempt.completed.set(prepared)
                 }
                 flight.negotiation.complete(target)
                 attempt.state = "done"
@@ -1507,6 +1509,17 @@ class EmbyClient(
             prefs?.preferredSubtitleLanguage, explicitAudio, explicitSubtitle)
     }
 
+    private fun takeCompletedPreparation(request: PlaybackRequestKey): PreparedPlaybackTracks? {
+        val attempt = lastPrewarmAttempt?.takeIf { it.request == request } ?: return null
+        val prepared = attempt.completed.getAndSet(null) ?: return null
+        val cached = playbackTargetCache[attempt.requestKey] ?: return null
+        if (!playbackTargetFresh(cached.first, System.currentTimeMillis())) {
+            PageLog.add("prewarm miss nextId=${request.itemId} reason=expired")
+            return null
+        }
+        return prepared.takeIf { cached.second.matches(it.intent) }?.copy(reusedProbe = true)
+    }
+
     internal suspend fun preparePlaybackStart(request: PlaybackRequestKey,
         manualAudio: com.lumina.tv.player.ManualTrackSelection?,
         manualSubtitle: com.lumina.tv.player.ManualTrackSelection?,
@@ -1515,15 +1528,24 @@ class EmbyClient(
         val reusable = initialLoad && manualAudio == null && manualSubtitle == null &&
             !request.manualAudioSelection && !request.removeSubtitleParams && !request.preferDirectStreamUrl && !request.forceDirect
         val flight = if (reusable) prewarms.remove(request) else null
-        val active = flight?.prepared()
+        val active = flight?.prepared() ?: if (reusable && flight == null) takeCompletedPreparation(request) else null
         if (active != null && request.probeKey().accepts(active.availableSources)) {
-            // Re-evaluate preferences on this exact in-flight inventory. Only this single
-            // preparation can transfer its nonce. Never match nonces across independent probes.
+            // A later next-episode lookup can veto a completed warmup. Never give its new
+            // inventory the nonce of the old preparation.
+            val newer = if (flight == null) {
+                probes.take(request.probeKey()) ?: getMediaSourcesResult(request.itemId).getOrThrow()
+            } else null
+            if (newer != null && newer != active.availableSources) {
+                return@withContext PlaybackPreparation(selectTracks(request.itemId, request.sourceId,
+                    request.audioStreamIndex, request.strategy, null, null, newer, reused = true))
+            }
+            // Re-evaluate current preferences on the exact inventory owned by this preparation.
             val current = selectTracks(request.itemId, request.sourceId, request.audioStreamIndex,
                 request.strategy, null, null, active.availableSources)
             if (current.source == active.source && current.intent.copy(preparationNonce = active.intent.preparationNonce) == active.intent) {
                 return@withContext PlaybackPreparation(active, flight)
             }
+            if (newer != null) return@withContext PlaybackPreparation(current.copy(reusedProbe = true))
         }
         PlaybackPreparation(preparePlaybackTracks(request.itemId, request.sourceId, request.audioStreamIndex,
             request.strategy, manualAudio, manualSubtitle, request.probeKey().takeIf { reusable }))

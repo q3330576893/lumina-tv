@@ -8,6 +8,11 @@ import kotlinx.coroutines.ensureActive
 internal fun PlaybackRequestKey.probeKey() =
     PlaybackProbeKey(itemId, sourceId, audioStreamIndex, forceTranscode, maxStreamingBitrate, strategy)
 
+internal fun PlaybackRequestKey.forTracks(intent: PlaybackTrackIntent) =
+    TrackAwarePlaybackKey(copy(sourceId = intent.sourceId, audioStreamIndex = intent.audioIndex), intent)
+
+internal fun playbackTargetFresh(storedAt: Long, now: Long) = now - storedAt in 0 until 120_000L
+
 /** Raw inventory has no start position or negotiated URL. Scope it to a single client and consume once. */
 internal data class PlaybackProbeKey(
     val itemId: String,

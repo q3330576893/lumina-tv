@@ -181,6 +181,39 @@ object P1PrewarmChecks {
             check(lookup("B", 1) == null && lookup("A", 2) == null)
             check(lookup("A", 1) === cached && lookup("A", 1) == null)
 
+            val next = item.copy(positionTicks = 91_239_999L)
+            val resume = request.copy(sourceId = null, requestedPositionMs = 9_123L)
+            val resolvedKey = resume.forTracks(first.tracks.intent)
+            check(resolvedKey == resume.copy(audioStreamIndex = 1, sourceId = "A").forTracks(first.tracks.intent))
+            for (other in listOf(resume.copy(startIntent = PlaybackStartIntent.FromStart),
+                resume.copy(requestedPositionMs = 0), resume.copy(forceDirect = true), resume.copy(forceTranscode = true),
+                resume.copy(maxStreamingBitrate = 40_000_000L), resume.copy(strategy = SourceStrategy(bitrate = NumericPref.HIGH)),
+                resume.copy(manualAudioSelection = true))) check(other.forTracks(first.tracks.intent) != resolvedKey)
+            check(playbackTargetFresh(1000, 120_999) && !playbackTargetFresh(1000, 121_000) && !playbackTargetFresh(1000, 999))
+            fun consume(tracks: PreparedPlaybackTracks, audio: Int? = tracks.intent.audioIndex) =
+                client.cachedPlaybackTarget("ep", false, null, audio, false, startIntent = resume.startIntent,
+                    requestedPositionMs = resume.requestedPositionMs, trackIntent = tracks.intent)
+            for (newLookup in listOf(false, true)) {
+                calls.clear()
+                client.prewarmPlayback(next)
+                // Manual switch or a new automatic next-episode inventory handed to the player.
+                if (newLookup) client.getDetailMediaSources("ep", null)
+                val ready = prepare(resume).tracks
+                check(consume(ready, 2) == null)
+                val hit = checkNotNull(consume(ready))
+                check(hit.trackIntent == ready.intent && hit.startPositionMs == 9_123L && hit.audioStreamIndex == 1)
+                check(consume(ready) == null && requests() == listOf(false, true, false))
+            }
+            client.prewarmPlayback(next)
+            index.set(2)
+            val different = prepare(resume).tracks
+            check(different.intent.audioIndex == 2 && consume(different) == null)
+            index.set(1)
+            client.prewarmPlayback(next)
+            val independent = prepare(resume.copy(requestedPositionMs = 0L)).tracks
+            check(consume(independent) == null)
+            check(consume(prepare(resume).tracks) != null)
+
             calls.clear()
             val pending = Gate(false).also(gate::set)
             val detail = async { client.getDetailMediaSources("ep", "A") }
