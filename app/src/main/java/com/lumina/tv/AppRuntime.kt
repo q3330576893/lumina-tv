@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,6 +26,7 @@ import com.lumina.tv.pair.PairingServer
 import com.lumina.tv.pair.deliverPairRequest
 import com.lumina.tv.pair.refreshPairingAdvertisement
 import com.lumina.tv.diag.PageLog
+import com.lumina.tv.player.erika.ErikaRuntime
 import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.Base64
@@ -98,6 +100,13 @@ object AppRuntime {
         if (prefs == null) {
             SecureStore.init(context.applicationContext)
             prefs = Prefs(context.applicationContext)
+            val app = context.applicationContext
+            appScope.launch {
+                runCatching {
+                    val engine = prefs?.playerEngine ?: return@launch
+                    ErikaRuntime.prewarm(engine, app.applicationInfo.nativeLibraryDir)
+                }
+            }
         }
     }
 

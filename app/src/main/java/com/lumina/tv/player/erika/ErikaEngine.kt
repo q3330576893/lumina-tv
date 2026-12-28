@@ -223,7 +223,8 @@ class ErikaEngine(context: Context) {
         } else headers
         val attached = onWorker(false, "attach") {
             if (lastError != null || (opened && !destroyPresenter())) return@onWorker false
-            probe = ErikaOpenProbe(surfaceScale = contentScale)
+            probe = ErikaOpenProbe(surfaceScale = contentScale, nativeLoadMs = probe.nativeLoadMs,
+                prewarmNativeHit = probe.prewarmNativeHit)
             cachedDurationMs = -1L
             cachedPositionMs = 0L
             positionObserved = false
@@ -483,10 +484,13 @@ class ErikaEngine(context: Context) {
     // Check on the worker at each presenter call, including continuations of an in-flight command.
     private fun native(): ErikaNative.Api {
         check(lifecycle.canCallPresenter) { "Erika presenter is retired" }
-        return api ?: ErikaNative.load(nativeDirectory).also { api = it }
+        return api ?: ErikaRuntime.acquire(nativeDirectory).let { loaded ->
+            probe = probe.copy(nativeLoadMs = loaded.nativeLoadMs, prewarmNativeHit = loaded.prewarmNativeHit)
+            loaded.api.also { api = it }
+        }
     }
 
-    private fun android(): ErikaNative.AndroidApi = androidApi ?: ErikaNative.loadAndroid().also { androidApi = it }
+    private fun android(): ErikaNative.AndroidApi = androidApi ?: ErikaRuntime.android().also { androidApi = it }
 
     private fun ensurePresenter(): Pointer? {
         presenter?.let { return it }

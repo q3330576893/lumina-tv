@@ -25,6 +25,7 @@ import com.lumina.tv.player.erika.ErikaStage
 import com.lumina.tv.player.erika.ErikaState
 import com.lumina.tv.player.erika.ErikaStartup
 import com.lumina.tv.player.erika.ErikaOpenProbe
+import com.lumina.tv.player.erika.ErikaRuntimeCache
 import com.lumina.tv.player.erika.readErikaStutter
 import com.lumina.tv.player.erika.ErikaSubtitleSettings
 import com.lumina.tv.player.erika.STATS_INTERVAL_MS
@@ -47,6 +48,7 @@ import org.json.JSONObject
 internal object ErikaChecks {
     fun run() {
         readAhead()
+        runtimePrewarm()
         startup()
         lifecycle()
         pumps()
@@ -93,6 +95,42 @@ internal object ErikaChecks {
             }
         }
         println("Erika OpenRequest PASS layout, read-ahead, back buffer, start position and reserved")
+    }
+
+    private fun runtimePrewarm() {
+        var attempts = 0
+        var now = 10L
+        val main = Thread.currentThread()
+        val runtime = ErikaRuntimeCache({ Thread.currentThread() === main }, { now }) {
+            attempts++
+            now += 7
+            "api"
+        }
+        check(!runtime.prewarm("auto", "") && runCatching { runtime.acquire("") }.isFailure && attempts == 0)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            check(!pool.submit<Boolean> { runtime.prewarm("media3", "") }.get() && attempts == 0)
+            val start = java.util.concurrent.CountDownLatch(1)
+            val tasks = List(8) { pool.submit<Boolean> { start.await(); runtime.prewarm("auto", "") } }
+            start.countDown()
+            check(tasks.count { it.get() } == 1 && attempts == 1)
+            val warm = pool.submit<ErikaRuntimeCache.Loaded<String>> { runtime.acquire("") }.get()
+            check(warm.api == "api" && warm.prewarmNativeHit && warm.nativeLoadMs == 7L && attempts == 1)
+            val startup = ErikaStartup(0)
+            startup.observe(ErikaOpenProbe(nativeLoadMs = warm.nativeLoadMs, prewarmNativeHit = warm.prewarmNativeHit), 0, null)
+            check(startup.json.getLong("nativeLoadMs") == 7L && startup.json.getBoolean("prewarmNativeHit"))
+        } finally {
+            pool.shutdownNow()
+        }
+        var loads = 0
+        val retry = ErikaRuntimeCache({ false }, { now }) {
+            if (++loads == 1) throw UnsatisfiedLinkError()
+            "retry"
+        }
+        check(!retry.prewarm("erika", "") && !retry.prewarm("erika", "") && loads == 1)
+        check(!retry.acquire("").prewarmNativeHit && retry.acquire("").api == "retry" && loads == 2)
+        val cold = ErikaRuntimeCache({ false }, { now }) { ++loads }
+        check(!cold.acquire("").prewarmNativeHit && !cold.prewarm("erika", "") && loads == 3)
     }
 
     private fun startup() {

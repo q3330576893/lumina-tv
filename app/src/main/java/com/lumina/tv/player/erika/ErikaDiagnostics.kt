@@ -22,6 +22,8 @@ internal data class ErikaOpenProbe(
     val firstFrameSource: String? = null,
     val stutter: ErikaStutter = ErikaStutter(),
     val readAheadBytes: Long? = null,
+    val nativeLoadMs: Long? = null,
+    val prewarmNativeHit: Boolean? = null,
 ) {
     val openToFirstFrameMs get() = elapsedMs(openAtMs, firstFrameAtMs)
 
