@@ -24,7 +24,8 @@ import androidx.compose.foundation.layout.BoxScope
 internal fun BoxScope.PlayerSurface(c: PlayerController) = with(c) {
     val item = this.item
     val exo = media3Player
-    if (activeEngine == "media3") AndroidView(
+    // activeEngine defaults to Media3 while the actual engine is still being selected.
+    if (activeEngine == "media3" && exo != null) AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
                 attachedPlayerView.set(this)

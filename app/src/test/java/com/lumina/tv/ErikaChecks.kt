@@ -358,6 +358,13 @@ internal object ErikaChecks {
         check("OpenRequest(requestHeaders, micros(startPositionMs), lowReadAhead)" in engine)
         check("readAheadBytes = request.options.http_read_ahead_bytes" in engine)
         val surface = src.resolve("ui/screens/player/PlayerSurface.kt").readText()
+        check("PlayerView(ctx)" in surface.substringAfter("if (activeEngine == \"media3\" && exo != null) AndroidView(", ""))
+        val source = src.resolve("ui/screens/player/PlayerControllerSource.kt").readText()
+        val media3 = source.substringAfter("openErika(target, generation, startup)", "").substringAfter("} else {", "")
+        val setup = listOf("PlaybackCache.setLimit(cacheLimit)", "val observedClient", "OkHttpDataSource.Factory(observedClient)",
+            "PlaybackCache.mediaKey(", "val targetCacheFactory", "val subs =", "val subtitleHttpFactory", "createMedia3Player(")
+        check(setup.all { it in media3 && it !in source.substringBefore(media3) })
+        check(setup.map { media3.indexOf(it) }.zipWithNext().all { (a, b) -> a < b })
         check("setFractionalTextSize(0.0533f * subScale.coerceIn(0.5f, 3f))" in surface)
         check("font_size = 38.4" !in engine && "font_size = metrics.fontSize" in engine)
         check("subtitleSettings.forSurface(surfaceHeight)" in engine && "override_mask = metrics.overrideMask" in engine)
