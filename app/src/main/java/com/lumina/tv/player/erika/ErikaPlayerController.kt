@@ -200,9 +200,10 @@ internal class ErikaPlayerController(
     }
 
     fun open(url: String, headers: Map<String, String>, startPositionMs: Long) {
+        val lowReadAhead = com.lumina.tv.AppRuntime.prefs?.erikaLowReadAhead ?: false
         openStartedAt = SystemClock.elapsedRealtime()
         handler.post(poll)
-        io.submit({ engine.open(url, headers, startPositionMs) }) { result ->
+        io.submit({ engine.open(url, headers, startPositionMs, lowReadAhead) }) { result ->
             opened = result.getOrDefault(false)
             if (!opened) {
                 publishFailure("open", result.exceptionOrNull()?.message ?: "Erika 打开失败")

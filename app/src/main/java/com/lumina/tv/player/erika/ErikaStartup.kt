@@ -33,7 +33,7 @@ internal class ErikaStartup(private val playStartAt: Long) {
             "uiFirstFrameAt", "firstFrameToUiMs", "openMs", "decodeInitMs", "openToFirstFrameMs", "readyToFirstFrameMs",
             "loadToReadyMs", "loadToFirstFrameMs", "prewarmHit", "resolvePlaybackMs", "prepMs",
             "firstFrameSource", "seekPrerollDroppedFrames", "jitter", "lateDrops",
-            "droppedFrameCallbacks", "skippedFrames")) put(field, JSONObject.NULL)
+            "droppedFrameCallbacks", "skippedFrames", "readAheadBytes")) put(field, JSONObject.NULL)
         put("mainThreadLongTasks", longTasks.entries)
     }
 
@@ -61,6 +61,7 @@ internal class ErikaStartup(private val playStartAt: Long) {
             time("openStartAt", elapsedMs(playStartAt, open))
             time("openReturnedAt", elapsedMs(playStartAt, probe.openReturnedAtMs))
             time("openMs", elapsedMs(open, probe.openReturnedAtMs))
+            json.put("readAheadBytes", probe.readAheadBytes?.takeIf { it >= 0 } ?: JSONObject.NULL)
             time("readyAt", elapsedMs(playStartAt, ready))
             time("loadToReadyMs", elapsedMs(loadAt, ready))
             // Event timestamps describe when the worker observed decoder creation.

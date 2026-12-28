@@ -70,6 +70,7 @@ fun SettingsBackend(
     val context = LocalContext.current
     val bootCapability = remember(context) { BootReceiver.capability(context) }
     var playerEngine by remember { mutableStateOf(prefs?.playerEngine ?: "auto") }
+    var erikaLowReadAhead by remember { mutableStateOf(prefs?.erikaLowReadAhead ?: false) }
     var decoderPreference by remember { mutableStateOf(prefs?.decoderPreference ?: "auto") }
     var matchDisplayFrameRate by remember { mutableStateOf(prefs?.matchDisplayFrameRate ?: false) }
     var declareDtsDirectPlay by remember { mutableStateOf(prefs?.declareDtsDirectPlay ?: false) }
@@ -82,6 +83,7 @@ fun SettingsBackend(
 
     val rowKeys = buildList {
         add("compat:playerEngine")
+        add("compat:erikaLowReadAhead")
         add("compat:decoderPreference")
         add("compat:matchDisplayFrameRate")
         add("compat:declareDtsDirectPlay")
@@ -108,11 +110,16 @@ fun SettingsBackend(
                     playerEngine = key
                     prefs?.playerEngine = key
                 }, requesters.getValue("compat:playerEngine"), railRequester, onFocused,
-                    downRequester = requesters.getValue("compat:decoderPreference"))
+                    downRequester = requesters.getValue("compat:erikaLowReadAhead"))
+                ToggleRow("compat:erikaLowReadAhead", "Erika 低预读（实验）", "下次用 Erika 播放时将预读量从 2 MiB 降至 512 KiB", erikaLowReadAhead, {
+                    erikaLowReadAhead = it
+                    prefs?.erikaLowReadAhead = it
+                }, requesters.getValue("compat:erikaLowReadAhead"), railRequester, onFocused,
+                    upRequester = requesters.getValue("compat:playerEngine"), downRequester = requesters.getValue("compat:decoderPreference"))
                 ChoiceRow("compat:decoderPreference", "解码器优先级", "选择硬件或软件解码优先级", listOf(
                     SettingChoiceOption("auto", "自动"), SettingChoiceOption("hardware", "硬解优先"), SettingChoiceOption("software", "软解优先"),
                 ), decoderPreference, { key -> decoderPreference = key; prefs?.decoderPreference = key }, requesters.getValue("compat:decoderPreference"), railRequester, onFocused,
-                    upRequester = requesters.getValue("compat:playerEngine"), downRequester = requesters.getValue("compat:matchDisplayFrameRate"))
+                    upRequester = requesters.getValue("compat:erikaLowReadAhead"), downRequester = requesters.getValue("compat:matchDisplayFrameRate"))
                 ToggleRow("compat:matchDisplayFrameRate", "匹配显示帧率", "默认关闭；仅在 API 30 及以上尝试无缝切换", matchDisplayFrameRate, {
                     matchDisplayFrameRate = it; prefs?.matchDisplayFrameRate = it
                 }, requesters.getValue("compat:matchDisplayFrameRate"), railRequester, onFocused,

@@ -12,6 +12,9 @@ import com.sun.jna.ptr.PointerByReference
 import java.io.Closeable
 import java.io.File
 
+/** Zero delegates to the bundled presenter's default (2 MiB). */
+internal fun erikaReadAheadBytes(lowReadAhead: Boolean): Long = if (lowReadAhead) 512 * 1024L else 0L
+
 /** Minimal, pointer-based subset of the v0.3.9 C ABI. All strings are UTF-8. */
 internal object ErikaNative {
     const val OK = 0
@@ -360,7 +363,7 @@ internal object ErikaNative {
     }
 
     /** Keeps the contiguous header array and UTF-8 buffers alive for the entire open call. */
-    class OpenRequest(headers: Map<String, String>, startMicros: Long) : Closeable {
+    class OpenRequest(headers: Map<String, String>, startMicros: Long, lowReadAhead: Boolean = false) : Closeable {
         private val allocations = mutableListOf<Memory>()
         val options = OpenOptions()
 
@@ -379,6 +382,7 @@ internal object ErikaNative {
                     options.headers = table
                     options.header_count = UIntPtr(headers.size.toLong())
                 }
+                options.http_read_ahead_bytes = erikaReadAheadBytes(lowReadAhead)
                 options.start_position_micros = startMicros
                 options.write()
             } catch (failure: Exception) {

@@ -33,6 +33,9 @@ import com.lumina.tv.player.erika.classifyErikaFailure
 import com.lumina.tv.player.erika.erikaPump
 import com.lumina.tv.player.erika.surfaceAction
 import com.lumina.tv.player.erika.ErikaNative
+import com.lumina.tv.player.erika.erikaReadAheadBytes
+import com.lumina.tv.data.B2MemoryPrefs
+import com.lumina.tv.data.Prefs
 import com.lumina.tv.player.erika.erikaStatusOk
 import com.lumina.tv.player.erika.erikaSubtitleFontSize
 import com.lumina.tv.player.erika.erikaTimeoutMs
@@ -43,6 +46,7 @@ import org.json.JSONObject
 
 internal object ErikaChecks {
     fun run() {
+        readAhead()
         startup()
         lifecycle()
         pumps()
@@ -53,6 +57,42 @@ internal object ErikaChecks {
         firstFrameClock()
         firstFrameDelivery()
         fallbackMemory()
+    }
+
+    private fun readAhead() {
+        val memory = B2MemoryPrefs(mapOf("secrets_migrated_v1" to true))
+        val prefs = Prefs(memory.sp)
+        check(!prefs.erikaLowReadAhead && prefs.playerEngine == "auto")
+        for ((low, bytes) in listOf(true to 524_288L, false to 0L)) {
+            prefs.erikaLowReadAhead = low
+            check(Prefs(memory.sp).erikaLowReadAhead == low && erikaReadAheadBytes(low) == bytes)
+            val startup = ErikaStartup(100)
+            startup.observe(ErikaOpenProbe(readAheadBytes = bytes), 100, null)
+            check(startup.json.getLong("readAheadBytes") == bytes)
+        }
+        memory.values["erika_low_read_ahead"] = "bad"
+        check(!prefs.erikaLowReadAhead)
+        // The Android AAR has no desktop dispatch library. Also exercise native memory
+        // when the host provides a desktop JNA jar.
+        if (javaClass.getResource("/com/sun/jna/${com.sun.jna.Platform.RESOURCE_PREFIX}/" +
+                System.mapLibraryName("jnidispatch")) != null) openRequestLayout()
+    }
+
+    @JvmStatic fun openRequestLayout() {
+        for (low in listOf(false, true)) {
+            ErikaNative.OpenRequest(emptyMap(), 123_000L, low).use { request ->
+                val options = request.options
+                options.checkLayout()
+                val expected = if (low) 524_288L else 0L
+                check(options.http_read_ahead_bytes == expected)
+                val prefix = 2L * com.sun.jna.Native.POINTER_SIZE
+                check(options.pointer.getLong(prefix) == expected)
+                check(options.pointer.getLong(prefix + 8) == 0L)
+                check(options.pointer.getLong(prefix + 16) == 123_000L)
+                check(options.pointer.getLong(prefix + 24) == 0L)
+            }
+        }
+        println("Erika OpenRequest PASS layout, read-ahead, back buffer, start position and reserved")
     }
 
     private fun startup() {
@@ -312,6 +352,11 @@ internal object ErikaChecks {
         val src = File(if (File("src").exists()) "src/main/java/com/lumina/tv" else "app/src/main/java/com/lumina/tv")
         val engine = src.resolve("player/erika/ErikaEngine.kt").readText()
         val native = src.resolve("player/erika/ErikaNative.kt").readText()
+        val open = native.substringAfter("class OpenRequest(").substringBefore("options.write()")
+        check("lowReadAhead: Boolean = false" in open && "options.http_read_ahead_bytes = erikaReadAheadBytes(lowReadAhead)" in open)
+        check("options.http_back_buffer_bytes =" !in open && "OpenOptions().checkLayout()" in native)
+        check("OpenRequest(requestHeaders, micros(startPositionMs), lowReadAhead)" in engine)
+        check("readAheadBytes = request.options.http_read_ahead_bytes" in engine)
         val surface = src.resolve("ui/screens/player/PlayerSurface.kt").readText()
         check("setFractionalTextSize(0.0533f * subScale.coerceIn(0.5f, 3f))" in surface)
         check("font_size = 38.4" !in engine && "font_size = metrics.fontSize" in engine)

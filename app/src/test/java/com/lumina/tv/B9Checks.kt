@@ -336,7 +336,7 @@ object B9Checks {
         check("BAL acceptance unobservable" in receiver && "EXTRA_BOOT_LAUNCH, true" in receiver)
         val backend = source("ui/screens/settings/SettingsBackend.kt")
         check("bootCapability.description" in backend && "streamProxyEnabled" !in backend)
-        val keys = listOf("playerEngine", "decoderPreference", "matchDisplayFrameRate",
+        val keys = listOf("playerEngine", "erikaLowReadAhead", "decoderPreference", "matchDisplayFrameRate",
             "declareDtsDirectPlay", "bootLaunch", "sourcePreferences")
         check(Regex("""add\("compat:(\w+)"\)""").findAll(backend).map { it.groupValues[1] }.toList() == keys)
         for ((above, below) in keys.zipWithNext()) {

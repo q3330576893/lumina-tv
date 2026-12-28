@@ -217,7 +217,7 @@ class ErikaEngine(context: Context) {
     }
 
     /** Only the synchronous native network probe gets the longer deadline. */
-    fun open(url: String, headers: Map<String, String>, startPositionMs: Long): Boolean {
+    fun open(url: String, headers: Map<String, String>, startPositionMs: Long, lowReadAhead: Boolean = false): Boolean {
         val requestHeaders = if (headers.keys.any(::isNativeTransportHeader)) {
             headers.filterKeys { !isNativeTransportHeader(it) }
         } else headers
@@ -253,8 +253,8 @@ class ErikaEngine(context: Context) {
                 require(value.none { it == '\u0000' || it == '\r' || it == '\n' }) { "Invalid HTTP header value" }
             }
             val handle = checkNotNull(presenter)
-            ErikaNative.OpenRequest(requestHeaders, micros(startPositionMs)).use { request ->
-                probe = probe.copy(openAtMs = SystemClock.elapsedRealtime())
+            ErikaNative.OpenRequest(requestHeaders, micros(startPositionMs), lowReadAhead).use { request ->
+                probe = probe.copy(openAtMs = SystemClock.elapsedRealtime(), readAheadBytes = request.options.http_read_ahead_bytes)
                 val status = native().erika_presenter_open_with_options(handle, url, request.options)
                 probe = probe.copy(openReturnedAtMs = SystemClock.elapsedRealtime())
                 checkStatus(status, "open")

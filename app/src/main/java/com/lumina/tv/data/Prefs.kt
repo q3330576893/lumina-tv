@@ -301,6 +301,10 @@ class Prefs internal constructor(
         get() = normalizedEngine(sp.getString("engine", "auto"))
         set(v) = sp.edit().putString("engine", normalizedEngine(v)).apply()
 
+    var erikaLowReadAhead: Boolean
+        get() = runCatching { sp.getBoolean("erika_low_read_ahead", false) }.getOrDefault(false)
+        set(v) = sp.edit().putBoolean("erika_low_read_ahead", v).apply()
+
     var seekStepSeconds: Int
         get() = sp.getInt("seek_step_seconds", 10).takeIf { it in setOf(5, 10, 15, 30) } ?: 10
         set(v) = sp.edit().putInt("seek_step_seconds", v.takeIf { it in setOf(5, 10, 15, 30) } ?: 10).apply()
