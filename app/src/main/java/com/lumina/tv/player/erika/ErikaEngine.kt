@@ -61,6 +61,7 @@ class ErikaEngine(context: Context) {
         val backpressureDrops: Long? = null, val firstFrameAt: Long? = null,
     )
     private val videoStats = MutableStateFlow(VideoStats())
+    @Volatile internal var onFirstFrame: (() -> Unit)? = null
     internal val diagnostics = videoStats.asStateFlow()
     val renderedVideoFrames: Long get() = videoStats.value.frames ?: 0L
     @Volatile var positionObserved = false
@@ -165,9 +166,11 @@ class ErikaEngine(context: Context) {
     }
 
     private fun publishVideoStats(sample: VideoStats, now: Long, source: String) {
-        if (sample.firstFrameAt == null && (sample.frames ?: 0L) > 0L) {
+        if (videoStats.value.startsVideo(sample.frames)) {
             probe = probe.copy(firstFrameAtMs = now, firstFrameSource = source)
             videoStats.value = sample.copy(firstFrameAt = now)
+            // Post only after the immutable stats and the worker timestamp are visible.
+            onFirstFrame?.invoke()
         } else {
             videoStats.value = sample
         }

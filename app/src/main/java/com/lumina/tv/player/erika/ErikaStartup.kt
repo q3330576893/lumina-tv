@@ -30,7 +30,7 @@ internal class ErikaStartup(private val playStartAt: Long) {
     val longTasks = MainThreadLongTasks()
     val json = JSONObject().apply {
         for (field in listOf("engine", "openStartAt", "openReturnedAt", "readyAt", "firstFrameAt",
-            "uiFirstFrameAt", "openMs", "decodeInitMs", "openToFirstFrameMs", "readyToFirstFrameMs",
+            "uiFirstFrameAt", "firstFrameToUiMs", "openMs", "decodeInitMs", "openToFirstFrameMs", "readyToFirstFrameMs",
             "loadToReadyMs", "loadToFirstFrameMs", "prewarmHit", "resolvePlaybackMs", "prepMs",
             "firstFrameSource", "seekPrerollDroppedFrames", "jitter", "lateDrops",
             "droppedFrameCallbacks", "skippedFrames")) put(field, JSONObject.NULL)
@@ -72,6 +72,7 @@ internal class ErikaStartup(private val playStartAt: Long) {
                 val first = probe.firstFrameAtMs ?: uiFrameAt.takeIf { audioOnly }
                 time("firstFrameAt", elapsedMs(playStartAt, first))
                 time("uiFirstFrameAt", elapsedMs(playStartAt, uiFrameAt))
+                time("firstFrameToUiMs", elapsedMs(first, uiFrameAt))
                 time("openToFirstFrameMs", probe.openToFirstFrameMs ?: elapsedMs(open, first))
                 time("readyToFirstFrameMs", elapsedMs(ready, first))
                 time("loadToFirstFrameMs", elapsedMs(loadAt, first))

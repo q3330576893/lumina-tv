@@ -137,6 +137,7 @@ internal fun classifyErikaFailure(stage: ErikaStage, error: ErikaState.Error): E
 internal class ErikaFirstFrameClock {
     private var activeSince: Long? = null
     private var elapsedMs = 0L
+    val remainingMs get() = (ERIKA_FIRST_FRAME_TIMEOUT_MS - elapsedMs).coerceAtLeast(0L)
 
     fun expired(nowMs: Long, desiredPlaying: Boolean, foreground: Boolean, ownsFocus: Boolean): Boolean {
         if (!desiredPlaying || !foreground || !ownsFocus) {

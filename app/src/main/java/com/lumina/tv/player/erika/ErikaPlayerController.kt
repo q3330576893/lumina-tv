@@ -51,7 +51,11 @@ internal class ErikaPlayerController(
     private val io = LoadScopedIo(generation, { !closed.get() }, { handler.post(it) })
     private val downloads = LoadScopedIo(generation, { !closed.get() }, { handler.post(it) })
     private val lifecycle = (context as? LifecycleOwner)?.lifecycle
-    private val visibilityObserver = LifecycleEventObserver { _, _ -> engine.setForeground(foreground) }
+    val firstFrame = ErikaFirstFrameSignal(SystemClock::elapsedRealtime)
+    private val visibilityObserver = LifecycleEventObserver { _, _ ->
+        engine.setForeground(foreground)
+        updateFirstFrameClock()
+    }
     val foreground get() = lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) != false
     private var opened = false
     val opening get() = !opened && state.error == null
@@ -71,8 +75,11 @@ internal class ErikaPlayerController(
     private var offset = 0L
     private var externalSubtitles = emptyList<Pair<Int, String>>()
     private var http: okhttp3.OkHttpClient? = null
-    private val audioFocus = PlaybackAudioFocusController(context)
+    private val audioFocus = PlaybackAudioFocusController(context, ::updateFirstFrameClock)
     val hasAudioFocus get() = audioFocus.ownsFocus
+    private fun updateFirstFrameClock() {
+        if (opened && !closed.get()) firstFrame.update(desiredPlaying(), foreground, hasAudioFocus)
+    }
     private var ducked = false
     private val focusTarget = PlaybackAudioFocusController.PlaybackTarget(
         isCurrent = { !closed.get() && opened }, isPlaying = { state.playing }, userWantsPlayback = desiredPlaying,
@@ -181,6 +188,12 @@ internal class ErikaPlayerController(
         }
     }
     init {
+        engine.onFirstFrame = {
+            handler.post {
+                // A poll or an open completion already on main may have won the race.
+                if (!closed.get() && state.firstFrameAt == null) publish()
+            }
+        }
         PlayerLifecycle.registry.created(this, "erika", "playback:$generation")
         lifecycle?.addObserver(visibilityObserver)
         engine.setForeground(foreground)
@@ -252,8 +265,13 @@ internal class ErikaPlayerController(
             } else if (opened) publish()
         }
     }
-    fun play() { if (opened && !closed.get()) audioFocus.play(focusTarget) }
-    fun pause() { audioFocus.pauseByUser(); command(engine::pause) }
+    fun play() {
+        if (opened && !closed.get()) {
+            audioFocus.play(focusTarget)
+            updateFirstFrameClock()
+        }
+    }
+    fun pause() { audioFocus.pauseByUser(); updateFirstFrameClock(); command(engine::pause) }
     fun setVolumePercent(value: Int) { volume = value.coerceIn(0, 100); command { engine.setVolume(if (ducked) volume / 5 else volume) } }
     fun setSpeed(value: Float) { speed = value; command { engine.setPlaybackRate(value) } }
     fun setSubtitleOffset(value: Long) { offset = value; command { engine.setSubtitleDelay(value) } }
@@ -307,6 +325,8 @@ internal class ErikaPlayerController(
     }
     fun release(reason: String) {
         if (!closed.compareAndSet(false, true)) return
+        engine.onFirstFrame = null
+        firstFrame.complete()
         handler.removeCallbacks(poll)
         lifecycle?.removeObserver(visibilityObserver)
         audioFocus.release()

@@ -51,7 +51,7 @@ internal fun reducePlaybackFocus(
 }
 
 /** Owns one platform focus request for one playback controller and never changes user play intent. */
-class PlaybackAudioFocusController(context: Context) {
+class PlaybackAudioFocusController(context: Context, private val onFocusChanged: () -> Unit = {}) {
     data class PlaybackTarget(
         val isCurrent: () -> Boolean,
         val isPlaying: () -> Boolean,
@@ -69,6 +69,11 @@ class PlaybackAudioFocusController(context: Context) {
     private var target: PlaybackTarget? = null
     private var policy = PlaybackFocusPolicyState()
     private var hasFocus = false
+        set(value) {
+            if (field == value) return
+            field = value
+            onFocusChanged()
+        }
     private var focusRequested = false
     private var released = false
 

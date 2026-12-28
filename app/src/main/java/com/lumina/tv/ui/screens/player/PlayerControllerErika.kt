@@ -9,7 +9,6 @@ import com.lumina.tv.player.erika.ERIKA_FIRST_FRAME_TIMEOUT_MS
 import com.lumina.tv.player.erika.ERIKA_SURFACE_WAIT_MS
 import com.lumina.tv.player.erika.ErikaFailure
 import com.lumina.tv.player.erika.ErikaFailureKind
-import com.lumina.tv.player.erika.ErikaFirstFrameClock
 import com.lumina.tv.player.erika.ErikaPlayerController
 import com.lumina.tv.player.erika.ErikaStage
 import com.lumina.tv.player.erika.ErikaStartup
@@ -31,17 +30,12 @@ internal fun erikaPlaybackHeaders(url: String, headers: Map<String, String>): Ma
 }
 
 private suspend fun PlayerController.awaitErikaFirstFrame(owner: ErikaPlayerController, onTimeout: () -> Unit) {
-    val clock = ErikaFirstFrameClock()
     fun waiting() = erikaBackend === owner && !firstFrameRendered && !reloadPending &&
         activeEngine == "erika" && isCurrentLoad(owner.generation)
-    while (waiting()) {
-        if (clock.expired(SystemClock.elapsedRealtime(), desiredPlaying, owner.foreground, owner.hasAudioFocus)) {
-            // Include native output since the last UI sample before deciding to switch.
-            owner.publish()
-            if (waiting()) onTimeout()
-            return
-        }
-        delay(if (desiredPlaying && owner.foreground && owner.hasAudioFocus) 50L else 250L)
+    if (waiting() && owner.firstFrame.awaitTimeout() && waiting()) {
+        // A worker update may already be visible while its main-thread post is still queued.
+        owner.publish()
+        if (waiting()) onTimeout()
     }
 }
 
@@ -130,6 +124,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
             val audioOnly = target.source.streams.none { it.type == "Video" } && state.tracks.none { it.kind == 0 }
             if (!firstFrameRendered && (state.renderedFrames > 0 || audioOnly && state.ready)) {
                 firstFrameRendered = true
+                owner.firstFrame.complete()
                 startup.observe(state.probe, owner.openStartedAt, readyAt.takeIf { it > 0 }, now, audioOnly)
                 startupMonitor?.close()
                 initialLoadPending = false

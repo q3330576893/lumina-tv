@@ -12,6 +12,13 @@ import com.lumina.tv.player.erika.ErikaFailureKind
 import com.lumina.tv.player.erika.ErikaFallback
 import com.lumina.tv.player.erika.ErikaFallbackMemory
 import com.lumina.tv.player.erika.ErikaFirstFrameClock
+import com.lumina.tv.player.erika.ErikaEngine
+import com.lumina.tv.player.erika.ErikaFirstFrameSignal
+import com.lumina.tv.player.erika.startsVideo
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import com.lumina.tv.player.erika.ErikaLifecycle
 import com.lumina.tv.player.erika.ErikaPump
 import com.lumina.tv.player.erika.ErikaStage
@@ -44,6 +51,7 @@ internal object ErikaChecks {
         subtitleSizing()
         nativeBoundary()
         firstFrameClock()
+        firstFrameDelivery()
         fallbackMemory()
     }
 
@@ -72,7 +80,7 @@ internal object ErikaChecks {
         check(json.getString("firstFrameSource") == "render_tick" && json.getDouble("jitter") == 0.35)
         for ((key, value) in mapOf("prepMs" to 32, "resolvePlaybackMs" to 15, "openStartAt" to 100,
             "openReturnedAt" to 250, "openMs" to 150, "readyAt" to 300, "decodeInitMs" to 170,
-            "firstFrameAt" to 500, "uiFirstFrameAt" to 510, "openToFirstFrameMs" to 400,
+            "firstFrameAt" to 500, "uiFirstFrameAt" to 510, "firstFrameToUiMs" to 10, "openToFirstFrameMs" to 400,
             "loadToReadyMs" to 220, "loadToFirstFrameMs" to 420, "readyToFirstFrameMs" to 200,
             "seekPrerollDroppedFrames" to 7, "lateDrops" to 12)) check(json.getInt(key) == value) { key }
         val audio = ErikaStartup(100)
@@ -337,6 +345,53 @@ internal object ErikaChecks {
         check(!expired(31_000, visible = false) && !expired(60_000))
         check(!expired(61_000) && !expired(61_000, focus = false))
         check(!expired(90_000) && !expired(91_999) && expired(92_000))
+    }
+
+    private fun firstFrameDelivery() = runBlocking {
+        var now = 0L
+        val signal = ErikaFirstFrameSignal { now }
+        var deliveries = 0
+        var previous = ErikaEngine.VideoStats()
+        val waiter = async(start = CoroutineStart.UNDISPATCHED) { signal.awaitTimeout() }
+        signal.update(true, true, true)
+        for (frames in listOf(0L, 0L, 1L, 2L, 0L, 1L)) {
+            if (previous.startsVideo(frames)) {
+                deliveries++
+                previous = previous.copy(firstFrameAt = now)
+                signal.complete()
+            }
+            previous = previous.copy(frames = frames)
+        }
+        check(deliveries == 1 && !withTimeout(1_000) { waiter.await() })
+        val early = ErikaFirstFrameSignal { now }
+        early.complete()
+        check(!early.awaitTimeout())
+        val late = ErikaFirstFrameSignal { now }
+        late.update(true, true, true)
+        val timeout = async(start = CoroutineStart.UNDISPATCHED) { late.awaitTimeout() }
+        now += 2_000
+        late.update(false, true, true)
+        now += 20_000
+        late.update(true, true, true)
+        now += 1_000
+        late.update(true, false, true)
+        now += 20_000
+        late.update(true, true, true)
+        now += 1_999
+        late.update(true, true, false)
+        now += 20_000
+        check(!timeout.isCompleted)
+        late.update(true, true, true)
+        now++
+        check(withTimeout(1_000) { timeout.await() })
+        late.complete()
+        check(!late.awaitTimeout()) // A late callback cannot start a second fallback.
+        val repeatFrame = ErikaStartup(100L)
+        val probe = ErikaOpenProbe(firstFrameAtMs = 300, firstFrameSource = "stats")
+        repeatFrame.observe(probe, 100, 200, 302)
+        repeatFrame.observe(probe, 100, 200, 600)
+        check(repeatFrame.json.getLong("firstFrameToUiMs") == 2L)
+        check(repeatFrame.json.getString("firstFrameSource") == "stats")
     }
 
     private fun fallbackMemory() {
