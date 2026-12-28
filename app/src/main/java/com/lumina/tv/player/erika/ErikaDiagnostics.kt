@@ -14,6 +14,7 @@ internal data class ErikaOpenProbe(
     val activeEncoding: Int? = null,
     val fallbackReason: Int? = null,
     val statuses: Map<String, Int> = emptyMap(),
+    val httpStatus: Int? = null,
 ) {
     fun record(operation: String, status: Int): ErikaOpenProbe =
         if (statuses[operation] == status) this else copy(statuses = statuses + (operation to status))
@@ -37,6 +38,7 @@ internal fun freezeErikaFailure(
         .put("sourceId", sourceId).put("generation", generation)
         .put("stage", stage.name).put("operation", failure.operation ?: JSONObject.NULL)
         .put("status", failure.status ?: JSONObject.NULL).put("kind", failure.kind.name)
+        .put("httpStatus", failure.httpStatus ?: probe.httpStatus ?: JSONObject.NULL)
         .put("rawMessage", failure.rawMessage?.let(::sanitizeErikaError) ?: JSONObject.NULL)
         .put("urlScheme", address?.scheme ?: JSONObject.NULL).put("urlHostHash", hostHash ?: JSONObject.NULL)
         .put("headerNames", JSONArray(headerNames.sorted())).put("headerCount", headerNames.size)

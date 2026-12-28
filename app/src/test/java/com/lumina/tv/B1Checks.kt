@@ -2,6 +2,7 @@ package com.lumina.tv
 
 import com.lumina.tv.data.*
 import com.lumina.tv.player.*
+import com.lumina.tv.ui.screens.player.erikaPlaybackHeaders
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -27,16 +28,19 @@ object B1Checks {
     }
 
     private suspend fun networkBoundaries() {
-        data class Captured(val path: String, val auth: String?, val required: String?)
+        data class Captured(val path: String, val auth: String?, val required: String?,
+            val embyToken: String?, val mediaBrowserToken: String?)
         val seen = CopyOnWriteArrayList<Captured>()
         var base = ""
         var external = ""
         var onFirstHop: () -> Unit = {}
         fun server() = object : NanoHTTPD("127.0.0.1", 0) {
             override fun serve(session: IHTTPSession): Response {
-                seen += Captured(session.uri, session.headers["x-emby-authorization"], session.headers["x-source-required"])
+                seen += Captured(session.uri, session.headers["x-emby-authorization"], session.headers["x-source-required"],
+                    session.headers["x-emby-token"], session.headers["x-mediabrowser-token"])
                 val redirect = when (session.uri) {
                     "/same" -> "$base/ok"
+                    "/other-host" -> "${base.replace("127.0.0.1", "localhost")}/ok"
                     "/cross", "/Users/user/Items/Latest" -> "$external/ok"
                     "/back" -> "$base/ok"
                     "/switch" -> { onFirstHop(); "$external/back" }
@@ -56,6 +60,7 @@ object B1Checks {
         fun assertHops(expected: List<Boolean>, token: String = "b1-account-a", required: Boolean = true) {
             check(seen.map { it.auth != null } == expected) { seen.toString() }
             check(seen.filter { it.auth != null }.all { it.auth!!.contains("Token=\"$token\"") }) { seen.toString() }
+            check(seen.all { it.embyToken == null && it.mediaBrowserToken == null })
             if (required) check(seen.all { it.required == "keep-business-header" })
         }
         val transports = listOf(account.playbackHttpClient, PlaybackRangeProbe.httpClient(account.playbackHttpClient), account.previewHttpClient)
@@ -74,6 +79,7 @@ object B1Checks {
                     assertHops(expected, token)
                 }
                 get("$base/same", listOf(true, true))
+                get("$base/other-host", listOf(true, false))
                 get("$base/cross", listOf(true, false))
                 get("$external/back", listOf(false, true))
                 get("http://localhost:${a.listeningPort}/ok", listOf(false)) // Different host, same socket.
@@ -102,6 +108,18 @@ object B1Checks {
                 "X-EMBY-AUTHORIZATION").associateWith { "managed" }
             check(nativePlaybackHeaders(reserved).isEmpty())
             check(nativePlaybackHeaders(reserved + business) == business)
+            // Account authorization belongs to the per-hop client. Native opens only inherit
+            // the source's own Token headers, never an account token or a prior target's headers.
+            val tokens = mapOf("X-Emby-Token" to "source-a", "X-MediaBrowser-Token" to "source-b")
+            for (origin in listOf(base, external, base.replace("127.0.0.1", "localhost"), base.replace("http:", "https:"))) {
+                val url = "$origin/video?api_key=private"
+                for (source in listOf(emptyMap(), tokens) + tokens.map { mapOf(it.toPair()) }) {
+                    val target = account.previewHeaders(url, source + ("x-Emby-Authorization" to "untrusted"))
+                    check(("X-Emby-Authorization" in target) == (origin == base))
+                    val native = erikaPlaybackHeaders(url, target)
+                    check(native == source + mapOf("User-Agent" to LuminaUserAgent.VALUE, "Referer" to "$origin/"))
+                }
+            }
             val player = com.lumina.tv.playerScreenSource()
             check(!player.contains("DefaultHttpDataSource.Factory"))
             // The actual source transport derives from the authenticated playback client,

@@ -314,11 +314,16 @@ internal object ErikaNative {
         mapOf(Library.OPTION_ALLOW_OBJECTS to true),
     )
 
+    data class ErrorCapture(val httpStatus: Int?, val message: String)
+
+    // A nested AVIO error can put the HTTP status beyond even the sanitized message limit.
+    fun captureError(message: String) = ErrorCapture(erikaHttpStatus(message), sanitizeErikaError(message))
+
     /** The error slot is thread-local. Copy before any other fallible native call. */
-    fun takeError(api: Api): String? {
+    fun takeError(api: Api): ErrorCapture? {
         val pointer = api.erika_last_error_message() ?: return null
         return try {
-            pointer.getString(0, "UTF-8").takeIf { it.isNotBlank() }?.let(::sanitizeErikaError)
+            pointer.getString(0, "UTF-8").takeIf { it.isNotBlank() }?.let(::captureError)
         } finally {
             api.erika_string_free(pointer)
         }

@@ -7,6 +7,7 @@ import com.lumina.tv.data.luminaUserAgentInterceptor
 import com.lumina.tv.data.nativePlaybackHeaders
 import com.lumina.tv.data.sourceUserAgent
 import com.lumina.tv.diag.PageLog
+import com.lumina.tv.ui.screens.player.erikaPlaybackHeaders
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -37,11 +38,28 @@ object M21Checks {
             client.dispatcher.executorService.shutdownNow()
         }
         embyClients()
+        erikaHeaders()
         wiring()
         println("M21 PASS: fixed UA, version header, caller/source overrides and all request paths")
     }
 
     private fun request() = Request.Builder().url("https://m21.example.invalid/media")
+
+    private fun erikaHeaders() {
+        val url = "https://user:pass@media.invalid:8443/movie?api_key=private#t=8"
+        val reserved = listOf("rAnGe", "HOST", "content-Length", "Transfer-Encoding", "connection", "x-EMBY-authorization")
+        val source = reserved.associateWith { "reserved" }.toMutableMap()
+        val defaults = erikaPlaybackHeaders(url, source)
+        source["User-Agent"] = "changed after open"
+        check(defaults == mapOf("User-Agent" to LuminaUserAgent.VALUE, "Referer" to "https://media.invalid:8443/"))
+        check(runCatching { (defaults as MutableMap)["extra"] = "late" }.isFailure)
+        val custom = mapOf("uSeR-aGeNt" to "source-UA", "rEfErEr" to "https://business.invalid/required",
+            "X-Source-Required" to "keep")
+        check(erikaPlaybackHeaders(url, custom) == custom)
+        check(erikaPlaybackHeaders("http://[::1]:80/v?api_key=secret", emptyMap())["Referer"] == "http://[::1]/")
+        check("Referer" !in erikaPlaybackHeaders("file:///local", emptyMap()))
+        println("M21 PASS Erika immutable headers, default UA, origin Referer, overrides and reserved names")
+    }
 
     /** Exercise the installed application interceptors, with an in-memory terminal response. */
     private fun capturedRequest(client: OkHttpClient, request: Request): Request =
@@ -83,6 +101,7 @@ object M21Checks {
                     managed.associateWith { "native-owned" })
                 check(managed.none(native::containsKey) && native["Referer"] == headers["Referer"])
                 check(native.sourceUserAgent() == sourceUa && "X-Emby-Authorization" !in native)
+                check(erikaPlaybackHeaders("https://media.example.invalid/video", headers) == native)
 
                 val before = PageLog.tail().lineSequence().count { "ua source=source-override" in it }
                 logSourceUserAgent(headers)

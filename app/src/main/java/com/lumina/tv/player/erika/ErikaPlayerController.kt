@@ -212,8 +212,9 @@ internal class ErikaPlayerController(
     }
     private fun publishFailure(operation: String, message: String) {
         if (closed.get()) return
-        val error = engine.lastError ?: ErikaState.Error("Erika $operation failed",
-            operation = operation, rawMessage = sanitizeErikaError(message))
+        val error = engine.lastError ?: ErikaNative.captureError(message).let {
+            ErikaState.Error("Erika $operation failed", operation = operation, rawMessage = it.message, httpStatus = it.httpStatus)
+        }
         state = state.copy(buffering = false, renderedFrames = engine.renderedVideoFrames,
             error = error, probe = engine.probe, bufferStats = engine.bufferStats)
         onState(this, state)

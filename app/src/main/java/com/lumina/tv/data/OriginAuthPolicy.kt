@@ -35,10 +35,10 @@ internal class OriginAuthInterceptor(private val credentials: () -> OriginCreden
     }
 }
 
-/** Global native headers can follow cross-origin redirects. Keep Emby credentials per-origin. */
-private val nativeManagedHeaders = setOf(
-    "x-emby-authorization", "range", "host", "content-length", "transfer-encoding", "connection",
-)
+private val nativeTransportHeaders = setOf("range", "host", "content-length", "transfer-encoding", "connection")
 
+internal fun isNativeTransportHeader(name: String) = name.lowercase() in nativeTransportHeaders
+
+/** Global native headers can follow cross-origin redirects. Keep Emby credentials per-origin. */
 internal fun nativePlaybackHeaders(headers: Map<String, String>): Map<String, String> =
-    headers.filterKeys { it.lowercase() !in nativeManagedHeaders }
+    headers.filterKeys { !it.equals("X-Emby-Authorization", true) && !isNativeTransportHeader(it) }

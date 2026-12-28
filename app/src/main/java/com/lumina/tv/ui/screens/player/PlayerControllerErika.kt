@@ -2,7 +2,9 @@ package com.lumina.tv.ui.screens.player
 
 import android.os.SystemClock
 import com.lumina.tv.data.EmbyClient
+import com.lumina.tv.data.LuminaUserAgent
 import com.lumina.tv.data.nativePlaybackHeaders
+import com.lumina.tv.data.sourceUserAgent
 import com.lumina.tv.player.erika.ERIKA_FIRST_FRAME_TIMEOUT_MS
 import com.lumina.tv.player.erika.ERIKA_SURFACE_WAIT_MS
 import com.lumina.tv.player.erika.ErikaFailure
@@ -12,6 +14,20 @@ import com.lumina.tv.player.erika.ErikaPlayerController
 import com.lumina.tv.player.erika.ErikaStage
 import com.lumina.tv.player.erika.classifyErikaFailure
 import kotlinx.coroutines.delay
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/** Freeze the exact headers used for both the native open and its diagnostic header names. */
+internal fun erikaPlaybackHeaders(url: String, headers: Map<String, String>): Map<String, String> = buildMap {
+    putAll(nativePlaybackHeaders(headers))
+    if (sourceUserAgent() == null) put("User-Agent", LuminaUserAgent.VALUE)
+    if (keys.none { it.equals("Referer", ignoreCase = true) }) {
+        // Never copy userinfo, path or query. The C ABI cannot control reqwest's later redirect hops.
+        url.toHttpUrlOrNull()?.let { origin ->
+            put("Referer", HttpUrl.Builder().scheme(origin.scheme).host(origin.host).port(origin.port).build().toString())
+        }
+    }
+}
 
 private suspend fun PlayerController.awaitErikaFirstFrame(owner: ErikaPlayerController, onTimeout: () -> Unit) {
     val clock = ErikaFirstFrameClock()
@@ -35,7 +51,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
     bufferingDurationMs = 0L
     bufferingStartedAt = 0L
     val path = checkNotNull(currentPath).copy(engine = "erika")
-    val headers = nativePlaybackHeaders(target.headers)
+    val headers = erikaPlaybackHeaders(target.url, target.headers)
     val startPositionMs = target.playerStartPositionMs ?: 0L
     var stage = ErikaStage.SURFACE
     fun freeze(failure: ErikaFailure, reason: String = failure.fallbackReason) =
@@ -58,7 +74,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
         if (!reloadPending || !erikaFallbacks.record(path.sourceId, snapshot)) return
         phaseTimes.put("fallbackReason", reason)
         traceEngineSwitch("erika", "media3", path.sourceId, "fallbackReason=$reason")
-        audioDecodeNotice = "Erika 播放失败，已切换 Media3（${failure.kind.notice}）"
+        audioDecodeNotice = "Erika 播放失败，已切换 Media3（${failure.notice}）"
         erikaBackend?.release("erika-startup-fallback")
         erikaBackend = null
     }
@@ -139,7 +155,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
                     fallbackFromErika(failure)
                     return@ErikaPlayerController
                 }
-                if (freeze(failure) != null) reportError("Erika ${failure.kind.notice}")
+                if (freeze(failure) != null) reportError("Erika ${failure.notice}")
             }
             if (state.ended && !wasEnded) { reportStopInAppScope(); startAutoNext() }
         }

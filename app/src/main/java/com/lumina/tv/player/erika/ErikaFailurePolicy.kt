@@ -42,48 +42,72 @@ internal data class ErikaFailure(
     val operation: String? = null,
     val status: Int? = null,
     val rawMessage: String? = null,
+    val httpStatus: Int? = null,
 ) {
+    val notice: String get() = when {
+        kind != ErikaFailureKind.HTTP_STATUS || httpStatus == null -> kind.notice
+        httpStatus >= 500 -> "HTTP $httpStatus，服务器暂时不可用，请稍后重试"
+        else -> "服务器返回 $httpStatus，请检查访问权限或片源"
+    }
+
     val fallbackReason: String get() = buildString {
         append("Erika ").append(kind.name)
         if (kind == ErikaFailureKind.SURFACE_UNAVAILABLE) append(" surface unavailable")
         if (timeoutMs != null) append(" ").append(timeoutMs).append("ms")
         if (operation != null) append(" operation=").append(operation)
         if (status != null) append(" status=").append(status).append(" (").append(ErikaNative.statusName(status)).append(")")
+        if (httpStatus != null) append(" http=").append(httpStatus)
     }
 }
 
-private val uri = Regex("""(?i)\b[a-z][a-z0-9+.-]*://\S+""")
+private val uriOrQuery = Regex("""(?i)(?:\b[a-z][a-z0-9+.-]*://|\?)\S+""")
 private val credentials = Regex("""(?i)\b(?:bearer|basic)\s+\S+""")
 private val sensitive = Regex("""(?i)\b(?:[\w-]*token|api[-_]?key|signature|sig|query|auth|secret)["']?\s*(?:[:=]\s*|\s+)("[^"]*"|'[^']*'|[^\s,;&]+)""")
 private val whitespace = Regex("""[\s\p{Cntrl}]+""")
 
 /** Consume complete secrets before limiting the line, including escaped URLs from JSON errors. */
 internal fun sanitizeErikaError(message: String): String {
-    val clean = message.replace("\\/", "/").replace(uri, "<url>").substringBefore('?')
+    val clean = message.substringBefore('?').replace("\\/", "/").replace(uriOrQuery, "<url>")
         .replace(credentials, "***").replace(sensitive, "***")
-    return LogRedactor.redact(clean).replace(whitespace, " ").trim().take(160)
+    return LogRedactor.redact(clean).replace(whitespace, " ").trim().take(320)
 }
 
-private val httpStatus = Regex("""\b(?:http(?:/\d(?:\.\d)?)?(?: (?:status|error|response|code))?|status(?: code)?)\s*[:=]?\s*[45](?:\d\d|xx)\b""")
+private val reqwestStatus = Regex("""(?i)\bHTTP\s+status\s+(?:client|server)\s+error\s*\(\s*([45]\d{2})\b""")
+private val legacyStatus = Regex("""(?i)\b(?:http(?:/\d(?:\.\d)?)?(?:\s+(?:status|error|response|code))?|status(?:\s+code)?)\s*[:=]?\s*([45](?:\d\d|xx))\b""")
+
+/** Read the full error before the display limit. Ignore status-like query parameters. */
+internal fun erikaHttpStatus(message: String): Int? {
+    val match = reqwestStatus.find(message)
+        ?: legacyStatus.find(message.replace("\\/", "/").replace(uriOrQuery, "<url>"))
+    return match?.groupValues?.get(1)?.toIntOrNull()
+}
+
 private val timeout = Regex("""\b(?:timeout|timed out|timeoutms)\b|超时""")
 private val milliseconds = Regex("""(?:timeoutms=|\b)(\d+)\s*ms\b|timeoutms=(\d+)\b""")
-private val nativeOperation = Regex("""^erika native timeout operation=([a-z ]+) timeoutms=""")
+private val nativeOperation = Regex("""(?i)^erika native timeout operation=([a-z ]+) timeoutms=(\d+)""")
 private val network = Regex("""\b(?:https? (?:status |error )?[45]\d\d|dns|network|connection (?:reset|refused|failed)|unknown host|failed to resolve|unknownhostexception|connectexception)\b""")
 
 /** The C ABI does not define a complete error table. Never infer a cause from a bare status
  * or copy native strings (which can include signed URLs) into the trace or the user notice. */
-internal fun classifyErikaFailure(stage: ErikaStage, message: String): ErikaFailure {
-    val text = sanitizeErikaError(message).lowercase()
+internal fun classifyErikaFailure(stage: ErikaStage, message: String): ErikaFailure =
+    classifyErikaFailure(stage, ErikaState.Error(message))
+
+internal fun classifyErikaFailure(stage: ErikaStage, error: ErikaState.Error): ErikaFailure {
+    val message = error.rawMessage ?: error.message
+    val httpStatus = error.httpStatus?.takeIf { it in 400..599 } ?: erikaHttpStatus(message)
+    val safe = sanitizeErikaError(message)
+    val text = safe.lowercase()
+    val nativeTimeout = nativeOperation.find(error.message) ?: nativeOperation.find(text)
     fun mentions(vararg phrases: String) = phrases.any { it in text }
-    if (timeout.containsMatchIn(text)) {
-        val duration = milliseconds.find(text)?.groupValues?.drop(1)?.firstNotNullOfOrNull(String::toLongOrNull)
-        val operation = nativeOperation.find(text)?.groupValues?.get(1)
-        return ErikaFailure(ErikaFailureKind.TIMEOUT, duration, operation)
-    }
-    return ErikaFailure(when {
+    val kind = when {
+        error.status == ErikaNative.PANIC -> ErikaFailureKind.PANIC
+        error.status == ErikaNative.NULL_POINTER || error.status == ErikaNative.INVALID_UTF8 -> ErikaFailureKind.INVALID_ARGUMENT
+        nativeTimeout != null -> ErikaFailureKind.TIMEOUT
+        httpStatus != null -> ErikaFailureKind.HTTP_STATUS
+        timeout.containsMatchIn(text) -> ErikaFailureKind.TIMEOUT
         mentions("tls", "ssl", "certificate", "handshake", "cert verify", "证书") -> ErikaFailureKind.TLS
         mentions("redirect", "重定向") -> ErikaFailureKind.REDIRECT
-        httpStatus.containsMatchIn(text) -> ErikaFailureKind.HTTP_STATUS
+        legacyStatus.containsMatchIn(text) -> ErikaFailureKind.HTTP_STATUS
         mentions("protocol", "unsupported scheme") -> ErikaFailureKind.PROTOCOL
         mentions("range", "partial content") -> ErikaFailureKind.RANGE
         mentions("unsatisfiedlinkerror", "linkageerror", "dlopen failed", "native library", "presenter creation failed",
@@ -97,24 +121,16 @@ internal fun classifyErikaFailure(stage: ErikaStage, message: String): ErikaFail
         network.containsMatchIn(text) || mentions("网络连接失败", "no route to host", "input/output", "input output", "i/o error") ->
             ErikaFailureKind.NETWORK
         mentions("unsupported", "not supported") -> ErikaFailureKind.UNSUPPORTED_CONTAINER
-        else -> ErikaFailureKind.UNKNOWN
-    })
-}
-
-internal fun classifyErikaFailure(stage: ErikaStage, error: ErikaState.Error): ErikaFailure {
-    val raw = error.rawMessage?.let(::sanitizeErikaError)
-    val cause = when (error.status) {
-        ErikaNative.PANIC -> ErikaFailure(ErikaFailureKind.PANIC)
-        ErikaNative.NULL_POINTER, ErikaNative.INVALID_UTF8 -> ErikaFailure(ErikaFailureKind.INVALID_ARGUMENT)
-        else -> classifyErikaFailure(stage, raw ?: error.message)
-    }
-    val kind = when {
-        cause.kind != ErikaFailureKind.UNKNOWN -> cause.kind
         error.operation == "create" -> ErikaFailureKind.ENGINE_INITIALIZATION
         error.operation == "attach" -> ErikaFailureKind.SURFACE_UNAVAILABLE
-        else -> cause.kind
+        else -> ErikaFailureKind.UNKNOWN
     }
-    return cause.copy(kind = kind, operation = error.operation ?: cause.operation, status = error.status, rawMessage = raw)
+    val duration = if (kind == ErikaFailureKind.TIMEOUT) {
+        nativeTimeout?.groupValues?.get(2)?.toLongOrNull()
+            ?: milliseconds.find(text)?.groupValues?.drop(1)?.firstNotNullOfOrNull(String::toLongOrNull)
+    } else null
+    return ErikaFailure(kind, duration, error.operation ?: nativeTimeout?.groupValues?.get(1), error.status,
+        rawMessage = safe.takeIf { error.rawMessage != null }, httpStatus = httpStatus)
 }
 
 /** Only charge intervals whose endpoints both qualify, so a resume never bills the pause. */

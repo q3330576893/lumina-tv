@@ -6,7 +6,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.Surface
-import com.lumina.tv.data.nativePlaybackHeaders
+import com.lumina.tv.data.isNativeTransportHeader
 import com.lumina.tv.player.PendingSeekConfirmation
 import com.sun.jna.JNIEnv
 import com.sun.jna.Pointer
@@ -203,7 +203,9 @@ class ErikaEngine(context: Context) {
 
     /** Only the synchronous native network probe gets the longer deadline. */
     fun open(url: String, headers: Map<String, String>, startPositionMs: Long): Boolean {
-        val requestHeaders = nativePlaybackHeaders(headers)
+        val requestHeaders = if (headers.keys.any(::isNativeTransportHeader)) {
+            headers.filterKeys { !isNativeTransportHeader(it) }
+        } else headers
         val attached = onWorker(false, "attach") {
             if (lastError != null || (opened && !destroyPresenter())) return@onWorker false
             probe = ErikaOpenProbe(surfaceScale = contentScale)
@@ -229,7 +231,10 @@ class ErikaEngine(context: Context) {
         val accepted = onWorker(false, "open") {
             require(url.isNotBlank() && '\u0000' !in url) { "Media URL is empty or contains NUL" }
             requestHeaders.forEach { (name, value) ->
-                require(HEADER_NAME.matches(name)) { "Invalid HTTP header name" }
+                // Reject an unsafe direct call before passing any headers to the C ABI.
+                require(HEADER_NAME.matches(name) && !name.equals("X-Emby-Authorization", true)) {
+                    "Invalid native HTTP header name"
+                }
                 require(value.none { it == '\u0000' || it == '\r' || it == '\n' }) { "Invalid HTTP header value" }
             }
             val handle = checkNotNull(presenter)
@@ -680,17 +685,20 @@ class ErikaEngine(context: Context) {
         if (status == ErikaNative.PANIC) synchronized(submissionLock) {
             lifecycle = lifecycle.afterStatus(status)
         }
-        val raw = runCatching { ErikaNative.takeError(checkNotNull(api)) }.getOrNull()
-        if (status != null) probe = probe.record(operation, status)
-        fail(message, operation, status, raw)
+        val error = runCatching { ErikaNative.takeError(checkNotNull(api)) }.getOrNull()
+        fail(message, operation, status, error)
     }
 
-    private fun fail(message: String, operation: String, status: Int? = null, raw: String? = null) {
+    private fun fail(message: String, operation: String, status: Int? = null, error: ErikaNative.ErrorCapture? = null) {
         synchronized(submissionLock) {
             if (lastError != null) return
             recordBuffering(false)
+            val httpStatus = error?.httpStatus ?: erikaHttpStatus(message)
             val safe = sanitizeErikaError(message)
-            mutableState.value = ErikaState.Error(safe, status, operation, raw ?: safe.takeIf { status == null })
+            if (status != null) probe = probe.record(operation, status)
+            if (httpStatus != null) probe = probe.copy(httpStatus = httpStatus)
+            mutableState.value = ErikaState.Error(safe, status, operation,
+                rawMessage = error?.message ?: safe.takeIf { status == null }, httpStatus = httpStatus)
         }
     }
 

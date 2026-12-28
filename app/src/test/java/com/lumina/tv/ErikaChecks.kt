@@ -33,6 +33,7 @@ internal object ErikaChecks {
         lifecycle()
         pumps()
         failures()
+        httpFailures()
         nativeBoundary()
         firstFrameClock()
         fallbackMemory()
@@ -88,8 +89,8 @@ internal object ErikaChecks {
 
     private fun failures() {
         fun open(text: String) = classifyErikaFailure(ErikaStage.OPEN, text)
-        check(open("HTTP error 503").kind == ErikaFailureKind.HTTP_STATUS)
-        check(open("HTTP/1.1 403 Forbidden").kind == ErikaFailureKind.HTTP_STATUS)
+        check(open("HTTP error 503").run { kind == ErikaFailureKind.HTTP_STATUS && httpStatus == 503 })
+        check(open("HTTP/1.1 403 Forbidden").run { kind == ErikaFailureKind.HTTP_STATUS && httpStatus == 403 })
         check(open("HTTPS protocol not supported").kind == ErikaFailureKind.PROTOCOL)
         check(open("too many redirects").kind == ErikaFailureKind.REDIRECT)
         check(open("range not supported").kind == ErikaFailureKind.RANGE)
@@ -132,15 +133,63 @@ internal object ErikaChecks {
         }
     }
 
+    private fun httpFailures() {
+        val prefix = "playback error: ffmpeg error: source error: ffmpeg error in avformat_open_input(custom_io): " +
+            "I/O error (-5); custom AVIO: http error: "
+        fun fromNative(message: String, status: Int = ErikaNative.PLAYER_ERROR): ErikaFailure {
+            val captured = ErikaNative.captureError(message)
+            return classifyErikaFailure(ErikaStage.OPEN,
+                ErikaState.Error("Erika open failed", status, "open", captured.message, captured.httpStatus))
+        }
+        for (code in listOf(400, 401, 403, 404, 405, 408, 416, 429, 500, 502, 503, 504, 599)) {
+            val group = if (code < 500) "client" else "server"
+            val reason = when (code) {
+                408 -> "Request Timeout"
+                416 -> "Range Not Satisfiable"
+                504 -> "Gateway Timeout"
+                else -> "network error"
+            }
+            val message = prefix + "HTTP status $group error ($code $reason)"
+            val failure = fromNative("$message Bearer private token=private https://private.invalid/play?api_key=private")
+            check(failure.kind == ErikaFailureKind.HTTP_STATUS && failure.httpStatus == code && failure.status == 3)
+            check(failure.rawMessage.orEmpty().startsWith(message) && "http=$code" in failure.fallbackReason)
+            check("$code" in failure.notice && (if (code < 500) "访问权限" else "服务器暂时不可用") in failure.notice)
+            val visible = listOf(failure.rawMessage, failure.notice, failure.fallbackReason).joinToString()
+            check(listOf("private", "://", "?", "Bearer", "api_key", "token=").none { it in visible })
+        }
+        val long = fromNative(prefix.repeat(4) + "hTtP  status CLIENT error ( 403 Forbidden)")
+        check(long.rawMessage?.length == 320 && "403" !in long.rawMessage)
+        check(long.httpStatus == 403 && long.kind == ErikaFailureKind.HTTP_STATUS)
+        check(fromNative("TLS redirect range timed out: HTTP status: 503").run {
+            kind == ErikaFailureKind.HTTP_STATUS && httpStatus == 503
+        })
+        val signed = fromNative("read https://private.invalid/video?status=401&token=private HTTP error 503")
+        check(signed.httpStatus == 503 && signed.rawMessage == "read <url>")
+        val timeout = "Erika native timeout operation=open timeoutMs=12000 HTTP/1.1 504 Gateway Timeout"
+        check(fromNative(timeout).run { kind == ErikaFailureKind.TIMEOUT && timeoutMs == 12000L && httpStatus == 504 })
+        val timedOut = ErikaState.Error("Erika native timeout operation=open timeoutMs=12000", rawMessage = "HTTP 408")
+        check(classifyErikaFailure(ErikaStage.OPEN, timedOut).run {
+            kind == ErikaFailureKind.TIMEOUT && operation == "open" && timeoutMs == 12000L && httpStatus == 408
+        })
+        check(fromNative(timeout, ErikaNative.PANIC).kind == ErikaFailureKind.PANIC)
+        for (status in listOf(ErikaNative.NULL_POINTER, ErikaNative.INVALID_UTF8))
+            check(fromNative(timeout, status).kind == ErikaFailureKind.INVALID_ARGUMENT)
+        for (message in listOf("I/O error 403", "HTTP 200", "HTTP 600", "HTTP status client error (4030)",
+            prefix + "HTTP status client error (4", "https://hidden.invalid/movie?status=401")) {
+            check(fromNative(message).httpStatus == null)
+        }
+    }
+
     private fun nativeBoundary() {
         for (value in listOf("https://private.invalid/media?token=bad", "rtsp://private.invalid/bad",
             "Authorization: Bearer bad", "Basic bad", "token=bad", "access_token: bad", "?signed=bad",
-            "api_key=bad", "query=bad", """{"token":"bad bad"}""", "x-emby-token: bad")) {
+            "api_key=bad", "query=bad", """{"token":"bad bad"}""", "x-emby-token: bad", "X-MediaBrowser-Token: bad",
+            """https:\/\/private.invalid\/media?api_key=bad trailing bad""", "https://private.invalid/?foo=bad bad")) {
             val sanitized = sanitizeErikaError("TLS error $value")
             check(sanitized.startsWith("TLS error") && listOf("private", "bad", "?", "://", "Bearer", "Basic").none { it in sanitized })
         }
         val limited = sanitizeErikaError("x".repeat(140) + " Bearer " + "private".repeat(100) + " later " + "a".repeat(200))
-        check(limited.length == 160 && "private" !in limited && "later" in limited)
+        check(limited.length == 320 && "private" !in limited && "later" in limited)
         check(sanitizeErikaError("a\r\nb") == "a b")
         val logcat = com.lumina.tv.diag.redactPlaybackLogcat("1.1 12 34 I Erika   : private\n1.2 12 34 I Lumina: Erika open failed")
         check("private" !in logcat && "Erika open failed" in logcat)

@@ -22,6 +22,7 @@ import com.lumina.tv.player.erika.ErikaFallback
 import com.lumina.tv.player.erika.ErikaFailure
 import com.lumina.tv.player.erika.ErikaStage
 import com.lumina.tv.player.erika.freezeErikaFailure
+import com.lumina.tv.player.erika.sanitizeErikaError
 import com.lumina.tv.diag.DiagPayload
 import com.lumina.tv.player.playbackPathJson
 import com.lumina.tv.player.playbackSourceJson
@@ -150,6 +151,11 @@ private fun PlayerController.erikaStatsSnapshot(generation: Int, sourceId: Strin
         .toString()
 }
 
+internal fun erikaFailureLogLine(failure: ErikaFailure): String {
+    val message = failure.rawMessage?.let(::sanitizeErikaError) ?: failure.kind.name
+    return "Erika open failed operation=${failure.operation} status=${failure.status} http=${failure.httpStatus} msg=$message".take(300)
+}
+
 internal fun PlayerController.captureErikaFailure(
     sourceId: String, generation: Int, stage: ErikaStage, failure: ErikaFailure, reason: String,
     url: String, headerNames: Set<String>, startPositionMs: Long,
@@ -162,7 +168,7 @@ internal fun PlayerController.captureErikaFailure(
             surfaceWxH = probe.surfaceWxH ?: currentSurfaceSize?.let { "${it.first}x${it.second}" },
             surfaceScale = probe.surfaceScale ?: context.resources.displayMetrics.density.toDouble(),
         ), SystemClock.elapsedRealtime(), stats) ?: return null
-    PageLog.add("Erika open failed operation=${failure.operation} status=${failure.status} msg=${failure.rawMessage ?: failure.kind.name}")
+    PageLog.add(erikaFailureLogLine(failure))
     return ErikaFallback(reason, stats, snapshot)
 }
 

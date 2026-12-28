@@ -24,6 +24,8 @@ import com.lumina.tv.player.erika.ErikaFailureKind
 import com.lumina.tv.player.erika.ErikaOpenProbe
 import com.lumina.tv.player.erika.ErikaStage
 import com.lumina.tv.player.erika.freezeErikaFailure
+import com.lumina.tv.ui.screens.player.erikaFailureLogLine
+import com.lumina.tv.ui.screens.player.erikaPlaybackHeaders
 
 /** E4 uses the same recovery and control decisions as the app, without a device or credentials. */
 object E4Checks {
@@ -413,24 +415,38 @@ object E4Checks {
         val probe = ErikaOpenProbe(2.0, "1920x1080", 10L, 25L, 2, 4)
             .record("attach", 0).record("open", 0).record("drainEvents", 5)
             .record("refreshTracks", 0).record("tracks", 3)
-        fun freeze(id: String, gen: Int) = freezeErikaFailure(phases, id, gen, ErikaStage.OPEN,
-            ErikaFailure(ErikaFailureKind.HTTP_STATUS, operation = "tracks", status = 3,
-                rawMessage = "HTTP 403 https://private.test/hidden?token=secret"), "https://private.test/hidden?token=secret",
-            setOf("Referer", "Authorization"), 345L, probe, 85L, """{"renderedFrames":0}""")
+        val url = "https://private.test/hidden?token=secret"
+        val headers = erikaPlaybackHeaders(url, mapOf("X-Emby-Authorization" to "private", "X-Emby-Token" to "secret",
+            "X-MediaBrowser-Token" to "hidden", "Range" to "bytes=0-"))
+        val failure = ErikaFailure(ErikaFailureKind.HTTP_STATUS, operation = "tracks", status = 3, httpStatus = 403,
+            rawMessage = "HTTP 403\r\nBearer secret api_key=hidden " + "x".repeat(310) + " $url")
+        fun freeze(id: String, gen: Int, error: ErikaFailure = failure) = freezeErikaFailure(phases, id, gen, ErikaStage.OPEN,
+            error, url, headers.keys, 345L, probe.copy(httpStatus = error.httpStatus), 85L, """{"renderedFrames":0}""")
         val first = checkNotNull(freeze("a", 7))
-        check(freeze("a", 7) == null)
+        val later = failure.copy(httpStatus = 503, rawMessage = "HTTP error 503 $url")
+        check(freeze("a", 7, later) == null)
+        check(phases.getJSONObject("erikaFailure").getInt("httpStatus") == 403)
         val snapshot = JSONObject(first)
-        check("private" !in first && "secret" !in first && "hidden" !in first)
+        val line = erikaFailureLogLine(failure)
+        check(line.startsWith("Erika open failed operation=tracks status=3 http=403 msg=HTTP 403"))
+        check(line.length == 300 && '\n' !in line && '\r' !in line)
+        check(snapshot.getString("rawMessage").length == 320)
+        check(listOf("private", "secret", "hidden", "Bearer", "api_key", "?", "://").none {
+            it in first || it in line || it in erikaFailureLogLine(later)
+        })
         check(snapshot.getString("urlScheme") == "https" && snapshot.getString("urlHostHash").length == 16)
-        check(snapshot.getInt("headerCount") == 2 && snapshot.getJSONArray("headerNames").length() == 2)
+        check(snapshot.getInt("headerCount") == 4)
+        check(snapshot.getJSONArray("headerNames").toString() == org.json.JSONArray(headers.keys.sorted()).toString())
         check(snapshot.getString("surfaceWxH") == "1920x1080" && snapshot.getDouble("surfaceScale") == 2.0)
         check(snapshot.getLong("createToOpenMs") == 15L && snapshot.getLong("openToFailMs") == 60L)
         check(snapshot.getInt("status") == 3 && snapshot.getString("operation") == "tracks")
+        check(snapshot.getInt("httpStatus") == 403 && snapshot.getString("kind") == "HTTP_STATUS")
         check(snapshot.getJSONObject("operations").getInt("open") == 0 && snapshot.getJSONObject("operations").getInt("tracks") == 3)
         check(snapshot.getJSONObject("outputStatus").getInt("activeEncoding") == 2)
         check(snapshot.getJSONObject("outputStatus").getInt("fallbackReason") == 4)
         check(snapshot.getJSONObject("statsJson").getInt("renderedFrames") == 0)
-        check(freeze("a", 8) != null && freeze("b", 8) != null)
+        check(JSONObject(checkNotNull(freeze("a", 8, later))).getInt("httpStatus") == 503)
+        check(JSONObject(checkNotNull(freeze("b", 8, ErikaFailure(ErikaFailureKind.NETWORK)))).isNull("httpStatus"))
         check(phases.getJSONObject("erikaFailure").getString("sourceId") == "b")
         check(snapshot.getString("sourceId") == "a" && snapshot.getInt("generation") == 7)
     }
