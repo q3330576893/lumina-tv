@@ -75,7 +75,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -1463,7 +1462,8 @@ fun DetailScreen(
                             }
                             Spacer(Modifier.width(LuminaSpacing.Md))
                             FocusSurface(
-                                Modifier.height(LuminaSize.DetailActionSize).width(LuminaSize.DetailActionSize),
+                                Modifier.size(LuminaSize.DetailActionSize)
+                                    .focusProperties { right = FocusRequester.Cancel },
                                 corner = LuminaRadius.DetailAction,
                                 onClick = { showTrackSheet = true },
                             ) { focused ->
@@ -1475,24 +1475,6 @@ fun DetailScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(Icons.Rounded.Tune, contentDescription = "播放设置", tint = TextMain, modifier = Modifier.size(LuminaSize.IconMd))
-                                }
-                            }
-                            Spacer(Modifier.width(LuminaSpacing.Md))
-                            FocusSurface(
-                                modifier = Modifier.height(LuminaSize.ControlRowHeight).width(LuminaSize.WideButtonWidth),
-                                corner = LuminaRadius.DetailAction,
-                                onClick = onBack,
-                            ) { focused ->
-                                Row(
-                                    Modifier.fillMaxSize().background(
-                                        if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised
-                                    ).padding(horizontal = LuminaSpacing.Xxl),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(Icons.Rounded.ArrowBack, null, tint = TextMain, modifier = Modifier.size(LuminaSize.IconIntermediate))
-                                    Spacer(Modifier.width(LuminaSpacing.Inline))
-                                    Text("返回", color = TextMain, fontSize = LuminaType.BodyLarge.fontSize)
                                 }
                             }
                         }

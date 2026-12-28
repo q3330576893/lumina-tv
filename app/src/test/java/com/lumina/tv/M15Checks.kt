@@ -178,6 +178,10 @@ object M15Checks {
         check(".height(LuminaSize.DetailActionSize)\n                                        .width(LuminaSize.DetailActionSize)" in sourceButton && LuminaSize.DetailActionSize == 46.dp)
         check("animateContentSize" !in sourceButton && "if (focused) {" !in sourceButton && "Text(" !in sourceButton)
         check("focusRequester = sourceFocus" in sourceButton && "onFocusChanged = { sourceFocused = it }" in sourceButton)
+        check("\"返回\"" !in detail && "ArrowBack" !in detail && "onClick = onBack" !in detail)
+        val lastAction = page.substringBefore("if (seasons.isNotEmpty())").substringAfterLast("FocusSurface(")
+        check("Icons.Rounded.Tune" in lastAction && "播放设置" in lastAction && "LuminaSize.DetailActionSize" in lastAction)
+        check("right = FocusRequester.Cancel" in lastAction && "Spacer(" !in lastAction)
         println("M15-3 SOURCE PASS: separate Dialog; width cap 560dp then 90% fill; height cap 80%; internal scroll; 180ms fade/scale entry and immediate exit; stable source button; first-item/return focus unchanged")
     }
 
