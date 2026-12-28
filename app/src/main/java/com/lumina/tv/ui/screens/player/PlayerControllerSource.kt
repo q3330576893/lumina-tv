@@ -459,13 +459,15 @@ internal fun PlayerController.loadSource(
                     .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder().setTitle(item.name).build())
                     .build()
                 // Metadata is final and no old decoder exists before choosing resources or building.
+                val memory = runCatching { context.getSystemService(android.app.ActivityManager::class.java) }.getOrNull()
+                val isLowRamDevice = runCatching { memory?.isLowRamDevice == true }.getOrDefault(false)
                 val totalMemMb = runCatching {
                     val info = android.app.ActivityManager.MemoryInfo()
-                    context.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(info)
+                    memory?.getMemoryInfo(info)
                     (info.totalMem / (1024L * 1024L)).toInt()
                 }.getOrDefault(0)
                 if (!isCurrentLoad(generation) || !loadCoordinator.accepts(loadPermit)) return@launch
-                val resourcePlan = Media3ResourcePlan.resolve(target.source, totalMemMb, fastStart, retirementPermit)
+                val resourcePlan = Media3ResourcePlan.resolve(target.source, totalMemMb, fastStart, retirementPermit, isLowRamDevice)
                 requestedBitrateBps = resourcePlan.videoBitrateBps.takeIf { it > 0 }
                 val sourceWiring = Media3SourceWiring(optionalFactory)
                 val exo = createMedia3Player(resourcePlan, sourceWiring)

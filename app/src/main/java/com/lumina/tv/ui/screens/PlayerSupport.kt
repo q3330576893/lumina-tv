@@ -204,7 +204,8 @@ internal fun bufferingTimeoutAttribution(bufferedAheadMs: Long?, bandwidthNotice
     else if (bandwidthNotice != null) bandwidthNotice to "带宽"
     else "缓冲超时：服务端未返回数据" to "连接"
 
-internal fun m3oBufferPlan(totalMemMb: Int, highBitrate: Boolean, fastStart: Boolean): M3oBufferPlan {
+internal fun m3oBufferPlan(totalMemMb: Int, highBitrate: Boolean, fastStart: Boolean,
+    isLowRamDevice: Boolean = false): M3oBufferPlan {
     val tier = when {
         totalMemMb in 1..2048 -> "low"
         totalMemMb in 2049..4096 -> "mid"
@@ -236,5 +237,11 @@ internal fun m3oBufferPlan(totalMemMb: Int, highBitrate: Boolean, fastStart: Boo
     val afterRebufferMs = if (fastStart) {
         if (highBitrate) 3_000 else 2_500
     } else 5_000
+    // Low-RAM TVs also share this budget with retained samples. Preserve start/rebuffer thresholds.
+    if (isLowRamDevice || totalMemMb in 1..1024) {
+        val targetMiB = if (highBitrate) 48 else 32
+        return M3oBufferPlan("low-ram", 10_000, 20_000, forPlaybackMs, afterRebufferMs,
+            targetMiB * 1024 * 1024, backSec = 10)
+    }
     return M3oBufferPlan(tier, minMs, maxMs, forPlaybackMs, afterRebufferMs, bytes, backSec)
 }

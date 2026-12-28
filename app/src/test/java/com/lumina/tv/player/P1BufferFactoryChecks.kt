@@ -32,6 +32,25 @@ object P1BufferFactoryChecks {
         Media3DecoderRetirements.decoderReleased(oldPlayer, "fixture decoder")
         check(create.await().buffer.targetBytes == 160 * 1024 * 1024 && built == 1)
         val permit = fence.awaitPermit()
+        for (fast in listOf(false, true)) for (rate in listOf(1L, 25_000_000L, 25_000_001L, Long.MAX_VALUE)) {
+            fun plan(mem: Int, lowRam: Boolean = false) =
+                Media3ResourcePlan.resolve(source(rate), mem, fast, permit, lowRam).buffer
+            val tiers = listOf(1, 1024, 1025, 2048, 2049, 4096, 4097, 8192).map { plan(it) }
+            val limited = if (rate > 25_000_000L) 48 else 32
+            check(tiers.take(2).all { it.tier == "low-ram" && it.targetBytes == limited * 1024 * 1024 })
+            check(tiers.drop(2).map { it.tier } == listOf("low", "low", "mid", "mid", "high", "high"))
+            check(tiers.zipWithNext().all { (a, b) ->
+                a.targetBytes <= b.targetBytes && a.minMs <= b.minMs && a.maxMs <= b.maxMs
+            })
+            check(tiers.all { it.targetBytes in 1..256 * 1024 * 1024 && it.maxMs >= it.minMs &&
+                it.minMs >= maxOf(it.forPlaybackMs, it.afterRebufferMs) })
+            for (mem in listOf(0, 2048, 4096, 8192)) {
+                val low = plan(mem, lowRam = true)
+                val normal = plan(mem)
+                check(low.targetBytes == limited * 1024 * 1024 && low.maxMs == 20_000)
+                check(low.forPlaybackMs == normal.forPlaybackMs && low.afterRebufferMs == normal.afterRebufferMs)
+            }
+        }
         for ((mem, lowBytes, highBytes) in listOf(Triple(2048, 64, 64), Triple(4096, 128, 160), Triple(8192, 192, 256))) {
             for (fast in listOf(false, true)) for (rate in listOf(8_000_000L, 40_000_000L)) {
                 val resolved = source(rate)
