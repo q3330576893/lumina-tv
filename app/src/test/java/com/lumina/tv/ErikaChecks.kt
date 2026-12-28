@@ -16,6 +16,7 @@ import com.lumina.tv.player.erika.ErikaLifecycle
 import com.lumina.tv.player.erika.ErikaPump
 import com.lumina.tv.player.erika.ErikaStage
 import com.lumina.tv.player.erika.ErikaState
+import com.lumina.tv.player.erika.ErikaSubtitleSettings
 import com.lumina.tv.player.erika.STATS_INTERVAL_MS
 import com.lumina.tv.player.erika.SurfaceAction
 import com.lumina.tv.player.erika.classifyErikaFailure
@@ -23,9 +24,11 @@ import com.lumina.tv.player.erika.erikaPump
 import com.lumina.tv.player.erika.surfaceAction
 import com.lumina.tv.player.erika.ErikaNative
 import com.lumina.tv.player.erika.erikaStatusOk
+import com.lumina.tv.player.erika.erikaSubtitleFontSize
 import com.lumina.tv.player.erika.erikaTimeoutMs
 import com.lumina.tv.player.erika.sanitizeErikaError
 import java.io.File
+import kotlin.math.abs
 import org.json.JSONObject
 
 internal object ErikaChecks {
@@ -34,6 +37,7 @@ internal object ErikaChecks {
         pumps()
         failures()
         httpFailures()
+        subtitleSizing()
         nativeBoundary()
         firstFrameClock()
         fallbackMemory()
@@ -180,6 +184,39 @@ internal object ErikaChecks {
         }
     }
 
+    private fun subtitleSizing() {
+        val settings = ErikaSubtitleSettings(color = 0x80112233.toInt(), bottomFraction = 0.1f)
+        val expectedMask = (1 shl 2) or (1 shl 4) or (1 shl 6) or (1 shl 7) or (1 shl 8)
+        for ((height, expected) in listOf(1080 to 57.564, 1440 to 76.752, 2160 to 115.128)) {
+            val base = erikaSubtitleFontSize(height)
+            check(abs(base - expected) < 1e-6 && base == 0.0533 * height)
+            for (scale in listOf(0.85f, 1f, 1.25f, 1.5f)) {
+                val selected = settings.copy(scale = scale)
+                val style = checkNotNull(selected.forSurface(height))
+                check(style.fontSize == base)
+                val media3 = height * (0.0533f * scale.coerceIn(0.5f, 3f))
+                check(abs(style.fontSize * selected.scale - media3) < 0.0001)
+                check(abs(style.outlineWidth - height * 0.0022) < 1e-6)
+                check(style.marginVertical == height / 10 && style.marginHorizontal == height / 30)
+                check(style.primaryColorRgba == 0x11223380 && style.borderStyle == 1)
+                check(style.overrideMask == expectedMask)
+            }
+        }
+        for (height in listOf(0, -1)) {
+            check(settings.forSurface(height) == null && erikaSubtitleFontSize(height) == 8.0)
+        }
+        check(erikaSubtitleFontSize(1) == 8.0 && erikaSubtitleFontSize(8192) == 400.0)
+        val plain = settings.copy(outline = false, scale = 1.5f)
+        check(checkNotNull(plain.forSurface(1440)).outlineWidth == 0.0)
+        val boxed = checkNotNull(plain.copy(background = true).forSurface(1440))
+        check(boxed.borderStyle == 3 && abs(boxed.outlineWidth - 3.168) < 1e-6)
+        check(abs(boxed.fontSize - 76.752) < 1e-6 && boxed.marginVertical == 144)
+        val small = checkNotNull(settings.copy(bottomFraction = -0.1f).forSurface(480))
+        check(small.outlineWidth == 1.5 && small.marginHorizontal == 24 && small.marginVertical == 0)
+        val large = checkNotNull(settings.copy(bottomFraction = 0.7f).forSurface(4320))
+        check(large.outlineWidth == 5.0 && large.marginVertical == 2160)
+    }
+
     private fun nativeBoundary() {
         for (value in listOf("https://private.invalid/media?token=bad", "rtsp://private.invalid/bad",
             "Authorization: Bearer bad", "Basic bad", "token=bad", "access_token: bad", "?signed=bad",
@@ -210,6 +247,14 @@ internal object ErikaChecks {
         val src = File(if (File("src").exists()) "src/main/java/com/lumina/tv" else "app/src/main/java/com/lumina/tv")
         val engine = src.resolve("player/erika/ErikaEngine.kt").readText()
         val native = src.resolve("player/erika/ErikaNative.kt").readText()
+        val surface = src.resolve("ui/screens/player/PlayerSurface.kt").readText()
+        check("setFractionalTextSize(0.0533f * subScale.coerceIn(0.5f, 3f))" in surface)
+        check("font_size = 38.4" !in engine && "font_size = metrics.fontSize" in engine)
+        check("subtitleSettings.forSurface(surfaceHeight)" in engine && "override_mask = metrics.overrideMask" in engine)
+        val refresh = engine.substringAfter("private fun refreshSurface()").substringBefore("private fun detachSurface()")
+        check("!drawable || height != surfaceHeight" in refresh)
+        check("applySubtitleStyle(handle)" in refresh.substringAfter("erika_presenter_resize_surface", "")
+            .substringAfter("surfaceHeight = height", ""))
         check("if (lastError != null) return" in engine && "lifecycle.afterStatus(status)" in engine)
         check("drainEvents.eventError" in engine && "drainEvents.stateError" in engine)
         check("erika_presenter_get_output_status" in native && "OutputStatus().checkLayout()" in native)

@@ -68,9 +68,7 @@ internal class ErikaPlayerController(
     private var subtitlesOff = false
     private var volume = 100
     private var speed = 1f
-    private var scale = 1f
     private var offset = 0L
-    private var subtitleStyle = SubtitleStyle()
     private var externalSubtitles = emptyList<Pair<Int, String>>()
     private var http: okhttp3.OkHttpClient? = null
     private val audioFocus = PlaybackAudioFocusController(context)
@@ -81,8 +79,6 @@ internal class ErikaPlayerController(
         pause = { command(engine::pause) }, resume = { command(engine::play) },
         duck = { ducked = it; command { engine.setVolume(if (it) volume / 5 else volume) }; true },
     )
-    private data class SubtitleStyle(val color: Int = android.graphics.Color.WHITE, val outline: Boolean = true,
-        val position: Float = 0.08f, val background: Boolean = false)
 
     fun configure(source: MediaSource, originalFile: Boolean, singleOutput: Boolean,
         audioIndex: Int?, subtitleIndex: Int?, subtitleOff: Boolean, external: List<Pair<Int, String>>,
@@ -128,9 +124,7 @@ internal class ErikaPlayerController(
     private fun initializeControls() {
         setVolumePercent(volume)
         setSpeed(speed)
-        setSubtitleScale(scale)
         setSubtitleOffset(offset)
-        subtitleStyle.let { setSubtitleStyle(it.color, it.outline, it.position, it.background) }
         requestedAudio?.let(::setAudioTrack)
         if (subtitlesOff) disableSubtitle() else requestedSubtitle?.let(::setSubtitleTrack)
     }
@@ -248,23 +242,25 @@ internal class ErikaPlayerController(
         }
     }
     private fun command(action: () -> Unit) {
-        if (!opened || closed.get()) return
+        if (opened) submitCommand(action)
+    }
+    private fun submitCommand(action: () -> Unit) {
+        if (closed.get()) return
         io.submit(action) { result ->
             if (result.isFailure) {
                 publishFailure("command", result.exceptionOrNull()?.message ?: "Erika 操作失败")
-            } else publish()
+            } else if (opened) publish()
         }
     }
     fun play() { if (opened && !closed.get()) audioFocus.play(focusTarget) }
     fun pause() { audioFocus.pauseByUser(); command(engine::pause) }
     fun setVolumePercent(value: Int) { volume = value.coerceIn(0, 100); command { engine.setVolume(if (ducked) volume / 5 else volume) } }
     fun setSpeed(value: Float) { speed = value; command { engine.setPlaybackRate(value) } }
-    fun setSubtitleScale(value: Float) { scale = value; command { engine.setSubtitleScale(value) } }
     fun setSubtitleOffset(value: Long) { offset = value; command { engine.setSubtitleDelay(value) } }
-    fun setSubtitleStyle(color: Int, outline: Boolean, position: Float, background: Boolean) {
-        subtitleStyle = SubtitleStyle(color, outline, position, background)
-        command { engine.setSubtitleStyle(color, outline, position, background) }
-    }
+    // Queue these on the same serial executor as open. The engine retains both until it can draw.
+    fun setSubtitleScale(value: Float) = submitCommand { engine.setSubtitleScale(value) }
+    fun setSubtitleStyle(color: Int, outline: Boolean, position: Float, background: Boolean) =
+        submitCommand { engine.setSubtitleStyle(color, outline, position, background) }
     fun setAudioTrack(index: Int) { requestedAudio = index; audioMapping.playerFor(index)?.let { id -> command { engine.selectAudioTrack(id) } } }
     fun selectPlayerAudioTrack(id: Int) { requestedAudio = null; command { engine.selectAudioTrack(id.toLong()) } }
     fun setSubtitleTrack(index: Int) {

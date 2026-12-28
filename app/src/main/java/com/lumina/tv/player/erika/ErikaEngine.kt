@@ -85,6 +85,7 @@ class ErikaEngine(context: Context) {
     private var drawable = false
     private var surfaceWidth = 0
     private var surfaceHeight = 0
+    private var subtitleSettings = ErikaSubtitleSettings()
     private var event: ErikaNative.Event? = null
     private var pumping = false
     private var choreographer: Choreographer? = null
@@ -253,8 +254,11 @@ class ErikaEngine(context: Context) {
         return onWorker(false, "refreshTracks") {
             refreshTracks()
             if (!acceptingCommands || lastError != null || !refreshSurface()) return@onWorker false
-            presenter?.let(::captureOutputStatus)
+            val handle = presenter ?: return@onWorker false
+            captureOutputStatus(handle)
             if (!acceptingCommands || lastError != null) return@onWorker false
+            // The surface can already be attached before native open accepts subtitle controls.
+            if (!applySubtitleScaleAndStyle(handle)) return@onWorker false
             opened = true
             startPumps()
             true
@@ -305,28 +309,45 @@ class ErikaEngine(context: Context) {
         mediaHandle()?.let { checkStatus(native().erika_presenter_set_volume(it, percent.coerceIn(0, 100) / 100.0), "volume") }
     }
     fun setSubtitleScale(scale: Float) = onWorker(Unit, "subtitle scale") {
-        mediaHandle()?.let { checkStatus(native().erika_presenter_set_subtitle_scale(it, scale.toDouble()), "subtitle scale") }
+        subtitleSettings = subtitleSettings.copy(scale = scale)
+        if (opened) mediaHandle()?.let(::applySubtitleScaleAndStyle)
     }
     fun setSubtitleDelay(milliseconds: Long) = onWorker(Unit, "subtitle delay") {
         mediaHandle()?.let { checkStatus(native().erika_presenter_set_subtitle_delay(it, milliseconds.coerceIn(-600_000, 600_000) * 1000), "subtitle delay") }
     }
     fun setSubtitleStyle(color: Int, outline: Boolean, bottomFraction: Float, background: Boolean) = onWorker(Unit, "subtitle style") {
+        subtitleSettings = subtitleSettings.copy(
+            color = color, outline = outline, bottomFraction = bottomFraction, background = background,
+        )
+        if (opened) mediaHandle()?.let(::applySubtitleStyle)
+    }
+
+    private fun applySubtitleScaleAndStyle(handle: Pointer): Boolean {
+        val scale = subtitleSettings.scale.toDouble()
+        return checkStatus(native().erika_presenter_set_subtitle_scale(handle, scale), "subtitle scale") &&
+            applySubtitleStyle(handle)
+    }
+
+    private fun applySubtitleStyle(handle: Pointer): Boolean {
+        if (!drawable) return true
+        val metrics = subtitleSettings.forSurface(surfaceHeight) ?: return true
         val style = ErikaNative.SubtitleStyle().apply {
-            primary_color_rgba = (color shl 8) or (color ushr 24)
+            primary_color_rgba = metrics.primaryColorRgba
             outline_color_rgba = 0x000000ff
-            font_size = 38.4
-            outline_width = if (outline || background) 2.0 else 0.0
+            font_size = metrics.fontSize
+            outline_width = metrics.outlineWidth
             scale_x_percent = 100.0
             scale_y_percent = 100.0
-            border_style = if (background) 3 else 1
+            border_style = metrics.borderStyle
             alignment = 2
-            margin_vertical = (720 * bottomFraction.coerceIn(0f, 0.5f)).toInt()
-            margin_left = 24
-            margin_right = 24
-            override_mask = (1 shl 2) or (1 shl 4) or (1 shl 6) or (1 shl 7) or (1 shl 8)
+            margin_vertical = metrics.marginVertical
+            margin_left = metrics.marginHorizontal
+            margin_right = metrics.marginHorizontal
+            override_mask = metrics.overrideMask
         }
-        mediaHandle()?.let { checkStatus(native().erika_presenter_set_subtitle_style(it, style), "subtitle style") }
+        return checkStatus(native().erika_presenter_set_subtitle_style(handle, style), "subtitle style")
     }
+
     fun selectAudioTrack(id: Long) = onWorker(Unit, "audio track") {
         mediaHandle()?.let { if (checkStatus(native().erika_presenter_select_audio_track(it, id), "audio track")) trackChanged() }
     }
@@ -486,6 +507,7 @@ class ErikaEngine(context: Context) {
         val width = platform.ANativeWindow_getWidth(nativeWindow)
         val height = platform.ANativeWindow_getHeight(nativeWindow)
         probe = probe.copy(surfaceWxH = "${width}x$height")
+        val refreshSubtitleStyle = !drawable || height != surfaceHeight
         drawable = false
         // The poll task retries a zero extent until surfaceChanged supplies a usable window.
         if (width <= 0 || height <= 0) return true
@@ -511,6 +533,7 @@ class ErikaEngine(context: Context) {
         surfaceWidth = width
         surfaceHeight = height
         drawable = true
+        if (opened && refreshSubtitleStyle) return applySubtitleStyle(handle)
         return true
     }
 
