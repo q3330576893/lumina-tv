@@ -5,6 +5,14 @@
 
 ---
 
+## 1.24.51
+
+versionCode 192。
+
+Erika 内核请求头对齐（默认 User-Agent、仅 origin 的 Referer、禁头与凭据隔离统一到不可变请求头）与 HTTP 失败诊断增强（首次截断前提取 httpStatus、脱敏长度 320、分类优先级、HTTP 状态中文提示、erikaFailure 记录 httpStatus）。
+
+---
+
 ## 1.24.50
 
 versionCode 191。
