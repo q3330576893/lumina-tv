@@ -77,6 +77,7 @@ class ErikaEngine(context: Context) {
     )
     private val videoStats = MutableStateFlow(VideoStats())
     @Volatile internal var onFirstFrame: (() -> Unit)? = null
+    @Volatile internal var onError: (() -> Unit)? = null
     internal val diagnostics = videoStats.asStateFlow()
     val renderedVideoFrames: Long get() = videoStats.value.frames ?: 0L
     @Volatile var positionObserved = false
@@ -778,6 +779,7 @@ class ErikaEngine(context: Context) {
             if (httpStatus != null) probe = probe.copy(httpStatus = httpStatus)
             mutableState.value = ErikaState.Error(safe, status, operation,
                 rawMessage = error?.message ?: safe.takeIf { status == null }, httpStatus = httpStatus)
+            onError?.invoke()
         }
     }
 

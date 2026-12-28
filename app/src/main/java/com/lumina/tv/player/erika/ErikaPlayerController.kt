@@ -35,6 +35,7 @@ internal class ErikaPlayerController(
         val buffering: Boolean = true,
         val ended: Boolean = false,
         val positionMs: Long = 0,
+        val positionObserved: Boolean = false,
         val durationMs: Long = -1,
         val error: ErikaState.Error? = null,
         val probe: ErikaOpenProbe = ErikaOpenProbe(),
@@ -44,7 +45,11 @@ internal class ErikaPlayerController(
         val firstFrameAt: Long? = null,
         val tracks: List<ErikaEngine.Track> = emptyList(),
         val subtitleNotice: String? = null,
-    )
+    ) {
+        inline fun publishIfChanged(previous: State, force: Boolean, deliver: (State) -> Unit) {
+            if (force || this != previous) deliver(this)
+        }
+    }
     private val engine = ErikaEngine(context)
     private val handler = Handler(Looper.getMainLooper())
     private val closed = AtomicBoolean()
@@ -83,7 +88,7 @@ internal class ErikaPlayerController(
     private var ducked = false
     private val focusTarget = PlaybackAudioFocusController.PlaybackTarget(
         isCurrent = { !closed.get() && opened }, isPlaying = { state.playing }, userWantsPlayback = desiredPlaying,
-        pause = { command(engine::pause) }, resume = { command(engine::play) },
+        pause = { command(true, engine::pause) }, resume = { command(true, engine::play) },
         duck = { ducked = it; command { engine.setVolume(if (it) volume / 5 else volume) }; true },
     )
 
@@ -137,7 +142,7 @@ internal class ErikaPlayerController(
                 publishFailure("command", result.exceptionOrNull()?.message ?: "Erika 操作失败")
                 return@submit
             }
-            publish()
+            publish(force = true)
             if (closed.get() || state.error != null) return@submit
             onOpened(this)
             if (desiredPlaying()) play() else pause()
@@ -167,7 +172,7 @@ internal class ErikaPlayerController(
                     val id = result.getOrNull()
                     if (id == null) subtitleFailed() else {
                         externalIds = externalIds + (id to index)
-                        publish()
+                        publish(force = true)
                         if (requestedSubtitle == index && !subtitlesOff) setSubtitleTrack(index)
                         else if (subtitlesOff) disableSubtitle()
                     }
@@ -200,7 +205,12 @@ internal class ErikaPlayerController(
         engine.onFirstFrame = {
             handler.post {
                 // A poll or an open completion already on main may have won the race.
-                if (!closed.get() && state.firstFrameAt == null) publish()
+                if (!closed.get() && state.firstFrameAt == null) publish(force = true)
+            }
+        }
+        engine.onError = {
+            handler.post {
+                if (!closed.get() && state.error == null) publish(force = true)
             }
         }
         PlayerLifecycle.registry.created(this, "erika", "playback:$generation")
@@ -217,7 +227,7 @@ internal class ErikaPlayerController(
             if (!opened) {
                 publishFailure("open", result.exceptionOrNull()?.message ?: "Erika 打开失败")
             } else {
-                publish()
+                publish(force = true)
                 if (closed.get()) return@submit
                 initializeControls()
             }
@@ -233,24 +243,29 @@ internal class ErikaPlayerController(
         onState(this, state)
     }
 
-    fun publish() {
+    fun publish(force: Boolean = false) {
         if (closed.get()) return
         val native = engine.state.value
         val tracks = engine.tracks
         val video = engine.diagnostics.value
         val buffers = engine.bufferStats
-        updateMappings(tracks)
-        state = State(
+        val next = State(
             ready = native == ErikaState.Playing || native == ErikaState.Paused || native == ErikaState.Ended,
             playing = native == ErikaState.Playing,
             buffering = buffers.startedAt != null || native == ErikaState.Opening || (!opened && native == ErikaState.Idle),
             ended = native == ErikaState.Ended,
-            positionMs = engine.positionMs(), durationMs = engine.durationMs(),
+            positionMs = engine.positionMs(), positionObserved = opened && engine.positionObserved,
+            durationMs = engine.durationMs(),
             error = native as? ErikaState.Error, probe = engine.probe,
             renderedFrames = video.frames ?: 0L, backpressureDrops = video.backpressureDrops,
             firstFrameAt = video.firstFrameAt, bufferStats = buffers, tracks = tracks, subtitleNotice = subtitleNotice,
         )
-        onState(this, state)
+        next.publishIfChanged(state, force) {
+            updateMappings(it.tracks)
+            state = it
+            onState(this, it)
+        }
+        // A replacement Surface still needs frame-rate matching with an unchanged snapshot.
         if (closed.get() || state.renderedFrames == 0L || state.ended || state.error != null) return
         val surface = attachedSurface?.takeIf { it.isValid } ?: return
         val track = tracks.firstOrNull { it.kind == 0 && it.selected } ?: tracks.singleOrNull { it.kind == 0 }
@@ -260,15 +275,15 @@ internal class ErikaPlayerController(
             matchedFps = fps
         }
     }
-    private fun command(action: () -> Unit) {
-        if (opened) submitCommand(action)
+    private fun command(force: Boolean = false, action: () -> Unit) {
+        if (opened) submitCommand(force, action)
     }
-    private fun submitCommand(action: () -> Unit) {
+    private fun submitCommand(force: Boolean = false, action: () -> Unit) {
         if (closed.get()) return
         io.submit(action) { result ->
             if (result.isFailure) {
                 publishFailure("command", result.exceptionOrNull()?.message ?: "Erika 操作失败")
-            } else if (opened) publish()
+            } else if (opened) publish(force)
         }
     }
     fun play() {
@@ -277,7 +292,7 @@ internal class ErikaPlayerController(
             updateFirstFrameClock()
         }
     }
-    fun pause() { audioFocus.pauseByUser(); updateFirstFrameClock(); command(engine::pause) }
+    fun pause() { audioFocus.pauseByUser(); updateFirstFrameClock(); command(true, engine::pause) }
     fun setVolumePercent(value: Int) { volume = value.coerceIn(0, 100); command { engine.setVolume(if (ducked) volume / 5 else volume) } }
     fun setSpeed(value: Float) { speed = value; command { engine.setPlaybackRate(value) } }
     fun setSubtitleOffset(value: Long) { offset = value; command { engine.setSubtitleDelay(value) } }
@@ -285,17 +300,17 @@ internal class ErikaPlayerController(
     fun setSubtitleScale(value: Float) = submitCommand { engine.setSubtitleScale(value) }
     fun setSubtitleStyle(color: Int, outline: Boolean, position: Float, background: Boolean) =
         submitCommand { engine.setSubtitleStyle(color, outline, position, background) }
-    fun setAudioTrack(index: Int) { requestedAudio = index; audioMapping.playerFor(index)?.let { id -> command { engine.selectAudioTrack(id) } } }
-    fun selectPlayerAudioTrack(id: Int) { requestedAudio = null; command { engine.selectAudioTrack(id.toLong()) } }
+    fun setAudioTrack(index: Int) { requestedAudio = index; audioMapping.playerFor(index)?.let { id -> command(force = true) { engine.selectAudioTrack(id) } } }
+    fun selectPlayerAudioTrack(id: Int) { requestedAudio = null; command(force = true) { engine.selectAudioTrack(id.toLong()) } }
     fun setSubtitleTrack(index: Int) {
         requestedSubtitle = index; subtitlesOff = false
-        subtitleMapping.playerFor(index)?.let { id -> command { engine.selectSubtitleTrack(id) } }
+        subtitleMapping.playerFor(index)?.let { id -> command(force = true) { engine.selectSubtitleTrack(id) } }
     }
-    fun disableSubtitle() { subtitlesOff = true; command { engine.selectSubtitleTrack(-1) } }
+    fun disableSubtitle() { subtitlesOff = true; command(force = true) { engine.selectSubtitleTrack(-1) } }
     fun enableSubtitleAuto() { subtitlesOff = false; requestedSubtitle?.let(::setSubtitleTrack) }
     fun diagnosticLoadIdentity() = LoadIdentity(generation, generation.toLong(), false)
 
-    fun seekTo(positionMs: Long) = command { engine.seekTo(positionMs) }
+    fun seekTo(positionMs: Long) = command(force = true) { engine.seekTo(positionMs) }
     fun durationMs(): Long = engine.durationMs()
     fun observedPositionMs(): Long? = engine.positionMs().takeIf { opened && engine.positionObserved }
     fun attachSurface(surface: Surface, width: Int = 0, height: Int = 0): Boolean {
@@ -332,6 +347,7 @@ internal class ErikaPlayerController(
     fun release(reason: String) {
         if (!closed.compareAndSet(false, true)) return
         engine.onFirstFrame = null
+        engine.onError = null
         firstFrame.complete()
         handler.removeCallbacks(poll)
         lifecycle?.removeObserver(visibilityObserver)

@@ -27,6 +27,7 @@ import com.lumina.tv.player.erika.ErikaStartup
 import com.lumina.tv.player.erika.ErikaOpenProbe
 import com.lumina.tv.player.erika.ErikaRuntimeCache
 import com.lumina.tv.player.erika.ErikaInitialControls
+import com.lumina.tv.player.erika.ErikaPlayerController
 import com.lumina.tv.player.erika.readErikaStutter
 import com.lumina.tv.player.erika.ErikaSubtitleSettings
 import com.lumina.tv.player.erika.STATS_INTERVAL_MS
@@ -51,6 +52,7 @@ internal object ErikaChecks {
         readAhead()
         runtimePrewarm()
         initialControls()
+        stateDelivery()
         startup()
         lifecycle()
         pumps()
@@ -147,6 +149,32 @@ internal object ErikaChecks {
         val startup = ErikaStartup(0)
         startup.observe(ErikaOpenProbe(initControlsMs = 8), 0, null)
         check(startup.json.getLong("initControlsMs") == 8L)
+    }
+
+    private fun stateDelivery() {
+        val track = ErikaEngine.Track(7, 1, false, true, null, null, "aac", 2)
+        val base = ErikaPlayerController.State(tracks = listOf(track))
+        val equal = base.copy(tracks = listOf(track.copy()), bufferStats = base.bufferStats.copy(), probe = base.probe.copy())
+        val delivered = mutableListOf<ErikaPlayerController.State>()
+        var previous = base
+        fun emit(next: ErikaPlayerController.State, force: Boolean = false) {
+            next.publishIfChanged(previous, force) {
+                previous = it
+                delivered += it
+            }
+        }
+        emit(equal)
+        check(delivered.isEmpty())
+        emit(equal, force = true)
+        check(delivered == listOf(equal))
+        val changes = listOf(base.copy(positionObserved = true), base.copy(positionMs = 250), base.copy(positionMs = 500),
+            base.copy(renderedFrames = 1, firstFrameAt = 100), base.copy(tracks = listOf(track.copy(selected = false))),
+            base.copy(bufferStats = ErikaEngine.BufferStats(count = 1)), base.copy(error = ErikaState.Error("failed")))
+        for (state in changes) {
+            emit(state)
+            emit(state.copy())
+        }
+        check(delivered.drop(1) == changes)
     }
 
     private fun startup() {
