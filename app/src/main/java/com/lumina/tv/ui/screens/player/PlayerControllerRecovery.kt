@@ -40,6 +40,7 @@ internal fun PlayerController.requestPlaybackReload(generation: Int, explicitInt
     val retryIntent = explicitIntent ?: playbackReloadIntent(recoveryStartIntent, sample)
     reportStopInAppScope()
     reloadPending = true
+    erikaBackend?.cancelOpen()
     reloadUsesRecoveryAttempt = recovering
     media3LoadGeneration = -1
     pendingStartIntent = retryIntent

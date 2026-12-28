@@ -164,6 +164,16 @@ class EmbyClient(
         .retryOnConnectionFailure(true)
         .build()
 
+    // Keep optional detail work out of PlaybackInfo's per-host queue. Inherit authentication,
+    // cancellation and deadlines, including child requests made by the recommendation loader.
+    private object DetailExtras : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+        object Key : kotlin.coroutines.CoroutineContext.Key<DetailExtras>
+    }
+    private val detailHttp by lazy {
+        http.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 2 })
+            .connectionPool(okhttp3.ConnectionPool()).build()
+    }
+    internal suspend fun <T> detailExtras(block: suspend () -> T): T = withContext(DetailExtras) { block() }
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val progressScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val progressOutbox = progressQueue ?: ProgressQueue()
@@ -278,13 +288,14 @@ class EmbyClient(
     }
 
     private suspend fun <T : Any> requestJson(request: Request, retryIo: Boolean, retryRateLimit: Boolean, decode: (String) -> T): T {
+        val transport = if (currentCoroutineContext()[DetailExtras.Key] != null) detailHttp else http
         var attempts = 0
         var rateLimitRetries = 0
         while (true) {
             currentCoroutineContext().ensureActive()
             try {
                 var retryDelay: Long? = null
-                val result = http.readCancellable(request) { response ->
+                val result = transport.readCancellable(request) { response ->
                     if (response.code == 429 && retryRateLimit && rateLimitRetries == 0) {
                         retryDelay = retryAfterMillis(response.header("Retry-After"), response.header("Date"))
                     }
@@ -617,7 +628,7 @@ class EmbyClient(
                 .url(url("/Items/$itemId/LocalTrailers"))
                 .header("X-Emby-Authorization", authHeader())
                 .build()
-            http.readCancellable(request) { response ->
+            detailHttp.readCancellable(request) { response ->
                 if (!response.isSuccessful) throw EmbyException("HTTP ${response.code}")
                 val trailers = JSONArray(response.body?.string().orEmpty())
                 (0 until trailers.length()).mapNotNull { index ->

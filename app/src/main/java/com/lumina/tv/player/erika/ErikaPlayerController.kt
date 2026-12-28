@@ -223,7 +223,9 @@ internal class ErikaPlayerController(
         openStartedAt = SystemClock.elapsedRealtime()
         handler.post(poll)
         io.submit({ engine.open(url, headers, startPositionMs, lowReadAhead) }) { result ->
-            opened = result.getOrDefault(false)
+            val outcome = erikaOpenOutcome(result.getOrDefault(false), engine.openCancelled)
+            if (outcome == ErikaOpenOutcome.CANCELLED) return@submit
+            opened = outcome == ErikaOpenOutcome.OPENED
             if (!opened) {
                 publishFailure("open", result.exceptionOrNull()?.message ?: "Erika 打开失败")
             } else {
@@ -234,7 +236,7 @@ internal class ErikaPlayerController(
         }
     }
     private fun publishFailure(operation: String, message: String) {
-        if (closed.get()) return
+        if (closed.get() || engine.openCancelled) return
         val error = engine.lastError ?: ErikaNative.captureError(message).let {
             ErikaState.Error("Erika $operation failed", operation = operation, rawMessage = it.message, httpStatus = it.httpStatus)
         }
@@ -244,7 +246,7 @@ internal class ErikaPlayerController(
     }
 
     fun publish(force: Boolean = false) {
-        if (closed.get()) return
+        if (closed.get() || engine.openCancelled) return
         val native = engine.state.value
         val tracks = engine.tracks
         val video = engine.diagnostics.value
@@ -344,8 +346,12 @@ internal class ErikaPlayerController(
         matchedFps = null
         if (engine.acceptingCommands) engine.setSurface(null)
     }
+    fun cancelOpen() {
+        if (!opened) engine.cancelOpen()
+    }
     fun release(reason: String) {
         if (!closed.compareAndSet(false, true)) return
+        cancelOpen()
         engine.onFirstFrame = null
         engine.onError = null
         firstFrame.complete()

@@ -136,6 +136,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
                     .put("readyToFirstFrameMs", (firstFrameAt - readyAt).coerceAtLeast(0L))
                 playbackDiagnostics.identity?.let { playbackDiagnostics.firstFrame(it, now,
                     if (audioOnly) "Erika.audio-only READY" else "Erika.rendered_video_frames") }
+                startRangeProbe(target, generation)
             } else {
                 startup.observe(state.probe, owner.openStartedAt, readyAt.takeIf { it > 0 })
             }

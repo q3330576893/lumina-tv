@@ -10,6 +10,7 @@ import com.lumina.tv.data.isNativeTransportHeader
 import com.lumina.tv.player.PendingSeekConfirmation
 import com.sun.jna.JNIEnv
 import com.sun.jna.Pointer
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,6 +86,12 @@ class ErikaEngine(context: Context) {
     private val stats by lazy { ErikaNative.PresenterStats() }
 
     private val submissionLock = Any()
+    private val coldOpen = ErikaOpenCancellation<Pointer> { interrupt ->
+        // Neither the UI nor the serial command queue should wait inside the interrupt ABI.
+        com.lumina.tv.AppRuntime.appScope.launch { interrupt() }
+    }
+    internal val openCancelled get() = coldOpen.cancelled
+    fun cancelOpen() = coldOpen.cancel()
     @Volatile private var lifecycle = ErikaLifecycle.ACTIVE
     internal val acceptingCommands get() = lifecycle.acceptsCommands
     private var releaseTask: FutureTask<Unit>? = null
@@ -193,10 +200,15 @@ class ErikaEngine(context: Context) {
     }
 
     private fun updateVideoStats(handle: Pointer) {
+        val now = SystemClock.elapsedRealtime()
+        // The stats path can win the first-frame race too. Notify before optional 1 Hz JSON work.
+        val sample = videoStats.value
+        if (sample.startsVideo(stats.rendered_video_frames)) {
+            publishVideoStats(sample.copy(frames = stats.rendered_video_frames), now, "stats")
+        }
         val previous = videoStats.value
         var decoder = previous.decoder
         var renderer = previous.renderer
-        val now = SystemClock.elapsedRealtime()
         if (now >= nextDiagnosticsAt) {
             nextDiagnosticsAt = now + DIAGNOSTICS_INTERVAL_MS
             // Optional ABI. Never let a missing symbol or malformed snapshot fail playback.
@@ -234,6 +246,7 @@ class ErikaEngine(context: Context) {
 
     /** Only the synchronous native network probe gets the longer deadline. */
     fun open(url: String, headers: Map<String, String>, startPositionMs: Long, lowReadAhead: Boolean = false): Boolean {
+        if (openCancelled) return false
         val requestHeaders = if (headers.keys.any(::isNativeTransportHeader)) {
             headers.filterKeys { !isNativeTransportHeader(it) }
         } else headers
@@ -259,7 +272,7 @@ class ErikaEngine(context: Context) {
             captureOutputStatus(handle)
             acceptingCommands && lastError == null
         }
-        if (!attached) return false
+        if (!attached || openCancelled) return false
         val accepted = onWorker(false, "open") {
             require(url.isNotBlank() && '\u0000' !in url) { "Media URL is empty or contains NUL" }
             requestHeaders.forEach { (name, value) ->
@@ -271,13 +284,25 @@ class ErikaEngine(context: Context) {
             }
             val handle = checkNotNull(presenter)
             ErikaNative.OpenRequest(requestHeaders, micros(startPositionMs), lowReadAhead).use { request ->
-                probe = probe.copy(openAtMs = SystemClock.elapsedRealtime(), readAheadBytes = request.options.http_read_ahead_bytes)
-                val status = native().erika_presenter_open_with_options(handle, url, request.options)
-                probe = probe.copy(openReturnedAtMs = SystemClock.elapsedRealtime())
-                checkStatus(status, "open")
+                val library = native()
+                coldOpen.open(create = {
+                    if (url.startsWith("https://", true) || url.startsWith("http://", true)) {
+                        runCatching { library.erika_cold_open_cancellation_create() }.getOrNull()
+                    } else null
+                }, interrupt = library::erika_cold_open_cancellation_interrupt,
+                    release = library::erika_cold_open_cancellation_release) network@ { ticket ->
+                    if (!acceptingCommands) return@network false
+                    probe = probe.copy(openAtMs = SystemClock.elapsedRealtime(), readAheadBytes = request.options.http_read_ahead_bytes)
+                    val status = if (ticket != null) {
+                        library.erika_presenter_open_with_options_cancellable(handle, url, request.options, ticket)
+                    } else library.erika_presenter_open_with_options(handle, url, request.options)
+                    probe = probe.copy(openReturnedAtMs = SystemClock.elapsedRealtime())
+                    // Read the thread-local error before releasing the ticket. Panic always quarantines.
+                    if (openCancelled && status != ErikaNative.PANIC) false else checkStatus(status, "open")
+                }
             }
         }
-        if (!accepted) return false
+        if (!accepted || openCancelled) return false
         val drained = onWorker(false, "drainEvents") {
             // The next command always enumerates tracks, even without a track event.
             drainEvents(refreshOnChange = false)
@@ -505,6 +530,7 @@ class ErikaEngine(context: Context) {
         }
 
     fun release() {
+        cancelOpen()
         await(enqueueRelease(), Unit, "release", cleanup = true)
         // LoadScopedIo treats a normal return as permission to start the next decoder.
         check(lifecycle.canRetire) { "Erika destruction is incomplete" }
@@ -825,6 +851,7 @@ class ErikaEngine(context: Context) {
                 fail(message, timedOut)
             }
             if (!cleanup) {
+                if (operation == "open") coldOpen.interrupt()
                 task.cancel(false)
                 enqueueRelease()
             }

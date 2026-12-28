@@ -60,6 +60,10 @@ internal object ErikaNative {
         fun erika_presenter_create(): Pointer?
         fun erika_presenter_destroy(handle: Pointer)
         fun erika_presenter_open_with_options(handle: Pointer, uri: String, options: OpenOptions): Int
+        fun erika_cold_open_cancellation_create(): Pointer?
+        fun erika_cold_open_cancellation_interrupt(ticket: Pointer)
+        fun erika_cold_open_cancellation_release(ticket: Pointer)
+        fun erika_presenter_open_with_options_cancellable(handle: Pointer, uri: String, options: OpenOptions, ticket: Pointer): Int
         fun erika_presenter_play(handle: Pointer): Int
         fun erika_presenter_pause(handle: Pointer): Int
         fun erika_presenter_seek(handle: Pointer, positionMicros: Long): Int

@@ -150,6 +150,7 @@ internal fun PlayerController.switchEpisode(next: MediaItem, reportStop: Boolean
     detachPlaybackAnalytics(media3Player)
     cancelCreditsCountdown("episode-switch")
     sessionGeneration++
+    erikaBackend?.cancelOpen()
     loadJob?.cancel()
     rangeProbeJob?.cancel()
     audioRecoveryJob?.cancel()

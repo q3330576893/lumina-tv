@@ -28,6 +28,9 @@ import com.lumina.tv.player.erika.ErikaOpenProbe
 import com.lumina.tv.player.erika.ErikaRuntimeCache
 import com.lumina.tv.player.erika.ErikaInitialControls
 import com.lumina.tv.player.erika.ErikaPlayerController
+import com.lumina.tv.player.erika.ErikaOpenCancellation
+import com.lumina.tv.player.erika.ErikaOpenOutcome
+import com.lumina.tv.player.erika.erikaOpenOutcome
 import com.lumina.tv.player.erika.readErikaStutter
 import com.lumina.tv.player.erika.ErikaSubtitleSettings
 import com.lumina.tv.player.erika.STATS_INTERVAL_MS
@@ -44,6 +47,9 @@ import com.lumina.tv.player.erika.erikaSubtitleFontSize
 import com.lumina.tv.player.erika.erikaTimeoutMs
 import com.lumina.tv.player.erika.sanitizeErikaError
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import org.json.JSONObject
 
@@ -53,6 +59,7 @@ internal object ErikaChecks {
         runtimePrewarm()
         initialControls()
         stateDelivery()
+        coldOpenCancellation()
         startup()
         lifecycle()
         pumps()
@@ -175,6 +182,74 @@ internal object ErikaChecks {
             emit(state.copy())
         }
         check(delivered.drop(1) == changes)
+    }
+
+    private fun coldOpenCancellation() {
+        val before = ErikaOpenCancellation<Int> { it() }
+        before.cancel()
+        check(!before.open({ error("cancelled before create") }, {}, {}) { true })
+        val during = ErikaOpenCancellation<Int> { it() }
+        var releases = 0
+        check(!during.open({ during.cancel(); 1 }, {}, { releases++ }) { error("cancelled during create") })
+        check(releases == 1)
+        val queued = mutableListOf<() -> Unit>()
+        val late = ErikaOpenCancellation<Int> { queued += it }
+        var interrupts = 0
+        check(late.open({ 2 }, { interrupts++ }, { releases++ }) {
+            late.interrupt()
+            true
+        })
+        late.interrupt()
+        queued.single().invoke()
+        check(interrupts == 0 && releases == 2)
+        check(erikaOpenOutcome(true, late.cancelled) == ErikaOpenOutcome.OPENED)
+
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            for (timeout in listOf(false, true)) {
+                val events = java.util.concurrent.CopyOnWriteArrayList<String>()
+                val entered = CountDownLatch(1)
+                val interrupting = CountDownLatch(1)
+                val returning = CountDownLatch(1)
+                val resume = CountDownLatch(1)
+                val cancellation = ErikaOpenCancellation<Int> { action -> pool.execute { action() } }
+                val work = pool.submit<Boolean> {
+                    cancellation.open({ events.add("create"); 7 }, {
+                        events += "interrupt-$it"
+                        interrupting.countDown()
+                        resume.await(5, TimeUnit.SECONDS)
+                        events += "interrupt-return"
+                    }, { events += "release-$it" }) {
+                        events += "open-$it"
+                        entered.countDown()
+                        check(interrupting.await(5, TimeUnit.SECONDS))
+                        events += "open-return"
+                        returning.countDown()
+                        false
+                    }
+                }
+                check(entered.await(5, TimeUnit.SECONDS))
+                repeat(2) { if (timeout) cancellation.interrupt() else cancellation.cancel() }
+                check(returning.await(5, TimeUnit.SECONDS))
+                check(!work.isDone && events.none { it.startsWith("release") })
+                resume.countDown()
+                val accepted = work.get(5, TimeUnit.SECONDS)
+                cancellation.interrupt()
+                check(events == listOf("create", "open-7", "interrupt-7", "open-return", "interrupt-return", "release-7"))
+                val outcome = erikaOpenOutcome(accepted, cancellation.cancelled)
+                check(outcome == if (timeout) ErikaOpenOutcome.FAILED else ErikaOpenOutcome.CANCELLED)
+                if (timeout) {
+                    check(erikaTimeoutMs("open") == 12_000L)
+                    check(classifyErikaFailure(ErikaStage.OPEN, "Erika native timeout operation=open timeoutMs=12000")
+                        .kind == ErikaFailureKind.TIMEOUT)
+                }
+            }
+        } finally {
+            pool.shutdownNow()
+        }
+        val thrown = ErikaOpenCancellation<Int> { it() }
+        check(runCatching { thrown.open({ 3 }, {}, { releases++ }) { error("failure") } }.isFailure)
+        check(releases == 3)
     }
 
     private fun startup() {
@@ -434,6 +509,12 @@ internal object ErikaChecks {
         val src = File(if (File("src").exists()) "src/main/java/com/lumina/tv" else "app/src/main/java/com/lumina/tv")
         val engine = src.resolve("player/erika/ErikaEngine.kt").readText()
         val native = src.resolve("player/erika/ErikaNative.kt").readText()
+        val methods = Regex("fun (erika_\\w+)\\(").findAll(native.substringAfter("interface Api : Library {")
+            .substringBefore("interface AndroidApi")).map { it.groupValues[1] }.toList()
+        val script = File(if (File("src").exists()) "../scripts" else "scripts", "check_release_artifact.py").readText()
+        check(methods.distinct().size == 32 && "len(set(methods)) == ${methods.size}" in script)
+        check(methods.containsAll(listOf("erika_cold_open_cancellation_create", "erika_cold_open_cancellation_interrupt",
+            "erika_cold_open_cancellation_release", "erika_presenter_open_with_options_cancellable")))
         val open = native.substringAfter("class OpenRequest(").substringBefore("options.write()")
         check("lowReadAhead: Boolean = false" in open && "options.http_read_ahead_bytes = erikaReadAheadBytes(lowReadAhead)" in open)
         check("options.http_back_buffer_bytes =" !in open && "OpenOptions().checkLayout()" in native)
@@ -442,6 +523,10 @@ internal object ErikaChecks {
         val surface = src.resolve("ui/screens/player/PlayerSurface.kt").readText()
         check("PlayerView(ctx)" in surface.substringAfter("if (activeEngine == \"media3\" && exo != null) AndroidView(", ""))
         val source = src.resolve("ui/screens/player/PlayerControllerSource.kt").readText()
+        val erika = src.resolve("ui/screens/player/PlayerControllerErika.kt").readText()
+        check("startRangeProbe(target, generation)" !in source.substringAfter("fun PlayerController.loadSource(")
+            .substringBefore("openErika(target, generation, startup)"))
+        check("startRangeProbe(target, generation)" in erika.substringAfter("owner.firstFrame.complete()", ""))
         val media3 = source.substringAfter("openErika(target, generation, startup)", "").substringAfter("} else {", "")
         val setup = listOf("PlaybackCache.setLimit(cacheLimit)", "val observedClient", "OkHttpDataSource.Factory(observedClient)",
             "PlaybackCache.mediaKey(", "val targetCacheFactory", "val subs =", "val subtitleHttpFactory", "createMedia3Player(")
@@ -460,6 +545,10 @@ internal object ErikaChecks {
         check("if (headers.isNotEmpty())" in native && "var headers: Pointer? = null" in native)
         check("erika_last_error_message()" in native && "api.erika_string_free(pointer)" in native)
         val backend = src.resolve("player/erika/ErikaPlayerController.kt").readText()
+        check("if (outcome == ErikaOpenOutcome.CANCELLED) return@submit" in backend.substringBefore("publishFailure(\"open\""))
+        val release = backend.substringAfter("fun release(reason: String)")
+        check("cancelOpen()" in release && release.indexOf("cancelOpen()") < release.indexOf("io.retire"))
+        check("if (operation == \"open\") coldOpen.interrupt()" in engine)
         val opening = engine.substringAfter("fun open(").substringBefore("fun play()")
         check("drainEvents(refreshOnChange = false)" in opening && opening.split("refreshTracks()").size == 2)
         val init = backend.substringAfter("private fun initializeControls()").substringBefore("private fun downloadSubtitles()")

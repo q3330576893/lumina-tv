@@ -782,7 +782,7 @@ fun DetailScreen(
         similarLoading = true
         val startedAt = System.currentTimeMillis()
         try {
-            val result = loadDetailRecommendations(c, id, current)
+            val result = c.detailExtras { loadDetailRecommendations(c, id, current) }
             if (accountScope != null && recommendationRevision == DetailRecommendationCache.revision(accountScope)) similar = result
             PageLog.add("detailLoad id=$id stage=similar ms=${System.currentTimeMillis() - startedAt}")
         } finally { similarLoading = false }
@@ -823,7 +823,7 @@ fun DetailScreen(
         metadataItem = null
         val current = item ?: return@LaunchedEffect
         metadataItem = resolveTmdbMetadataItem(current) { seriesId ->
-            LibraryCache.detail(seriesId)?.item ?: client?.getItem(seriesId)
+            LibraryCache.detail(seriesId)?.item ?: client?.let { c -> c.detailExtras { c.getItem(seriesId) } }
         }
     }
 
@@ -931,7 +931,7 @@ fun DetailScreen(
         if (detailPreviewRetry == 0) detailPreviewFailure = null
         val previewItem = when (current.type) {
             "Series" -> firstPreviewEpisode ?: if (seasonKey == null) {
-                catchingRequest { c.getEpisodes(current.id, null).firstOrNull() }.getOrNull()
+                catchingRequest { c.detailExtras { c.getEpisodes(current.id, null).firstOrNull() } }.getOrNull()
             } else null
             else -> current
         } ?: run {
@@ -949,7 +949,7 @@ fun DetailScreen(
             }
             previewMovieSource
         } else {
-            catchingRequest { c.getMediaSources(sourceItem.id) }.getOrDefault(emptyList())
+            catchingRequest { c.detailExtras { c.getMediaSources(sourceItem.id) } }.getOrDefault(emptyList())
                 .firstOrNull { source -> source.streams.any { it.type == "Video" } }
         }
         if (previewSource == null && sourceItem.id == current.id && sourcesLoading) {
@@ -983,12 +983,14 @@ fun DetailScreen(
         }
         if (failedAt != null) failedDetailBackgroundKeys.remove(detailPreviewFailureKey)
         val resolution = catchingRequest {
-            c.resolveDetailPreviewUrl(
-                sourceItem.id,
-                resolvedPreviewSource.id,
-                backgroundMode,
-                fromStage = detailPreviewFromStage,
-            )
+            c.detailExtras {
+                c.resolveDetailPreviewUrl(
+                    sourceItem.id,
+                    resolvedPreviewSource.id,
+                    backgroundMode,
+                    fromStage = detailPreviewFromStage,
+                )
+            }
         }.getOrNull()
         detailPreviewFailures = (detailPreviewFailures + resolution?.failures.orEmpty()).distinct()
         if (backgroundMode != "720p" && resolution?.failures.orEmpty().any { it == "hls:not-m3u8" }) {
@@ -1088,7 +1090,7 @@ fun DetailScreen(
     LaunchedEffect(id, item) {
         val current = item ?: return@LaunchedEffect
         if (current.people.isNotEmpty()) return@LaunchedEffect
-        val extra = catchingRequest { client?.getItemPeople(id) }.getOrNull().orEmpty()
+        val extra = catchingRequest { client?.let { c -> c.detailExtras { c.getItemPeople(id) } } }.getOrNull().orEmpty()
         if (extra.isNotEmpty()) item = current.copy(people = extra)
     }
 

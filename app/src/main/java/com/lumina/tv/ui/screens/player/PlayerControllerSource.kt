@@ -1,6 +1,7 @@
 package com.lumina.tv.ui.screens.player
 
 import com.lumina.tv.data.EmbyException
+import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.LuminaUserAgent
 import com.lumina.tv.data.logSourceUserAgent
 import com.lumina.tv.data.sourceUserAgent
@@ -70,6 +71,28 @@ private data class PlaybackCapabilities(
     val erikaUnavailable: String?,
 )
 
+internal fun PlayerController.startRangeProbe(target: EmbyClient.PlaybackTarget, generation: Int) {
+    val c = client ?: return
+    if (!isCurrentLoad(generation) || reloadPending || currentTarget !== target) return
+    val details = loadDetails
+    rangeProbeJob = launchLoadWork {
+        val probeResult = try {
+            withContext(Dispatchers.IO) {
+                PlaybackRangeProbe.probe(target.url, target.headers, c.playbackHttpClient)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            JSONObject().put("error", failure.javaClass.simpleName)
+        }
+        if (isCurrentLoad(generation) && !reloadPending && currentTarget === target) {
+            details.rangeProbeDiagnostics = probeResult
+            phaseTimes.put("rangeProbe", probeResult)
+            PageLog.add("rangeProbe gen=$generation engine=$activeEngine status=${probeResult.optInt("status", -1)}")
+        }
+    }
+}
+
 internal fun PlayerController.loadSource(
     forceTranscode: Boolean,
     sourceId: String? = currentSourceId,
@@ -120,6 +143,7 @@ internal fun PlayerController.loadSource(
     speedState = speedState.forNewLoad()
     loadJob?.cancel()
     rangeProbeJob?.cancel()
+    rangeProbeJob = null
     loadWorkJob.cancel()
     loadWorkJob = SupervisorJob(instanceJob)
     val generation = loadCoordinator.beginLoad(sourceId)
@@ -292,16 +316,6 @@ internal fun PlayerController.loadSource(
             val hlsRemuxTried = targetIsHls && target.mode != PlaybackMode.Transcode
             phaseTimes.put("hlsRemuxTried", hlsRemuxTried)
             if (target.mode == PlaybackMode.Transcode) transcodeFallbackTried = true
-            rangeProbeJob = launchLoadWork launch@ {
-                val probeResult = runCatching { withContext(Dispatchers.IO) {
-                    PlaybackRangeProbe.probe(resolvedTarget.url, target.headers, c.playbackHttpClient)
-                } }
-                    .getOrElse { JSONObject().put("error", it.javaClass.simpleName) }
-                if (isCurrentLoad(generation) && currentTarget === target) {
-                    details.rangeProbeDiagnostics = probeResult
-                    phaseTimes.put("rangeProbe", probeResult)
-                }
-            }
             if (!isCurrentLoad(generation)) return@launch
             val defaultAudio = target.source.audioStreams.firstOrNull { it.index == target.audioStreamIndex }
                 ?: target.source?.audioStreams?.firstOrNull()
@@ -400,8 +414,11 @@ internal fun PlayerController.loadSource(
             currentResolution = target.source?.resolution
                 ?: if (target.direct) null else "转码"
             if (activeEngine == "erika") {
+                phaseTimes.put("rangeProbe", JSONObject().put("state", "deferred"))
+                PageLog.add("rangeProbe gen=$generation engine=erika deferred=firstFrame")
                 openErika(target, generation, startup)
             } else {
+                startRangeProbe(target, generation)
                 val cacheLimit = AppRuntime.prefs?.playbackCacheBytes ?: 512L * 1024L * 1024L
                 val (upstreamFactory, cacheFactory, customKey) = withContext(Dispatchers.IO) {
                     PlaybackCache.setLimit(cacheLimit)
