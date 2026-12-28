@@ -25,6 +25,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.PlaybackCache
 import com.lumina.tv.data.PlaybackMode
+import com.lumina.tv.data.PlaybackRequestKey
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.DeviceCodecCapabilities
 import com.lumina.tv.player.PlaybackLoadDetails
@@ -51,6 +52,8 @@ import com.lumina.tv.player.TrackMappingContext
 import com.lumina.tv.player.preferredAudioStream
 import com.lumina.tv.diag.PageLog
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
@@ -60,13 +63,19 @@ import com.lumina.tv.ui.screens.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
+private data class PlaybackCapabilities(
+    val audio: AudioSupport,
+    val displayHdr: IntArray?,
+    val dolbyVision: Boolean,
+    val erikaUnavailable: String?,
+)
+
 internal fun PlayerController.loadSource(
     forceTranscode: Boolean,
     sourceId: String? = currentSourceId,
     audioStreamIndex: Int? = playbackSource?.takeIf { it.id == sourceId }?.let { source ->
         pendingManualAudio?.takeIf { matchesCurrentManual(it, source) &&
             sameTrackMemoryIdentity(it.identity, trackMemoryIdentity(source, "Audio")) }?.index
-            ?: AppRuntime.prefs?.audioTrackFor(item.id, source)
     },
 ) {
     val exo = media3Player
@@ -198,23 +207,36 @@ internal fun PlayerController.loadSource(
             val maxStreamingBitrate = AppRuntime.prefs?.maxStreamingBitrate ?: 120_000_000L
             val strategy = AppRuntime.prefs?.sourceStrategy ?: com.lumina.tv.data.SourceStrategy()
             val prepStart = SystemClock.elapsedRealtime()
-            val preparedTracks = c.preparePlaybackTracks(item.id, sourceId, audioStreamIndex, strategy,
-                audioForPreparation, subtitleForPreparation)
+            val initialVariant = loadCoordinator.requestVariant
+            val request = PlaybackRequestKey(item.id, forceTranscode, sourceId, audioStreamIndex,
+                forceDirectNext, maxStreamingBitrate, strategy, loadIntent, resumePosition, manualAudioStreamSelection,
+                initialVariant.removeSubtitleParams, initialVariant.preferDirectStreamUrl)
+            val preparation = c.preparePlaybackStart(request, audioForPreparation, subtitleForPreparation,
+                initialLoad = previousGeneration == 0)
+            val preparedTracks = preparation.tracks
             val prepMs = SystemClock.elapsedRealtime() - prepStart
             if (!isCurrentLoad(generation) || reloadPending || !loadCoordinator.resolveSource(generation, preparedTracks.source.id)) return@launch
+            if (previousGeneration == 0) subtitlePreference = preparedTracks.intent.subtitlePreference
             details.bindSource(preparedTracks.source.id)
             erikaFallbacks.restore(phaseTimes, preparedTracks.source.id)
             if (client === c && AppRuntime.client === c && preparedTracks.availableSources.isNotEmpty()) {
                 mediaSources = preparedTracks.availableSources
             }
             val requestVariant = loadCoordinator.requestVariant
-            val cachedTarget = if (requestVariant.stage == 0) c.cachedPlaybackTarget(item.id, forceTranscode, sourceId, preparedTracks.intent.audioIndex, forceDirectNext, maxStreamingBitrate, strategy,
-                loadIntent, resumePosition, manualAudioStreamSelection, trackIntent = preparedTracks.intent)
-                else null
+            val cachedTarget = if (requestVariant.stage == 0) withContext(Dispatchers.IO) {
+                c.cachedPlaybackTarget(request.itemId, forceTranscode, sourceId, preparedTracks.intent.audioIndex,
+                    request.forceDirect, maxStreamingBitrate, strategy, loadIntent, resumePosition,
+                    request.manualAudioSelection, trackIntent = preparedTracks.intent)
+            } else null
+            if (!isCurrentLoad(generation) || reloadPending) return@launch
             if (requestVariant.stage != 0) PageLog.add("prewarm miss nextId=${item.id} reason=fallback_request")
             startup.preparation(prepMs, cachedTarget != null)
             val resolveStart = SystemClock.elapsedRealtime()
-            val resolvedTarget = cachedTarget ?: c.resolvePlayback(
+            val joined = if (cachedTarget == null && requestVariant == initialVariant &&
+                request.forceDirect == forceDirectNext && request.manualAudioSelection == manualAudioStreamSelection)
+                preparation.awaitTarget() else null
+            if (!isCurrentLoad(generation) || reloadPending) return@launch
+            val resolvedTarget = cachedTarget ?: joined ?: c.resolvePlayback(
                     item, forceTranscode, sourceId, loadIntent, preparedTracks.intent.audioIndex,
                     forceDirect = forceDirectNext,
                     removeSubtitleParams = requestVariant.removeSubtitleParams,
@@ -226,13 +248,20 @@ internal fun PlayerController.loadSource(
                     playbackInfoCapture = details.playbackInfoCapture,
                 )
             startup.resolved(SystemClock.elapsedRealtime() - resolveStart)
+            startup.json.put("probeReused", preparedTracks.reusedProbe).put("negotiationJoined", joined != null)
             logSourceUserAgent(resolvedTarget.headers)
             if (!isCurrentLoad(generation)) { PageLog.add("stale callback dropped gen=$generation/cur=$sessionGeneration"); return@launch }
             if (reloadPending || !loadCoordinator.resolveSource(generation, resolvedTarget.source.id)) return@launch
             val targetIsHls = resolvedTarget.url.contains(".m3u8", ignoreCase = true)
             // Keep the original URL. Measurements must not mutate the cached negotiation.
-            val target = resolvedTarget.copy(
-                negotiationDiagnostics = JSONObject(resolvedTarget.negotiationDiagnostics.toString()))
+            val copyStart = SystemClock.elapsedRealtime()
+            val target = withContext(Dispatchers.IO) {
+                resolvedTarget.copy(negotiationDiagnostics = runCatching {
+                    JSONObject(resolvedTarget.negotiationDiagnostics.toString())
+                }.getOrDefault(JSONObject()))
+            }
+            if (!isCurrentLoad(generation) || reloadPending) return@launch
+            startup.json.put("diagnosticCopyMs", SystemClock.elapsedRealtime() - copyStart)
             phaseTimes.put("compatMappingMs", android.os.SystemClock.elapsedRealtime() - playStartAt)
             details.acceptTarget(target)
             currentTarget = target
@@ -264,7 +293,9 @@ internal fun PlayerController.loadSource(
             phaseTimes.put("hlsRemuxTried", hlsRemuxTried)
             if (target.mode == PlaybackMode.Transcode) transcodeFallbackTried = true
             rangeProbeJob = launchLoadWork launch@ {
-                val probeResult = runCatching { PlaybackRangeProbe.probe(resolvedTarget.url, target.headers, c.playbackHttpClient) }
+                val probeResult = runCatching { withContext(Dispatchers.IO) {
+                    PlaybackRangeProbe.probe(resolvedTarget.url, target.headers, c.playbackHttpClient)
+                } }
                     .getOrElse { JSONObject().put("error", it.javaClass.simpleName) }
                 if (isCurrentLoad(generation) && currentTarget === target) {
                     details.rangeProbeDiagnostics = probeResult
@@ -277,10 +308,17 @@ internal fun PlayerController.loadSource(
             val audioCodec = listOfNotNull(defaultAudio?.codec, defaultAudio?.profile).joinToString(" ").lowercase()
             val codecMime = audioMime(audioCodec)
             val audioEncoding = AudioCodecMatrix.encoding(codecMime, audioCodec)
-            audioSupport = AudioCodecMatrix.support(
-                context, audioEncoding, defaultAudio?.channels ?: 2, defaultAudio?.sampleRate ?: 0, audioCaps,
-                codecMime,
-            )
+            val capabilityStart = SystemClock.elapsedRealtime()
+            val caps = audioCaps
+            val (support, displayHdrTypes, dvCapability, unavailable) = withContext(Dispatchers.IO) {
+                PlaybackCapabilities(AudioCodecMatrix.support(context, audioEncoding, defaultAudio?.channels ?: 2,
+                    defaultAudio?.sampleRate ?: 0, caps, codecMime),
+                    readDisplayHdrTypes(context), DeviceCodecCapabilities.supportsDolbyVision,
+                    erikaUnavailableReason(context, target.source))
+            }
+            if (!isCurrentLoad(generation) || reloadPending) return@launch
+            startup.json.put("capabilityMs", SystemClock.elapsedRealtime() - capabilityStart)
+            audioSupport = support
             val videoStreamForDv = target.source?.streams?.firstOrNull { it.type == "Video" }
             val rangeType = videoStreamForDv?.videoRangeType.orEmpty().uppercase()
             val isDolbyVision = rangeType.contains("DOVI") || videoStreamForDv?.dvProfile != null
@@ -297,15 +335,13 @@ internal fun PlayerController.loadSource(
                 target.playMethod.equals("DirectStream", true) -> PlaybackDelivery.DIRECT_STREAM
                 else -> PlaybackDelivery.DIRECT_PLAY
             }, plannedAudio, audioDecodeMode, badHttpFallbackStage)
-            val displayHdrTypes = readDisplayHdrTypes(context)
             val contentHdr = rangeType.takeUnless { isDolbyVision }
             val isHdr = rangeType.contains("HDR") || rangeType.contains("HLG")
-            val dvCapability = DeviceCodecCapabilities.supportsDolbyVision
             val hdrCapability = isHdr && supportsContentHdr(displayHdrTypes, rangeType) == true
             val preference = AppRuntime.prefs?.playerEngine ?: "auto"
             val fallback = erikaFallbacks[sourceKey]
             erikaFallbacks.restore(phaseTimes, sourceKey)
-            val erikaUnavailable = fallback?.reason ?: erikaUnavailableReason(context, target.source)
+            val erikaUnavailable = fallback?.reason ?: unavailable
             val explicitErika = (enginePinned ?: preference) == "erika" && erikaUnavailable == null
             val selectedEngine = selectPlaybackEngine(preference, enginePinned, path, pathFailures, erikaUnavailable == null)
             if ((enginePinned ?: preference) == "erika" && erikaUnavailable != null && fallback == null) {
@@ -339,18 +375,18 @@ internal fun PlayerController.loadSource(
             val videoResolution = video?.let { stream ->
                 if (stream.width != null && stream.height != null) "${stream.width}x${stream.height}" else null
             } ?: target.source?.resolution
-            PageLog.add("engineDecision codec=${video?.codec} res=$videoResolution dvProfile=${video?.dvProfile} dvRange=${video?.videoRangeType} hwDv=${DeviceCodecCapabilities.supportsDolbyVision} engine=$selectedEngine")
+            PageLog.add("engineDecision codec=${video?.codec} res=$videoResolution dvProfile=${video?.dvProfile} dvRange=${video?.videoRangeType} hwDv=$dvCapability engine=$selectedEngine")
             phaseTimes.put("engineDecision", JSONObject()
                 .put("codec", video?.codec ?: JSONObject.NULL)
                 .put("resolution", videoResolution ?: JSONObject.NULL)
                 .put("dvProfile", video?.dvProfile ?: JSONObject.NULL)
                 .put("videoRange", video?.videoRangeType ?: JSONObject.NULL)
-                .put("hwDv", DeviceCodecCapabilities.supportsDolbyVision)
+                .put("hwDv", dvCapability)
                 .put("displayHdr", displayHdrDiagnostic(displayHdrTypes)?.let(::JSONArray) ?: JSONObject.NULL)
                 .put("dvProfile7", isDvP7)
                 .put("displaySupportsContentHdr", contentHdr?.let { supportsContentHdr(displayHdrTypes, it) } ?: JSONObject.NULL)
                 .put("engine", selectedEngine))
-            if (isDolbyVision && !isDvP7 && !DeviceCodecCapabilities.supportsDolbyVision) {
+            if (isDolbyVision && !isDvP7 && !dvCapability) {
                 dvDecoderPath = "hevc-fallback"
             }
             if (fallback == null && audioCodec.isNotBlank() && audioSupport == AudioSupport.UNSUPPORTED && !softDecodeNoticeShown) {
@@ -363,29 +399,29 @@ internal fun PlayerController.loadSource(
             bindAudioOutput(target.source?.id ?: sourceId, null, selectedEngine, generation)
             currentResolution = target.source?.resolution
                 ?: if (target.direct) null else "转码"
-            val cacheLimit = AppRuntime.prefs?.playbackCacheBytes ?: 512L * 1024L * 1024L
-            PlaybackCache.setLimit(cacheLimit)
-            val observedClient = c.playbackHttpClient.newBuilder().eventListenerFactory(playbackHttpTrace).build()
-            val upstreamFactory = OkHttpDataSource.Factory(observedClient)
-                .setUserAgent(LuminaUserAgent.VALUE.takeIf { target.headers.sourceUserAgent() == null })
-                .setDefaultRequestProperties(target.headers)
-            val cacheFactory = if (cacheLimit > 0L) PlaybackCache.dataSourceFactory(context, upstreamFactory) else null
-            val customKey = if (targetIsHls) null else target.source?.let { source -> PlaybackCache.mediaKey(
-                AppRuntime.session?.baseUrl ?: AppRuntime.prefs?.baseUrl.orEmpty(),
-                AppRuntime.session?.userId ?: AppRuntime.prefs?.userId.orEmpty(),
-                item.id,
-                source,
-                resolvedTarget,
-            ) }
-            val targetCacheFactory = cacheFactory.takeIf { customKey != null }
-            val subs = target.source?.streams
-                ?.filter { it.type == "Subtitle" && it.isExternal }
-                .orEmpty()
-            val srcId = target.source?.id
             if (activeEngine == "erika") {
                 openErika(target, generation, startup)
             } else {
-                val configs = if (srcId == null) emptyList() else subs.map { st ->
+                val cacheLimit = AppRuntime.prefs?.playbackCacheBytes ?: 512L * 1024L * 1024L
+                val (upstreamFactory, cacheFactory, customKey) = withContext(Dispatchers.IO) {
+                    PlaybackCache.setLimit(cacheLimit)
+                    val observedClient = c.playbackHttpClient.newBuilder().eventListenerFactory(playbackHttpTrace).build()
+                    val upstreamFactory = OkHttpDataSource.Factory(observedClient)
+                        .setUserAgent(LuminaUserAgent.VALUE.takeIf { target.headers.sourceUserAgent() == null })
+                        .setDefaultRequestProperties(target.headers)
+                    val cache = if (cacheLimit > 0L) PlaybackCache.dataSourceFactory(context, upstreamFactory) else null
+                    val key = if (targetIsHls) null else PlaybackCache.mediaKey(
+                        AppRuntime.session?.baseUrl ?: AppRuntime.prefs?.baseUrl.orEmpty(),
+                        AppRuntime.session?.userId ?: AppRuntime.prefs?.userId.orEmpty(),
+                        request.itemId, target.source, resolvedTarget,
+                    )
+                    Triple(upstreamFactory, cache, key)
+                }
+                if (!isCurrentLoad(generation) || reloadPending || !loadCoordinator.accepts(loadPermit)) return@launch
+                val targetCacheFactory = cacheFactory.takeIf { customKey != null }
+                val subs = target.source.subtitleStreams.filter { it.isExternal }
+                val srcId = target.source.id
+                val configs = subs.map { st ->
                     androidx.media3.common.MediaItem.SubtitleConfiguration.Builder(
                         android.net.Uri.parse(c.subtitleUrl(item.id, srcId, st.index, "vtt"))
                     )

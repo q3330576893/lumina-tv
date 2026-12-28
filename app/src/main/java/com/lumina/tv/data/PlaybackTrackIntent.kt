@@ -74,7 +74,7 @@ fun resolvePlaybackTrackIntent(source: MediaSource, rememberedAudio: Int?, remem
 }
 
 data class PreparedPlaybackTracks(val source: MediaSource, val intent: PlaybackTrackIntent,
-    val availableSources: List<MediaSource>)
+    val availableSources: List<MediaSource>, internal val reusedProbe: Boolean = false)
 
 // PlaybackRequestKey/PlaybackProtocol remain unchanged; C03 adds the resolved track identity here.
 internal data class TrackAwarePlaybackKey(val request: PlaybackRequestKey, val tracks: PlaybackTrackIntent)

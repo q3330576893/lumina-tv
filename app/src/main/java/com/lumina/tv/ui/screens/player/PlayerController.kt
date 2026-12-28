@@ -389,7 +389,9 @@ internal class PlayerController(
 
     var subtitleBg by mutableStateOf(AppRuntime.prefs?.subtitleBg ?: false)
 
-    var subtitlePreference by mutableStateOf(AppRuntime.prefs?.subtitlePreferenceFor(item.id, playbackSource))
+    // Track preferences can migrate legacy records synchronously. Resolve them with the
+    // source inventory on IO before assigning the negotiated preference for either engine.
+    var subtitlePreference by mutableStateOf<String?>(null)
 
     var subtitleOffsetMs by mutableLongStateOf(AppRuntime.prefs?.subtitleOffsetMs ?: 0L)
 

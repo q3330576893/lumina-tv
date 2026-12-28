@@ -1,11 +1,18 @@
 package com.lumina.tv.player
 
-import com.lumina.tv.data.NextEpisodeResult
+import com.lumina.tv.data.*
+import fi.iki.elonen.NanoHTTPD
+import org.json.JSONObject
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import java.io.IOException
 
 object P1PrewarmChecks {
     fun run() = runBlocking {
+        playbackInfoReuse()
         val coordinator = PlaybackLoadCoordinator("A")
         val fence = LoadRetirementFence()
         var generation = coordinator.beginLoad("A")
@@ -99,5 +106,116 @@ object P1PrewarmChecks {
         repeat(3) { state.resume(); state.invalidate(); check(state.begin(now, generation, permit, coordinator::accepts) == null) }
         check(state.state == PrewarmState.NoNext && lookups == queriesAtEnd)
         println("P1PrewarmChecks PASS: initial+3 backoffs; resume; pause/background/source/generation/permit cancellation; lookup/warm cleanup; stale writes; NoNext tombstone")
+    }
+
+    private suspend fun playbackInfoReuse() = coroutineScope {
+        val calls = CopyOnWriteArrayList<JSONObject>()
+        val index = java.util.concurrent.atomic.AtomicInteger(1)
+        class Gate(val playback: Boolean, val fail: Boolean = false) {
+            val started = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+        }
+        val gate = AtomicReference<Gate>()
+        val server = object : NanoHTTPD("127.0.0.1", 0) {
+            override fun serve(session: IHTTPSession): Response {
+                check(session.uri == "/Items/ep/PlaybackInfo")
+                val body = mutableMapOf<String, String>()
+                session.parseBody(body)
+                val input = JSONObject(body.getValue("postData"))
+                calls += input
+                val block = gate.get()?.takeIf { it.playback == input.getBoolean("IsPlayback") }
+                if (block != null && gate.compareAndSet(block, null)) {
+                    block.started.complete(Unit)
+                    check(block.release.await(5, TimeUnit.SECONDS))
+                    if (block.fail) return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json", "{}")
+                }
+                val audio = index.get()
+                return newFixedLengthResponse(Response.Status.OK, "application/json",
+                    """{"PlaySessionId":"play","MediaSources":[{"Id":"A","SupportsDirectPlay":true,
+                    "DefaultAudioStreamIndex":$audio,"DefaultSubtitleStreamIndex":3,"MediaStreams":[
+                    {"Type":"Video","Index":0,"Codec":"h264"},{"Type":"Audio","Index":$audio,"Codec":"aac"},
+                    {"Type":"Subtitle","Index":3,"Codec":"srt"}]}]}""")
+            }
+        }.apply { start(NanoHTTPD.SOCKET_READ_TIMEOUT, true) }
+        val previous = com.lumina.tv.AppRuntime.prefs
+        com.lumina.tv.AppRuntime.prefs = null
+        val client = EmbyClient("http://127.0.0.1:${server.listeningPort}", userId = "q1")
+        val item = MediaItem("ep", "Episode", "Episode")
+        val request = PlaybackRequestKey("ep", false, "A", null, false, 120_000_000L, SourceStrategy(),
+            PlaybackStartIntent.Resume, 0L, false, false, false)
+        suspend fun prepare(key: PlaybackRequestKey = request) = client.preparePlaybackStart(key, null, null, true)
+        suspend fun resolve(preparation: PlaybackPreparation) = preparation.awaitTarget() ?: client.resolvePlayback(
+            item, mediaSourceId = "A", preparedTracks = preparation.tracks)
+        fun requests() = calls.map { it.getBoolean("IsPlayback") }
+        try {
+            client.getDetailMediaSources("ep", "A")
+            val first = prepare()
+            val normal = resolve(first)
+            check(first.tracks.reusedProbe && requests() == listOf(false, true))
+            check(normal.source.id == "A" && normal.audioStreamIndex == 1 && normal.trackIntent?.subtitleIndex == 3)
+            check(calls.last().getInt("AudioStreamIndex") == 1 && calls.last().getInt("SubtitleStreamIndex") == 3)
+            check(!prepare().tracks.reusedProbe && requests().last() == false)
+
+            val key = request.probeKey()
+            var time = 0L
+            val probes = PlaybackProbes { time }
+            val sources = first.tracks.availableSources
+            probes.offer(key, CompletableDeferred(sources))
+            for (other in listOf(key.copy(itemId = "other"), key.copy(sourceId = "B"), key.copy(audioIndex = 2),
+                key.copy(forceTranscode = true), key.copy(maxStreamingBitrate = 40_000_000),
+                key.copy(strategy = SourceStrategy(bitrate = NumericPref.HIGH)))) check(probes.take(other) == null)
+            time = 30_000L
+            check(probes.take(key) == null)
+            val a = sources.single()
+            check(!key.accepts(listOf(a.copy(streams = a.streams + a.audioStreams))))
+            check(!key.accepts(listOf(a.copy(id = "other"))))
+            check(!normal.copy(audioStreamIndex = 2).matches(first.tracks.intent))
+            val removedAudio = a.copy(streams = a.streams.filterNot { it.type == "Audio" })
+            check(!first.tracks.accepts(removedAudio, reducedOutput = false))
+            check(first.tracks.accepts(removedAudio, reducedOutput = true))
+            check(!first.tracks.accepts(a.copy(defaultAudioStreamIndex = 2), reducedOutput = false))
+
+            val cached = client.resolvePlayback(item, mediaSourceId = "A", preparedTracks = first.tracks, cacheResult = true)
+            fun lookup(id: String, audio: Int) = client.cachedPlaybackTarget("ep", false, id, audio, false,
+                startIntent = PlaybackStartIntent.Resume, requestedPositionMs = 0L, trackIntent = first.tracks.intent)
+            check(lookup("B", 1) == null && lookup("A", 2) == null)
+            check(lookup("A", 1) === cached && lookup("A", 1) == null)
+
+            calls.clear()
+            val pending = Gate(false).also(gate::set)
+            val detail = async { client.getDetailMediaSources("ep", "A") }
+            withTimeout(5_000) { pending.started.await() }
+            val player = async { prepare() }
+            pending.release.countDown()
+            check(player.await().tracks.availableSources == detail.await() && requests() == listOf(false))
+
+            calls.clear()
+            client.getDetailMediaSources("ep", "A")
+            index.set(2)
+            val changed = resolve(prepare())
+            check(changed.audioStreamIndex == 2 && requests() == listOf(false, true, false, true))
+            check(calls.last().getInt("AudioStreamIndex") == 2)
+            index.set(1)
+            for (fail in listOf(false, true)) {
+                calls.clear()
+                val post = Gate(true, fail).also(gate::set)
+                val warm = async { runCatching { client.prewarmPlayback(item, "A") } }
+                withTimeout(5_000) { post.started.await() }
+                val shared = prepare()
+                check(shared.pending != null)
+                post.release.countDown()
+                val joined = resolve(shared)
+                check(warm.await().isFailure == fail)
+                check(joined.url == normal.url && joined.source == normal.source && joined.trackIntent == shared.tracks.intent)
+                check(requests() == if (fail) listOf(false, true, true) else listOf(false, true))
+                check(client.cachedPlaybackTarget("ep", false, "A", 1, false, startIntent = PlaybackStartIntent.Resume,
+                    requestedPositionMs = 0L, trackIntent = shared.tracks.intent) == null)
+            }
+        } finally {
+            client.close()
+            server.stop()
+            com.lumina.tv.AppRuntime.prefs = previous
+        }
+        println("PlaybackInfo PASS detail handoff, expiry, track validation, in-flight prewarm and failure retry")
     }
 }

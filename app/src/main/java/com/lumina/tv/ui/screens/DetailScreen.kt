@@ -673,7 +673,7 @@ fun DetailScreen(
                     PageLog.add("detailLoad id=$id stage=main-refresh ms=${System.currentTimeMillis() - startedAt}")
                 }
             }
-            val parts = loadDetailParts(cachedItem, { c.getSeasons(id) }, { c.getMediaSources(id) }, cached.sources,
+            val parts = loadDetailParts(cachedItem, { c.getSeasons(id) }, { c.getDetailMediaSources(id, requestedSourceId) }, cached.sources,
                 onSeasons = { directory ->
                     if (detailRequestIsCurrent(c, cacheRevision) && directory.status == SeasonDirectoryStatus.SUCCESS) {
                         seasonDirectory = directory
@@ -755,7 +755,7 @@ fun DetailScreen(
         sourcesLoading = true
         PageLog.add("detailLoad id=$id stage=main-ready ms=${System.currentTimeMillis() - loadStartedAt}")
         if (it0 != null) {
-            val parts = loadDetailParts(it0, { c.getSeasons(id) }, { c.getMediaSources(id) },
+            val parts = loadDetailParts(it0, { c.getSeasons(id) }, { c.getDetailMediaSources(id, requestedSourceId) },
                 onSeasons = { directory ->
                     if (detailRequestIsCurrent(c, cacheRevision)) {
                         seasonDirectory = directory
@@ -1065,7 +1065,7 @@ fun DetailScreen(
         showEpisodeSourceMenu = true
         episodeSourceJob = scope.launch {
             try {
-                val loaded = catchingRequest { client?.getMediaSources(ep.id) }.getOrDefault(emptyList()).orEmpty()
+                val loaded = catchingRequest { client?.getDetailMediaSources(ep.id, AppRuntime.prefs?.lastSourceFor(ep.id)) }.getOrDefault(emptyList()).orEmpty()
                 currentCoroutineContext().ensureActive()
                 if (!episodeSourceGate.accepts(ticket) || !pageActive.get() || AppRuntime.client !== client ||
                     episodeTarget?.id != ep.id || !showEpisodeSourceMenu) return@launch
