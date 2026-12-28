@@ -33,7 +33,8 @@ internal class ErikaStartup(private val playStartAt: Long) {
             "uiFirstFrameAt", "firstFrameToUiMs", "openMs", "decodeInitMs", "openToFirstFrameMs", "readyToFirstFrameMs",
             "loadToReadyMs", "loadToFirstFrameMs", "prewarmHit", "resolvePlaybackMs", "prepMs",
             "firstFrameSource", "seekPrerollDroppedFrames", "jitter", "lateDrops",
-            "droppedFrameCallbacks", "skippedFrames", "readAheadBytes", "nativeLoadMs", "prewarmNativeHit")) put(field, JSONObject.NULL)
+            "droppedFrameCallbacks", "skippedFrames", "readAheadBytes", "nativeLoadMs", "prewarmNativeHit",
+            "initControlsMs")) put(field, JSONObject.NULL)
         put("mainThreadLongTasks", longTasks.entries)
     }
 
@@ -62,6 +63,7 @@ internal class ErikaStartup(private val playStartAt: Long) {
             time("openReturnedAt", elapsedMs(playStartAt, probe.openReturnedAtMs))
             time("openMs", elapsedMs(open, probe.openReturnedAtMs))
             time("nativeLoadMs", probe.nativeLoadMs)
+            time("initControlsMs", probe.initControlsMs)
             json.put("prewarmNativeHit", probe.prewarmNativeHit ?: JSONObject.NULL)
             json.put("readAheadBytes", probe.readAheadBytes?.takeIf { it >= 0 } ?: JSONObject.NULL)
             time("readyAt", elapsedMs(playStartAt, ready))

@@ -129,11 +129,20 @@ internal class ErikaPlayerController(
         lastMapping = inputs
     }
     private fun initializeControls() {
-        setVolumePercent(volume)
-        setSpeed(speed)
-        setSubtitleOffset(offset)
-        requestedAudio?.let(::setAudioTrack)
-        if (subtitlesOff) disableSubtitle() else requestedSubtitle?.let(::setSubtitleTrack)
+        val controls = ErikaInitialControls(if (ducked) volume / 5 else volume, speed, offset,
+            requestedAudio?.let { audioMapping.playerFor(it) },
+            if (subtitlesOff) -1L else requestedSubtitle?.let { subtitleMapping.playerFor(it) })
+        io.submit({ engine.initializeControls(controls) }) { result ->
+            if (result.isFailure) {
+                publishFailure("command", result.exceptionOrNull()?.message ?: "Erika 操作失败")
+                return@submit
+            }
+            publish()
+            if (closed.get() || state.error != null) return@submit
+            onOpened(this)
+            if (desiredPlaying()) play() else pause()
+            downloadSubtitles()
+        }
     }
 
     private fun downloadSubtitles() {
@@ -211,10 +220,6 @@ internal class ErikaPlayerController(
                 publish()
                 if (closed.get()) return@submit
                 initializeControls()
-                onOpened(this)
-                if (desiredPlaying()) play() else pause()
-                downloadSubtitles()
-                publish()
             }
         }
     }

@@ -26,6 +26,7 @@ import com.lumina.tv.player.erika.ErikaState
 import com.lumina.tv.player.erika.ErikaStartup
 import com.lumina.tv.player.erika.ErikaOpenProbe
 import com.lumina.tv.player.erika.ErikaRuntimeCache
+import com.lumina.tv.player.erika.ErikaInitialControls
 import com.lumina.tv.player.erika.readErikaStutter
 import com.lumina.tv.player.erika.ErikaSubtitleSettings
 import com.lumina.tv.player.erika.STATS_INTERVAL_MS
@@ -49,6 +50,7 @@ internal object ErikaChecks {
     fun run() {
         readAhead()
         runtimePrewarm()
+        initialControls()
         startup()
         lifecycle()
         pumps()
@@ -131,6 +133,20 @@ internal object ErikaChecks {
         check(!retry.acquire("").prewarmNativeHit && retry.acquire("").api == "retry" && loads == 2)
         val cold = ErikaRuntimeCache({ false }, { now }) { ++loads }
         check(!cold.acquire("").prewarmNativeHit && !cold.prewarm("erika", "") && loads == 3)
+    }
+
+    private fun initialControls() {
+        for (audio in listOf(null, 7L)) for (subtitle in listOf(null, -1L, 3L)) {
+            val calls = mutableListOf<String>()
+            val controls = ErikaInitialControls(80, 1.25f, -130L, audio, subtitle)
+            controls.applyTo({ calls.add("volume=$it") }, { calls.add("speed=$it") }, { calls.add("delay=$it") },
+                { calls.add("audio=$it") }, { calls.add("subtitle=$it") }, { calls.add("refresh") })
+            check(calls == listOfNotNull("volume=80", "speed=1.25", "delay=-130", audio?.let { "audio=$it" },
+                subtitle?.let { "subtitle=$it" }, "refresh".takeIf { audio != null || subtitle != null }))
+        }
+        val startup = ErikaStartup(0)
+        startup.observe(ErikaOpenProbe(initControlsMs = 8), 0, null)
+        check(startup.json.getLong("initControlsMs") == 8L)
     }
 
     private fun startup() {
@@ -416,6 +432,12 @@ internal object ErikaChecks {
         check("if (headers.isNotEmpty())" in native && "var headers: Pointer? = null" in native)
         check("erika_last_error_message()" in native && "api.erika_string_free(pointer)" in native)
         val backend = src.resolve("player/erika/ErikaPlayerController.kt").readText()
+        val opening = engine.substringAfter("fun open(").substringBefore("fun play()")
+        check("drainEvents(refreshOnChange = false)" in opening && opening.split("refreshTracks()").size == 2)
+        val init = backend.substringAfter("private fun initializeControls()").substringBefore("private fun downloadSubtitles()")
+        check(init.split("io.submit(").size == 2 && init.split("publish(").size == 2)
+        val steps = listOf("engine.initializeControls(controls)", "publish(", "onOpened(this)", "play()", "downloadSubtitles()")
+        check(steps.all { it in init } && steps.map { init.indexOf(it) }.zipWithNext().all { (a, b) -> a < b })
         check("error = native as? ErikaState.Error" in backend && "publishFailure(\"open\"" in backend)
         val screen = com.lumina.tv.playerScreenSource()
         check(screen.split("Erika open failed operation=").size == 2)

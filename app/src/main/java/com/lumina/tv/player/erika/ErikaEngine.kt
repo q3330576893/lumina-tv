@@ -24,6 +24,21 @@ import java.util.concurrent.TimeoutException
 @Volatile internal var lastErikaDiagnostics: StateFlow<ErikaEngine.VideoStats>? = null
     private set
 
+/** Main-thread selection snapshot. Null leaves the native default, -1 disables subtitles. */
+internal data class ErikaInitialControls(
+    val volume: Int, val speed: Float, val offset: Long, val audioId: Long?, val subtitleId: Long?,
+) {
+    inline fun applyTo(
+        setVolume: (Int) -> Boolean, setRate: (Float) -> Boolean, setDelay: (Long) -> Boolean,
+        selectAudio: (Long) -> Boolean, selectSubtitle: (Long) -> Boolean, tracksChanged: () -> Unit,
+    ) {
+        if (!setVolume(volume) || !setRate(speed) || !setDelay(offset)) return
+        if (audioId != null && !selectAudio(audioId)) return
+        if (subtitleId != null && !selectSubtitle(subtitleId)) return
+        if (audioId != null || subtitleId != null) tracksChanged()
+    }
+}
+
 /**
  * Owns one presenter on a dedicated Looper. Native operations, error retrieval and rendering
  * are serialized there. Commands are synchronous: call open/release off the UI thread because
@@ -319,19 +334,30 @@ class ErikaEngine(context: Context) {
         }
     }
 
-    fun setPlaybackRate(rate: Float) = onWorker(Unit, "rate") {
-        mediaHandle()?.let { checkStatus(native().erika_presenter_set_playback_rate(it, rate.toDouble()), "rate") }
+    internal fun initializeControls(controls: ErikaInitialControls) = onWorker(Unit, "initializeControls") {
+        val start = SystemClock.elapsedRealtime()
+        try {
+            controls.applyTo(::applyVolume, ::applyRate, ::applyDelay, ::applyAudioTrack, ::applySubtitleTrack, ::trackChanged)
+        } finally {
+            probe = probe.copy(initControlsMs = elapsedMs(start, SystemClock.elapsedRealtime()))
+        }
     }
-    fun setVolume(percent: Int) = onWorker(Unit, "volume") {
-        mediaHandle()?.let { checkStatus(native().erika_presenter_set_volume(it, percent.coerceIn(0, 100) / 100.0), "volume") }
-    }
+    private fun applyRate(rate: Float) = mediaHandle()?.let {
+        checkStatus(native().erika_presenter_set_playback_rate(it, rate.toDouble()), "rate")
+    } == true
+    private fun applyVolume(percent: Int) = mediaHandle()?.let {
+        checkStatus(native().erika_presenter_set_volume(it, percent.coerceIn(0, 100) / 100.0), "volume")
+    } == true
+    private fun applyDelay(milliseconds: Long) = mediaHandle()?.let {
+        checkStatus(native().erika_presenter_set_subtitle_delay(it, milliseconds.coerceIn(-600_000, 600_000) * 1000), "subtitle delay")
+    } == true
+    fun setPlaybackRate(rate: Float) = onWorker<Unit>(Unit, "rate") { applyRate(rate) }
+    fun setVolume(percent: Int) = onWorker<Unit>(Unit, "volume") { applyVolume(percent) }
     fun setSubtitleScale(scale: Float) = onWorker(Unit, "subtitle scale") {
         subtitleSettings = subtitleSettings.copy(scale = scale)
         if (opened) mediaHandle()?.let(::applySubtitleScaleAndStyle)
     }
-    fun setSubtitleDelay(milliseconds: Long) = onWorker(Unit, "subtitle delay") {
-        mediaHandle()?.let { checkStatus(native().erika_presenter_set_subtitle_delay(it, milliseconds.coerceIn(-600_000, 600_000) * 1000), "subtitle delay") }
-    }
+    fun setSubtitleDelay(milliseconds: Long) = onWorker<Unit>(Unit, "subtitle delay") { applyDelay(milliseconds) }
     fun setSubtitleStyle(color: Int, outline: Boolean, bottomFraction: Float, background: Boolean) = onWorker(Unit, "subtitle style") {
         subtitleSettings = subtitleSettings.copy(
             color = color, outline = outline, bottomFraction = bottomFraction, background = background,
@@ -365,12 +391,14 @@ class ErikaEngine(context: Context) {
         return checkStatus(native().erika_presenter_set_subtitle_style(handle, style), "subtitle style")
     }
 
-    fun selectAudioTrack(id: Long) = onWorker(Unit, "audio track") {
-        mediaHandle()?.let { if (checkStatus(native().erika_presenter_select_audio_track(it, id), "audio track")) trackChanged() }
-    }
-    fun selectSubtitleTrack(id: Long) = onWorker(Unit, "subtitle track") {
-        mediaHandle()?.let { if (checkStatus(native().erika_presenter_select_subtitle_track(it, id), "subtitle track")) trackChanged() }
-    }
+    private fun applyAudioTrack(id: Long) = mediaHandle()?.let {
+        checkStatus(native().erika_presenter_select_audio_track(it, id), "audio track")
+    } == true
+    private fun applySubtitleTrack(id: Long) = mediaHandle()?.let {
+        checkStatus(native().erika_presenter_select_subtitle_track(it, id), "subtitle track")
+    } == true
+    fun selectAudioTrack(id: Long) = onWorker<Unit>(Unit, "audio track") { if (applyAudioTrack(id)) trackChanged() }
+    fun selectSubtitleTrack(id: Long) = onWorker<Unit>(Unit, "subtitle track") { if (applySubtitleTrack(id)) trackChanged() }
     fun addExternalSubtitle(path: String): Long? = onWorker(null, "external subtitle") {
         val handle = mediaHandle() ?: return@onWorker null
         val result = com.sun.jna.ptr.LongByReference()
