@@ -1673,13 +1673,9 @@ class EmbyClient(
                 PageLog.add("trackNegotiation action=source-changed retry=${negotiatedSources.size}")
             }
             PageLog.add("trackNegotiation audio=${trackIntent.audioIndex} subtitle=${trackIntent.subtitleMode}/${trackIntent.requestedSubtitleIndex}")
-            val responsePositionTicks = info.optJSONObject("UserData")
-                ?.optLong("PlaybackPositionTicks", -1L)
-                ?: info.optJSONObject("Item")?.optJSONObject("UserData")?.optLong("PlaybackPositionTicks", -1L)
-                ?: first?.optJSONObject("UserData")?.optLong("PlaybackPositionTicks", -1L)
-                ?: -1L
+            val responsePositionTicks = playbackInfoPositionTicks(info, first)
             val resolvedStartPositionMs = startIntent.positionMs(item.positionTicks / 10_000L,
-                responsePositionTicks.takeIf { it >= 0L }?.div(10_000L))
+                responsePositionTicks?.div(10_000L))
             val msId = first?.optString("Id")?.takeIf { it.isNotBlank() }
                 ?: throw EmbyException("PlaybackInfo source is missing its identity")
             val responseSource = parseMediaSource(requireNotNull(first))

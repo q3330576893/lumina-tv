@@ -1,5 +1,7 @@
 package com.lumina.tv.data
 
+import org.json.JSONObject
+
 sealed interface PlaybackStartIntent {
     data object FromStart : PlaybackStartIntent
     data object Resume : PlaybackStartIntent
@@ -18,3 +20,11 @@ sealed interface PlaybackStartIntent {
 internal fun playbackReloadIntent(previous: PlaybackStartIntent, sample: TimelinePosition?): PlaybackStartIntent =
     if (sample?.playerPositionMs != null && sample.contentPositionMs != null)
         PlaybackStartIntent.Restore(sample.contentPositionMs) else previous
+
+
+// Preserve zero and ignore an absent or invalid observation at each scope independently.
+internal fun playbackInfoPositionTicks(info: JSONObject, source: JSONObject?): Long? {
+    fun JSONObject?.userPosition() = this?.optJSONObject("UserData")
+        ?.optLong("PlaybackPositionTicks", -1L)?.takeIf { it >= 0L }
+    return info.userPosition() ?: info.optJSONObject("Item").userPosition() ?: source.userPosition()
+}
