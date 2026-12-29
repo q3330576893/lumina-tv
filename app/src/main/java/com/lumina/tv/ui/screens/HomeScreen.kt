@@ -2,6 +2,9 @@
 
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.data.librarySortParams
+import com.lumina.tv.data.normalizeLibrarySort
+import com.lumina.tv.data.normalizeLibrarySortOrder
 import com.lumina.tv.data.ImageSizes
 import com.lumina.tv.data.WideImageCandidate
 
@@ -119,6 +122,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -307,8 +311,8 @@ fun HomeScreen(
     var selectedLibraryId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedLibrary = views.firstOrNull { it.id == selectedLibraryId }
     var libraryError by remember { mutableStateOf<String?>(null) }
-    var librarySort by rememberSaveable { mutableStateOf(AppRuntime.prefs?.librarySort ?: "date") }
-    var librarySortOrder by rememberSaveable { mutableStateOf(AppRuntime.prefs?.librarySortOrder ?: "Descending") }
+    var librarySort by rememberSaveable(stateSaver = LibrarySortSaver) { mutableStateOf(AppRuntime.prefs?.librarySort ?: "date") }
+    var librarySortOrder by rememberSaveable(stateSaver = LibrarySortOrderSaver) { mutableStateOf(AppRuntime.prefs?.librarySortOrder ?: "Descending") }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var restoreSortFocus by remember { mutableStateOf(false) }
     val sortItemRequesters = remember { SORT_LABELS.keys.associateWith { FocusRequester() } }
@@ -858,7 +862,7 @@ fun HomeScreen(
     val librarySortFocus = remember { FocusRequester() }
     LaunchedEffect(sortMenuOpen, librarySort, restoreSortFocus) {
         if (sortMenuOpen || restoreSortFocus) {
-            val target = if (sortMenuOpen) sortItemRequesters.getValue(librarySort) else librarySortFocus
+            val target = if (sortMenuOpen) sortItemRequesters[librarySort] ?: sortItemRequesters["date"] ?: librarySortFocus else librarySortFocus
             requestHomeFocus(listOf(target, librarySortFocus, libraryBackFocus), prepare = {},
                 request = { homeFocus.request(it) }, nextFrame = { withFrameNanos { } },
                 failed = { _, attempt, reason -> PageLog.add("homeFocus sort attempt=$attempt reason=$reason") })
@@ -1834,15 +1838,10 @@ private fun TopNavBar(
 }
 
 /** 内部排序键 → Emby SortBy/SortOrder，多处复用避免各写一份。 */
-internal fun sortParams(sort: String, order: String): Pair<String, String> = when (sort) {
-    "name" -> "SortName" to order
-    "rating" -> "CommunityRating" to order
-    "year" -> "ProductionYear" to order
-    "plays" -> "PlayCount" to order
-    "runtime" -> "Runtime" to order
-    "random" -> "Random" to "Ascending"
-    else -> "DateCreated" to order
-}
+private val LibrarySortSaver = Saver<String, String>(save = { it }, restore = ::normalizeLibrarySort)
+private val LibrarySortOrderSaver = Saver<String, String>(save = { it }, restore = ::normalizeLibrarySortOrder)
+
+internal fun sortParams(sort: String, order: String): Pair<String, String> = librarySortParams(sort, order)
 
 internal fun libraryBrowseKey(libraryId: String, sort: String, order: String): String {
     val (sortBy, sortOrder) = sortParams(sort, order)

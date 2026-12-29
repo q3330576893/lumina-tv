@@ -728,12 +728,12 @@ class Prefs internal constructor(
         set(v) = sp.edit().putInt("end_credits_skip_seconds", v).apply()
 
     var librarySort: String
-        get() = sp.getString("library_sort", "date") ?: "date"
-        set(v) = sp.edit().putString("library_sort", v).apply()
+        get() = normalizeLibrarySort(sp.getString("library_sort", null))
+        set(v) = sp.edit().putString("library_sort", normalizeLibrarySort(v)).apply()
 
     var librarySortOrder: String
-        get() = sp.getString("library_sort_order", "Descending") ?: "Descending"
-        set(v) = sp.edit().putString("library_sort_order", v).apply()
+        get() = normalizeLibrarySortOrder(sp.getString("library_sort_order", null))
+        set(v) = sp.edit().putString("library_sort_order", normalizeLibrarySortOrder(v)).apply()
 
     var lastPlaybackAudioFailure: String
         get() = sp.getString("last_playback_audio_failure", "") ?: ""

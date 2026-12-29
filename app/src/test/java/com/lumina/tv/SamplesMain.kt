@@ -57,6 +57,7 @@ object SamplesMain {
             "V8 M31 color token ARGB preservation" to { M31ColorChecks.run() },
             "V8 M32 null safety and IO retry context" to { M32Checks.run() },
             "V8 M33 dimension token value preservation" to { M33DimensionChecks.run() },
+            "R-C17 library sort recovery" to { LibrarySortChecks.run() },
             "R-C21 PlaybackInfo resume position" to { ResumePositionChecks.run() },
             "Erika playback" to { ErikaChecks.run() },
         )
