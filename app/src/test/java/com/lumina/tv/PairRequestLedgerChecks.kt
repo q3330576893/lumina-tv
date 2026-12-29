@@ -34,6 +34,15 @@ internal object PairRequestLedgerChecks {
         val cancelled = checkNotNull(requests.begin("qr", 3_000L, config, legacyClient = false))
         check(requests.cancel("qr", cancelled.id) && requests.takeForm(cancelled) == null)
         check(cancelled.awaitEnd(now) == PairRequestState.Cancelled)
+        val committing = checkNotNull(requests.begin("qr", 3_000L, config, legacyClient = false))
+        val publish = checkNotNull(requests.reserveCommit(committing))
+        check(requests.reserveCommit(committing) == null)
+        check(!requests.cancel("qr", committing.id))
+        check(!requests.resolve(committing, PairRequestState.Cancelled))
+        now = 3_001L
+        check(requests.status("qr", committing.id) == PairRequestState.Pending)
+        publish(PairRequestState.Confirmed)
+        check(committing.awaitEnd(now) == PairRequestState.Confirmed)
         now += 60_000
         check(requests.status("qr", current.id) == PairRequestState.Expired)
         check(requests.status("qr", cancelled.id) == PairRequestState.Expired)

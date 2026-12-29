@@ -44,9 +44,7 @@ import com.lumina.tv.ui.screens.accountRequesterKeys
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsAccount(
@@ -65,6 +63,8 @@ fun SettingsAccount(
     var showLogoutConfirmation by remember { mutableStateOf(false) }
     var accountError by remember { mutableStateOf(prefs?.credentialStorageError) }
     var credentialStorage by remember(prefs) { mutableStateOf(prefs?.credentialStorage ?: "failed") }
+    var editingAccount by remember { mutableStateOf(false) }
+    var switchingServer by remember { mutableStateOf(false) }
     var retryingEncryption by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     DisposableEffect(prefs) {
@@ -93,6 +93,25 @@ fun SettingsAccount(
     var focusedAccountKey by remember { mutableStateOf<String?>(null) }
     val accountOnFocused: (String) -> Unit = { focusedAccountKey = it; onFocused(it) }
     val groupShape = RoundedCornerShape(SettingsTokens.GroupCorner)
+
+    fun editAccount(owner: Session?, persist: () -> Boolean, finished: (Boolean, List<Pair<String, String>>) -> Unit) {
+        if (editingAccount || switchingServer) return
+        editingAccount = true
+        scope.launch {
+            try {
+                val result = AppRuntime.writeAccount(
+                    accept = { AppRuntime.session === owner },
+                    persist = { persist() to prefs?.savedServers().orEmpty() },
+                )
+                if (result != null) {
+                    credentialStorage = prefs?.credentialStorage ?: "failed"
+                    finished(result.first, result.second)
+                }
+            } finally {
+                editingAccount = false
+            }
+        }
+    }
 
     LaunchedEffect(pendingFocusKey, savedServerUrls) {
         val target = pendingFocusKey ?: return@LaunchedEffect
@@ -125,11 +144,13 @@ fun SettingsAccount(
             },
             confirmButton = {
                 TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
-                    val saved = AppRuntime.renameSavedServer(url, renameServerText, renameSession)
-                    credentialStorage = prefs?.credentialStorage ?: "failed"
-                    savedServers = prefs?.savedServers().orEmpty()
-                    if (saved) renameServerUrl = null
-                    else accountError = prefs?.credentialStorageError ?: "保存服务器名称失败，请重试。"
+                    val owner = renameSession
+                    val name = renameServerText
+                    editAccount(owner, { AppRuntime.renameSavedServer(url, name, owner) }) { saved, updated ->
+                        savedServers = updated
+                        if (saved) renameServerUrl = null
+                        else accountError = prefs?.credentialStorageError ?: "保存服务器名称失败，请重试。"
+                    }
                 }) { Text("保存") }
             },
             dismissButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { renameServerUrl = null }) { Text("取消") } },
@@ -234,8 +255,20 @@ fun SettingsAccount(
                         description = "使用此服务器的已保存账号",
                         currentValue = "切换",
                         onClick = {
-                            if (AppRuntime.switchToServer(url)) onServerSwitched()
-                            else accountError = prefs?.credentialStorageError ?: "切换服务器失败，请重新登录后重试。"
+                            if (!switchingServer && !editingAccount) {
+                                switchingServer = true
+                                scope.launch {
+                                    try {
+                                        when (AppRuntime.switchServerOnIo(url, session)) {
+                                            AppRuntime.ServerSwitchResult.SWITCHED -> onServerSwitched()
+                                            null -> Unit
+                                            else -> accountError = prefs?.credentialStorageError ?: "切换服务器失败，请重新登录后重试。"
+                                        }
+                                    } finally {
+                                        switchingServer = false
+                                    }
+                                }
+                            }
                         },
                         focusRequester = requireNotNull(requesters["account:switch:$url"]),
                         leftRequester = railRequester,
@@ -261,12 +294,12 @@ fun SettingsAccount(
                         description = "$name · $url",
                         actionLabel = "删除",
                         onClick = {
-                            if (prefs?.removeSavedServer(url) != true) {
-                                accountError = prefs?.credentialStorageError ?: "删除已保存服务器失败，请重试。"
-                            } else {
-                                val updated = prefs.savedServers()
-                                pendingFocusKey = accountFocusAfterRemoval(savedServerUrls, url, updated.map { it.second })
-                                savedServers = updated
+                            editAccount(session, { prefs?.removeSavedServer(url) == true }) { saved, updated ->
+                                if (!saved) accountError = prefs?.credentialStorageError ?: "删除已保存服务器失败，请重试。"
+                                else {
+                                    pendingFocusKey = accountFocusAfterRemoval(savedServerUrls, url, updated.map { it.second })
+                                    savedServers = updated
+                                }
                             }
                         },
                         focusRequester = requireNotNull(requesters["account:delete:$url"]),
@@ -288,11 +321,10 @@ fun SettingsAccount(
                     description = "将当前服务器和账号加入已保存列表",
                     actionLabel = "保存",
                     onClick = {
-                        if (prefs?.saveCurrentServer() != true) {
-                            accountError = prefs?.credentialStorageError ?: "保存服务器凭据失败，请重试。"
+                        editAccount(session, { prefs?.saveCurrentServer() == true }) { saved, updated ->
+                            if (!saved) accountError = prefs?.credentialStorageError ?: "保存服务器凭据失败，请重试。"
+                            savedServers = updated
                         }
-                        savedServers = prefs?.savedServers().orEmpty()
-                        credentialStorage = prefs?.credentialStorage ?: "failed"
                     },
                     focusRequester = requireNotNull(requesters["account:save-current"]),
                     leftRequester = railRequester,
@@ -306,11 +338,14 @@ fun SettingsAccount(
                     description = "系统更新或安全存储修复后，可重新启用加密保存",
                     actionLabel = if (retryingEncryption) "重试中" else "重试",
                     onClick = {
-                        if (!retryingEncryption) {
+                        if (!retryingEncryption && !switchingServer && !editingAccount) {
                             retryingEncryption = true
                             scope.launch {
                                 try {
-                                    val restored = withContext(Dispatchers.IO) { prefs?.retryEncryptedStorage() == true }
+                                    val restored = AppRuntime.writeAccount(
+                                        accept = { AppRuntime.session === session },
+                                        persist = { prefs?.retryEncryptedStorage() == true },
+                                    ) ?: return@launch
                                     credentialStorage = prefs?.credentialStorage ?: "failed"
                                     if (!restored) accountError = prefs?.credentialStorageError
                                         ?: "加密存储仍不可用，已保留兼容模式。"

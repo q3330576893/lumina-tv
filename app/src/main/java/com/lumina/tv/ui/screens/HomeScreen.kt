@@ -1486,6 +1486,8 @@ private fun ServerCapsule(
     onNavigateDown: () -> Boolean,
 ) {
     val context = LocalContext.current
+    val accountScope = rememberCoroutineScope()
+    var switchingServer by remember { mutableStateOf(false) }
     var serverMenuOpen by remember { mutableStateOf(false) }
     val capsuleInteraction = remember { MutableInteractionSource() }
     val capsuleFocused by capsuleInteraction.collectIsFocusedAsState()
@@ -1591,25 +1593,36 @@ private fun ServerCapsule(
                                         corner = LuminaRadius.Md,
                                         scaleTo = 1f,
                                         onClick = {
-                                            when (AppRuntime.switchToServerResult(server.url)) {
-                                                AppRuntime.ServerSwitchResult.SWITCHED -> {
-                                                    serverMenuOpen = false
-                                                    AppRuntime.prefs?.credentialStorageError?.let {
-                                                        android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+                                            if (!switchingServer) {
+                                                switchingServer = true
+                                                val owner = AppRuntime.session
+                                                accountScope.launch {
+                                                    try {
+                                                        when (AppRuntime.switchServerOnIo(server.url, owner)) {
+                                                            AppRuntime.ServerSwitchResult.SWITCHED -> {
+                                                                serverMenuOpen = false
+                                                                AppRuntime.prefs?.credentialStorageError?.let {
+                                                                    android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+                                                                }
+                                                                onServerSwitched()
+                                                            }
+                                                            AppRuntime.ServerSwitchResult.MISSING_CREDENTIALS -> {
+                                                                serverMenuOpen = false
+                                                                android.widget.Toast.makeText(
+                                                                    context, "请补充该服务器的登录信息", android.widget.Toast.LENGTH_SHORT,
+                                                                ).show()
+                                                                onSwitchServer(server.copy(token = "", userId = ""))
+                                                            }
+                                                            AppRuntime.ServerSwitchResult.STORAGE_FAILED -> {
+                                                                android.widget.Toast.makeText(
+                                                                    context, "无法保存登录会话，请检查设备存储后重试", android.widget.Toast.LENGTH_SHORT,
+                                                                ).show()
+                                                            }
+                                                            null -> Unit
+                                                        }
+                                                    } finally {
+                                                        switchingServer = false
                                                     }
-                                                    onServerSwitched()
-                                                }
-                                                AppRuntime.ServerSwitchResult.MISSING_CREDENTIALS -> {
-                                                    serverMenuOpen = false
-                                                    android.widget.Toast.makeText(
-                                                        context, "请补充该服务器的登录信息", android.widget.Toast.LENGTH_SHORT,
-                                                    ).show()
-                                                    onSwitchServer(server.copy(token = "", userId = ""))
-                                                }
-                                                AppRuntime.ServerSwitchResult.STORAGE_FAILED -> {
-                                                    android.widget.Toast.makeText(
-                                                        context, "无法保存登录会话，请检查设备存储后重试", android.widget.Toast.LENGTH_SHORT,
-                                                    ).show()
                                                 }
                                             }
                                         },

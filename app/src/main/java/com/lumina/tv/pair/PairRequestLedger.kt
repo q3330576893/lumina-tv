@@ -13,10 +13,12 @@ internal enum class PairRequestState(val wireValue: String) {
 internal class PairRequestTicket(val expiresAt: Long) {
     val id = UUID.randomUUID().toString()
     private val end = CompletableDeferred<PairRequestState>()
+    @Volatile internal var committing = false
 
     fun finish(state: PairRequestState) { end.complete(state) }
     suspend fun awaitEnd(now: Long): PairRequestState =
-        withTimeoutOrNull((expiresAt - now).coerceAtLeast(1)) { end.await() } ?: PairRequestState.Expired
+        withTimeoutOrNull((expiresAt - now).coerceAtLeast(1)) { end.await() }
+            ?: if (committing || end.isCompleted) end.await() else PairRequestState.Expired
 }
 
 internal class PairRequestLedger(private val now: () -> Long) {
@@ -50,11 +52,21 @@ internal class PairRequestLedger(private val now: () -> Long) {
     }
 
     @Synchronized fun resolve(ticket: PairRequestTicket, state: PairRequestState, commit: () -> Unit = {}): Boolean {
-        if (!isPending(ticket)) return false
+        if (!isPending(ticket) || ticket.committing) return false
         require(state != PairRequestState.Pending)
         commit()
         finish(checkNotNull(active), state)
         return true
+    }
+
+    @Synchronized fun reserveCommit(ticket: PairRequestTicket): ((PairRequestState) -> Unit)? {
+        if (!isPending(ticket) || ticket.committing) return null
+        ticket.committing = true
+        return { state ->
+            synchronized(this) {
+                active?.takeIf { it.ticket === ticket }?.let { finish(it, state) }
+            }
+        }
     }
 
     @Synchronized fun status(token: String, requestId: String?): PairRequestState {
@@ -73,21 +85,21 @@ internal class PairRequestLedger(private val now: () -> Long) {
     @Synchronized fun cancel(token: String, requestId: String?): Boolean {
         prune()
         val id = requestId ?: legacy[token]?.id ?: return false
-        val request = active?.takeIf { it.token == token && it.ticket.id == id } ?: return false
+        val request = active?.takeIf { it.token == token && it.ticket.id == id && !it.ticket.committing } ?: return false
         finish(request, PairRequestState.Cancelled)
         return true
     }
 
     @Synchronized fun clear() {
         closed = true
-        active?.let { finish(it, PairRequestState.Cancelled) }
+        active?.takeUnless { it.ticket.committing }?.let { finish(it, PairRequestState.Cancelled) }
         receipts.clear()
         legacy.clear()
     }
 
     private fun prune() {
         val time = now()
-        active?.takeIf { time >= it.ticket.expiresAt }?.let { finish(it, PairRequestState.Expired) }
+        active?.takeIf { time >= it.ticket.expiresAt && !it.ticket.committing }?.let { finish(it, PairRequestState.Expired) }
         receipts.entries.removeAll { time >= it.value.expiresAt }
         legacy.entries.removeAll { time >= it.value.expiresAt }
     }
@@ -98,6 +110,7 @@ internal class PairRequestLedger(private val now: () -> Long) {
         receipts[request.ticket.id] = Receipt(request.token, state, now() + RECEIPT_TTL_MS)
         while (receipts.size > 32) receipts.remove(receipts.keys.first())
         request.ticket.finish(state)
+        request.ticket.committing = false
     }
 
     private companion object { const val RECEIPT_TTL_MS = 60_000L }

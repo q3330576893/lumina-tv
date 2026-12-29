@@ -306,22 +306,19 @@ fun LoginScreen(
         val sessionToSave = newSession.copy(
             serverName = if (pair.paired) pair.alias?.ifBlank { newSession.serverName } ?: newSession.serverName else newSession.serverName,
         )
-        // applySession commits encrypted credentials before publishing the runtime session.
-        val ticket = pair.ticket
-        if (ticket == null) AppRuntime.applySession(sessionToSave)
-        else if (!AppRuntime.resolvePairRequest(ticket, PairRequestState.Confirmed) {
-                AppRuntime.applySession(sessionToSave)
-            }) return
+        val saved = AppRuntime.commitLogin(sessionToSave, pair.note, pair.paired, pair.ticket) {
+            attempts.isCurrent(pair.generation)
+        } ?: return
+        currentCoroutineContext().ensureActive()
+        if (!attempts.isCurrent(pair.generation)) return
         pass = ""
         prefs?.credentialStorageError?.let {
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
         }
-        if (AppRuntime.prefs?.saveCurrentServer() == false) {
+        if (!saved.serverSaved) {
             android.widget.Toast.makeText(context, "已登录，但保存服务器凭据失败，请在设置中重试。", android.widget.Toast.LENGTH_LONG).show()
         }
         if (pair.paired && attempts.isCurrent(pair.generation)) {
-            prefs?.serverNote = pair.note?.ifBlank { null }
-            if (ticket == null) AppRuntime.updatePairingStatus("登录成功，电视已连接")
             successDialogServer = sessionToSave.serverName
             delay(1200)
         }

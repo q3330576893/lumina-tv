@@ -205,6 +205,8 @@ class PairingServer internal constructor(
     internal fun resolvePending(ticket: PairRequestTicket, state: PairRequestState, commit: () -> Unit) =
         requests.resolve(ticket, state, commit)
 
+    internal fun reservePendingCommit(ticket: PairRequestTicket) = requests.reserveCommit(ticket)
+
     internal fun isPending(ticket: PairRequestTicket): Boolean = requests.isPending(ticket)
 
     private fun handleRemote(session: IHTTPSession): Response {

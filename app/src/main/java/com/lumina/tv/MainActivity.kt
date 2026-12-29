@@ -229,12 +229,28 @@ private fun AppRoot(
     }
     val screen = backStack.last().screen
     val stateHolder = rememberSaveableStateHolder()
+    val accountScope = rememberCoroutineScope()
+    var loggingOut by remember { mutableStateOf(false) }
     fun navigate(destination: Screen, returnTo: Screen? = screen) {
         backStack.add(BackStackEntry(destination, returnTo))
     }
     fun replaceRoot(destination: Screen) {
         backStack.clear()
         backStack.add(BackStackEntry(destination))
+    }
+    fun logout(target: Screen) {
+        if (loggingOut) return
+        loggingOut = true
+        val owner = AppRuntime.session
+        accountScope.launch {
+            try {
+                if (AppRuntime.logoutOnIo(owner) { backStack.lastOrNull()?.screen == target }) {
+                    replaceRoot(Screen.Login())
+                }
+            } finally {
+                loggingOut = false
+            }
+        }
     }
     fun replaceCurrent(destination: Screen) {
         val returnTo = backStack.lastOrNull()?.returnTo
@@ -343,12 +359,7 @@ private fun AppRoot(
                     onSwitchServer = { draft ->
                         navigate(Screen.Login(draft), Screen.Home)
                     },
-                    onLogout = {
-                        if (AppRuntime.logout()) {
-                            com.lumina.tv.data.LibraryCache.clear()
-                            replaceRoot(Screen.Login())
-                        }
-                    },
+                    onLogout = { logout(target) },
                     active = target == screen,
                 )
             }
@@ -393,7 +404,7 @@ private fun AppRoot(
                 BackHandler { goBack() }
                 com.lumina.tv.ui.screens.settings.SettingsScreen(
                     onBack = { goBack() },
-                    onLogout = { if (AppRuntime.logout()) replaceRoot(Screen.Login()) },
+                    onLogout = { logout(target) },
                 )
             }
         }

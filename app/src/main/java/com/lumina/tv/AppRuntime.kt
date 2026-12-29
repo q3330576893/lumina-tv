@@ -38,7 +38,7 @@ object AppRuntime {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var applicationContext: Context? = null
     @Volatile var prefs: Prefs? = null
-    var client: EmbyClient? = null
+    var client by mutableStateOf<EmbyClient?>(null)
     @Volatile var session: Session? = null
         set(value) {
             field = value
@@ -82,6 +82,53 @@ object AppRuntime {
 
     @Volatile private var pairingAdvertisement: PairingAdvertisement? = null
     private val pairingMutex = Mutex()
+    private val accountWrites = SerialAccountWrites()
+
+    internal suspend fun <T : Any> writeAccount(
+        accept: () -> Boolean = { true },
+        persist: () -> T,
+        publish: (T) -> Unit = {},
+    ): T? = accountWrites.run(accept, persist, publish)
+
+    internal data class LoginSave(val serverSaved: Boolean)
+
+    internal suspend fun commitLogin(
+        value: Session,
+        note: String?,
+        paired: Boolean,
+        ticket: PairRequestTicket?,
+        current: () -> Boolean,
+    ): LoginSave? {
+        val owner = session
+        var pairCompletion: ((PairRequestState) -> Unit)? = null
+        try {
+            return writeAccount(
+                accept = {
+                    current() && session === owner &&
+                        (ticket == null || pairing?.reservePendingCommit(ticket)?.also { pairCompletion = it } != null)
+                },
+                persist = {
+                    persistSession(value)
+                    val saved = runCatching {
+                        prefs?.upsertServer(com.lumina.tv.data.SavedServer(
+                            value.serverName.ifBlank { value.baseUrl }, value.baseUrl, value.userName, value.userId, value.token, 0L,
+                        )) != false
+                    }.getOrDefault(false)
+                    if (paired) runCatching { prefs?.serverNote = note?.ifBlank { null } }
+                    removePreviousHomeDisk(value)
+                    LoginSave(saved)
+                },
+                publish = {
+                    activateSession(value, diskAlreadyHandled = true)
+                    pairCompletion?.invoke(PairRequestState.Confirmed)
+                    pairCompletion = null
+                    if (ticket == null && paired) updatePairingStatus("登录成功，电视已连接")
+                },
+            )
+        } finally {
+            pairCompletion?.invoke(PairRequestState.Failed)
+        }
+    }
     private var pairingListenerGeneration = 0L
     private val pairingRandom by lazy { SecureRandom() }
 
@@ -131,17 +178,28 @@ object AppRuntime {
 
     @Synchronized
     fun applySession(s: Session) {
-        require(com.lumina.tv.data.SessionStore.complete(s)) { "Incomplete session" }
-        check(prefs?.saveSessionResult(s)?.committed != false) { "无法保存登录会话，请检查设备存储后重试" }
+        persistSession(s)
         activateSession(s)
     }
 
-    private fun activateSession(s: Session) {
+    private fun persistSession(s: Session) {
+        require(com.lumina.tv.data.SessionStore.complete(s)) { "Incomplete session" }
+        check(prefs?.saveSessionResult(s)?.committed != false) { "无法保存登录会话，请检查设备存储后重试" }
+    }
+
+    private fun removePreviousHomeDisk(s: Session?) {
+        val previous = session ?: return
+        if (s == null || sessionSummary?.accountScope != identityScope(s.baseUrl, s.userId)) {
+            applicationContext?.let { com.lumina.tv.data.LibraryCache.removeHomeDisk(it, previous.baseUrl, previous.userId) }
+        }
+    }
+
+    private fun activateSession(s: Session, diskAlreadyHandled: Boolean = false) {
         val previous = session
         val accountScope = identityScope(s.baseUrl, s.userId)
         val identityChanged = previous != null && sessionSummary?.accountScope != accountScope
         if (identityChanged) {
-            applicationContext?.let { com.lumina.tv.data.LibraryCache.removeHomeDisk(it, previous.baseUrl, previous.userId) }
+            if (!diskAlreadyHandled) removePreviousHomeDisk(s)
             com.lumina.tv.data.LibraryCache.clear()
         }
         // Switching identities seals the old outbox; only explicit logout discards its pending reports.
@@ -183,12 +241,24 @@ object AppRuntime {
     fun switchToServer(url: String): Boolean = switchToServerResult(url) == ServerSwitchResult.SWITCHED
 
     @Synchronized
-    fun switchToServerResult(url: String): ServerSwitchResult {
-        val p = prefs ?: return ServerSwitchResult.STORAGE_FAILED
-        val serverKey = canonicalServerKey(url) ?: return ServerSwitchResult.MISSING_CREDENTIALS
+    fun switchToServerResult(url: String): ServerSwitchResult =
+        persistSwitch(url).also { it.session?.let { value -> activateSession(value) } }.result
+
+    internal suspend fun switchServerOnIo(url: String, owner: Session?, current: () -> Boolean = { true }): ServerSwitchResult? =
+        writeAccount(
+            accept = { session === owner && current() },
+            persist = { persistSwitch(url).also { it.session?.let(::removePreviousHomeDisk) } },
+            publish = { it.session?.let { value -> activateSession(value, diskAlreadyHandled = true) } },
+        )?.result
+
+    private data class PersistedSwitch(val result: ServerSwitchResult, val session: Session? = null)
+
+    private fun persistSwitch(url: String): PersistedSwitch {
+        val p = prefs ?: return PersistedSwitch(ServerSwitchResult.STORAGE_FAILED)
+        val serverKey = canonicalServerKey(url) ?: return PersistedSwitch(ServerSwitchResult.MISSING_CREDENTIALS)
         val saved = p.savedServerList().firstOrNull {
             canonicalServerKey(it.url) == serverKey
-        } ?: return ServerSwitchResult.MISSING_CREDENTIALS
+        } ?: return PersistedSwitch(ServerSwitchResult.MISSING_CREDENTIALS)
         val switched = Session(
             baseUrl = saved.url,
             token = saved.token,
@@ -196,25 +266,33 @@ object AppRuntime {
             userName = saved.userName,
             serverName = saved.name,
         )
-        if (!com.lumina.tv.data.SessionStore.complete(switched)) return ServerSwitchResult.MISSING_CREDENTIALS
-        if (!p.saveSessionResult(switched).committed) return ServerSwitchResult.STORAGE_FAILED
-        activateSession(switched)
-        p.upsertServer(saved)
-        return ServerSwitchResult.SWITCHED
+        if (!com.lumina.tv.data.SessionStore.complete(switched)) return PersistedSwitch(ServerSwitchResult.MISSING_CREDENTIALS)
+        if (!p.saveSessionResult(switched).committed) return PersistedSwitch(ServerSwitchResult.STORAGE_FAILED)
+        runCatching { p.upsertServer(saved) }
+        return PersistedSwitch(ServerSwitchResult.SWITCHED, switched)
     }
 
     @Synchronized
     fun logout(): Boolean {
         if (prefs?.clearSession() == false) return false
+        removePreviousHomeDisk(null)
+        publishLogout()
+        return true
+    }
+
+    internal suspend fun logoutOnIo(owner: Session?, current: () -> Boolean): Boolean =
+        writeAccount(
+            accept = { session === owner && current() },
+            persist = { (prefs?.clearSession() != false).also { if (it) removePreviousHomeDisk(null) } },
+            publish = { if (it) publishLogout() },
+        ) == true
+
+    private fun publishLogout() {
         client?.clearPendingProgress()
         client?.close()
-        session?.let { current ->
-            applicationContext?.let { com.lumina.tv.data.LibraryCache.removeHomeDisk(it, current.baseUrl, current.userId) }
-        }
         com.lumina.tv.data.LibraryCache.clear()
         client = null
         session = null
-        return true
     }
 
     suspend fun startPairing(context: Context) = refreshPairingUrl(context)
