@@ -218,7 +218,7 @@ object M12Checks {
         check("SeriesName" in resume && "LastPlayedDate" in resume)
         check("fun resumeDisplayTitle(" in home && "displayTitle = ::resumeDisplayTitle" in home)
         check("titleOverride = displayTitle?.invoke(media)" in home)
-        check("c.getLatest(null, 24)" in home)
+        check("c.getLatestResult(null, 24).getOrThrow()" in home)
         check("homeLists.recommendations, emptyList(), emptyList(), emptyList()" in home)
         check("&& homeLists.recommendations.isNotEmpty()" in home && "if (showHomeHero) item(" in home)
         check("RowSection(\"继续观看\", homeLists.continueWatching" in home)

@@ -87,6 +87,10 @@ object E5Checks {
         check(loader.state.loading && loader.state.error == null)
         loader.load { error("offline") }
         check(!loader.state.loading && loader.state.error != null && loader.state.items.isEmpty())
+        val previous = MediaItem("previous", "Previous item", "Movie")
+        loader.load { listOf(previous) }
+        loader.load { error("offline") }
+        check(loader.state.items == listOf(previous) && loader.state.error != null)
         loader.load { emptyList() }
         check(!loader.state.loading && loader.state.error == null && loader.state.items.isEmpty())
 

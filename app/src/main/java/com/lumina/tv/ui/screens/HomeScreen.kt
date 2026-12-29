@@ -560,8 +560,7 @@ fun HomeScreen(
                 val fA = async { loadRow({ c.getFavorites(24, startIndex = 0).items }) { favorites = it } }
                 val vA = async { loadRow({ c.getViews() }) { views = it } }
                 val lA = async { loadRow({
-                    c.getLatest(null, 24).distinctBy { it.id }
-                        .ifEmpty { cached?.latest.orEmpty() }
+                    c.getLatestResult(null, 24).getOrThrow().distinctBy { it.id }
                 }) { latest = it; loading = false } }
 
                 val results = listOf(rA.await(), mA.await(), sA.await(), fA.await(), vA.await(), lA.await())

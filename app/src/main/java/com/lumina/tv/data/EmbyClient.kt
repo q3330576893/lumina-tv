@@ -586,27 +586,32 @@ class EmbyClient(
         parseItems(arr)
     }
 
-    suspend fun getLatest(parentId: String?, limit: Int = 20): List<MediaItem> = withTimeoutOrNull(6_000L) { withMetadataContext(6_000L) {
-        val fields = "Overview,PrimaryImageAspectRatio,UserData,ProductionYear,ProductionLocations,OriginalLanguage"
-        suspend fun query(path: String, params: Map<String, String?>): List<MediaItem>? = catchingRequest {
-            suspend fun read(): List<MediaItem> {
-                val arr = getJson(url(path, params), decode = { body ->
-                    parseLatestItemsResponse(body) { lastApiFailure = it }
-                        ?: throw EmbyException("服务器返回了无效的最新项目数据")
-                })
-                return parseItems(arr)
+    suspend fun getLatest(parentId: String?, limit: Int = 20): List<MediaItem> =
+        getLatestResult(parentId, limit).getOrDefault(emptyList())
+
+    internal suspend fun getLatestResult(parentId: String?, limit: Int = 20): Result<List<MediaItem>> = catchingRequest {
+        withTimeoutOrNull(6_000L) { withMetadataContext(6_000L) {
+            val fields = "Overview,PrimaryImageAspectRatio,UserData,ProductionYear,ProductionLocations,OriginalLanguage"
+            suspend fun query(path: String, params: Map<String, String?>): Result<List<MediaItem>?> = catchingRequest {
+                suspend fun read(): List<MediaItem> {
+                    val arr = getJson(url(path, params), decode = { body ->
+                        parseLatestItemsResponse(body) { lastApiFailure = it }
+                            ?: throw EmbyException("服务器返回了无效的最新项目数据")
+                    })
+                    return parseItems(arr)
+                }
+                if (path.endsWith("/Latest")) latestEndpointCircuit.request { read() } else read()
             }
-            if (path.endsWith("/Latest")) latestEndpointCircuit.request { read() } else read()
-        }.getOrNull()
-        val minimal = mapOf<String, String?>("Limit" to limit.toString(), "ParentId" to parentId)
-        query("/Users/$userId/Items/Latest", minimal)?.let { return@withMetadataContext it }
-        val withFields = mutableMapOf<String, String?>("Limit" to limit.toString(), "Fields" to fields)
-        if (parentId != null) withFields["ParentId"] = parentId
-        query("/Users/$userId/Items/Latest", withFields)?.let { return@withMetadataContext it }
-        val fallback = mutableMapOf<String, String?>("Recursive" to "true", "SortBy" to "DateCreated", "SortOrder" to "Descending", "IncludeItemTypes" to "Movie,Series", "Limit" to limit.toString(), "Fields" to fields)
-        if (parentId != null) fallback["ParentId"] = parentId
-        query("/Items", fallback) ?: emptyList()
-    } } ?: emptyList()
+            val minimal = mapOf<String, String?>("Limit" to limit.toString(), "ParentId" to parentId)
+            query("/Users/$userId/Items/Latest", minimal).getOrNull()?.let { return@withMetadataContext it }
+            val withFields = mutableMapOf<String, String?>("Limit" to limit.toString(), "Fields" to fields)
+            if (parentId != null) withFields["ParentId"] = parentId
+            query("/Users/$userId/Items/Latest", withFields).getOrNull()?.let { return@withMetadataContext it }
+            val fallback = mutableMapOf<String, String?>("Recursive" to "true", "SortBy" to "DateCreated", "SortOrder" to "Descending", "IncludeItemTypes" to "Movie,Series", "Limit" to limit.toString(), "Fields" to fields)
+            if (parentId != null) fallback["ParentId"] = parentId
+            checkNotNull(query("/Items", fallback).getOrThrow())
+        } } ?: throw RequestTimeoutException(6_000L)
+    }
 
     suspend fun getItem(id: String): MediaItem? = withMetadataContext {
         try {

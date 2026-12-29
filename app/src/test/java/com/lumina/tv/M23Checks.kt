@@ -29,6 +29,7 @@ object M23Checks {
             batchRequests()
             heroWindowAndPublication()
             latestCircuit()
+            latestResults()
             cancellationClosesSocket()
             sourceAndImageChecks()
         }
@@ -62,6 +63,47 @@ object M23Checks {
         }
 
         override fun close() = stop()
+    }
+
+    private suspend fun latestResults() = coroutineScope {
+        val hits = AtomicInteger()
+        val entered = CompletableDeferred<Unit>()
+        val stall = java.util.concurrent.atomic.AtomicBoolean(false)
+        val reply = java.util.concurrent.atomic.AtomicReference<(Int) -> Pair<NanoHTTPD.Response.Status, String>> { NanoHTTPD.Response.Status.OK to "[]" }
+        val server = object : NanoHTTPD("127.0.0.1", 0) {
+            override fun serve(session: IHTTPSession): Response {
+                val hit = hits.incrementAndGet()
+                if (stall.get()) {
+                    entered.complete(Unit)
+                    Thread.sleep(7_000L)
+                }
+                val (status, body) = reply.get()(hit)
+                return newFixedLengthResponse(status, "application/json", body)
+            }
+        }.apply { start(NanoHTTPD.SOCKET_READ_TIMEOUT, true) }
+        try {
+            suspend fun request(): Result<List<MediaItem>> {
+                val client = EmbyClient("http://127.0.0.1:${server.listeningPort}/emby", userId = "latest")
+                return try { client.getLatestResult(null) } finally { client.close() }
+            }
+            check(request().getOrThrow().isEmpty() && hits.get() == 1)
+            hits.set(0)
+            reply.set { NanoHTTPD.Response.Status.OK to "{}" }
+            check(request().isFailure && hits.get() == 3)
+            hits.set(0)
+            reply.set { NanoHTTPD.Response.Status.INTERNAL_ERROR to "{}" }
+            check(request().isFailure && hits.get() == 3)
+            hits.set(0)
+            reply.set { if (it == 1) NanoHTTPD.Response.Status.INTERNAL_ERROR to "{}"
+                else NanoHTTPD.Response.Status.OK to """[{"Id":"latest","Name":"Latest","Type":"Movie"}]""" }
+            check(request().getOrThrow().single().id == "latest" && hits.get() == 2)
+            stall.set(true)
+            val cancelled = async { request() }
+            entered.await()
+            cancelled.cancelAndJoin()
+            check(cancelled.isCancelled)
+            check(request().isFailure)
+        } finally { server.stop() }
     }
 
     private suspend fun batchRequests() {

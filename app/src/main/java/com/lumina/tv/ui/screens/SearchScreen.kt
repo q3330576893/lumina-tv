@@ -115,14 +115,14 @@ internal class LatestItemsLoader {
 
     suspend fun load(request: suspend () -> List<MediaItem>) {
         val sequence = ++requestSequence
-        state = LatestItemsState()
+        state = state.copy(loading = true, error = null)
         val result = catchingRequest { request() }
         currentCoroutineContext().ensureActive()
         // A late success or failure cannot replace a newer retry's state.
         if (sequence != requestSequence) return
         state = result.fold(
             onSuccess = { LatestItemsState(items = it, loading = false) },
-            onFailure = { LatestItemsState(loading = false, error = "最近添加读取失败，请重试。") },
+            onFailure = { state.copy(loading = false, error = "最近添加读取失败，请重试。") },
         )
     }
 
@@ -224,7 +224,7 @@ fun SearchScreen(
     LaunchedEffect(latestLoader, latestRetry) {
         latestLoader.load {
             val currentClient = client ?: throw EmbyException("客户端未就绪")
-            currentClient.getLatest(null, 12)
+            currentClient.getLatestResult(null, 12).getOrThrow()
         }
     }
 
@@ -598,7 +598,7 @@ fun SearchScreen(
                             searchGeneration.accept(searchTicket) { onOpenDetail(item.seriesId ?: item.id) }
                         }
                     }
-                    if (latest.isEmpty()) item(key = "search-latest-empty", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    if (latest.isEmpty() || latestState.error != null) item(key = "search-latest-empty", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                         when {
                             latestState.loading -> Text("正在读取最近添加…", color = TextSub, fontSize = 13.sp)
                             latestState.error != null -> Column {
