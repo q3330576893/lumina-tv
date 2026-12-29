@@ -1,0 +1,88 @@
+{
+  "versionName": "1.24.53",
+  "versionCode": 194,
+  "variant": "release/all",
+  "releaseStatus": "BLOCKED",
+  "conditions": "native-release-1.24.53.md",
+  "artifacts": {
+    "LuminaTV-1.24.53-all.apk": {
+      "mode": "signed",
+      "sha256": "f6459f43a2e5065ab9959c70510e99141e015b478546acb61fcc8a8dc1ccc3d8"
+    },
+    "app-release-unsigned.apk": {
+      "mode": "unsigned",
+      "revision": "6ee567b",
+      "sha256": "a5ec3cf62c68753e28ddc038e9586d2f8c693fdd900bdd0a4c7227f3f9860c84"
+    }
+  },
+  "inputsSha256": {
+    "graphics-path-1.0.1.aar": "8ca4032b6d79b351f0b59ad4b580eddbb9423e1652f7c958830687f1eee2ec03",
+    "media3-ffmpeg-decoder-1.6.1+2.aar": "c34814127291b8094f24c6287322e1cbeb131e6f2da8de7f6773c2765364d7ab",
+    "jna-5.14.0.aar": "81a8b9afc65f9d6b205338c25908af8de0ff8411a00985104c9d83fffdfab380",
+    "graphics-path-1.0.1.pom": "866fb357c7146f5f7678ad44e4bc6c2823d568defce1ed2805bb6c899606b228",
+    "media3-ffmpeg-decoder-1.6.1+2.pom": "e17f67657f07f57cd75160260313b49436ce487094a8c27d52acbcd796903ab6",
+    "jna-5.14.0.pom": "e04e25951501df25adc7b1dcdb6c53373c94897b84d3e14921292763ee07ae3d"
+  },
+  "entries": [
+    {
+      "path": "lib/arm64-v8a/libandroidx.graphics.path.so",
+      "sha256": "41e9a793c43a0f4fddb19e33f346bace464f30f888ba7b9eaf96294ea115bfb6",
+      "origin": "graphics-path-1.0.1.aar!jni/arm64-v8a/libandroidx.graphics.path.so",
+      "inputSha256": "41e9a793c43a0f4fddb19e33f346bace464f30f888ba7b9eaf96294ea115bfb6"
+    },
+    {
+      "path": "lib/arm64-v8a/libc++_shared.so",
+      "sha256": "0c52cfab2df0d957d8b346a2bdc5ae8d71feca2591924d77e1cd724d5bf74352",
+      "origin": "app/src/main/jniLibs/arm64-v8a/libc++_shared.so",
+      "inputSha256": "0c52cfab2df0d957d8b346a2bdc5ae8d71feca2591924d77e1cd724d5bf74352"
+    },
+    {
+      "path": "lib/arm64-v8a/liberika_capi.so",
+      "sha256": "529e831e6461a914bdd797d1e83c018298de75e1d0669e7a71b8396f2fd46cf6",
+      "origin": "app/src/main/jniLibs/arm64-v8a/liberika_capi.so",
+      "inputSha256": "529e831e6461a914bdd797d1e83c018298de75e1d0669e7a71b8396f2fd46cf6"
+    },
+    {
+      "path": "lib/arm64-v8a/libffmpegJNI.so",
+      "sha256": "3618d53b732de4884fc04c665cf5e7d694e35d38defac37899dd7165c37de628",
+      "origin": "media3-ffmpeg-decoder-1.6.1+2.aar!jni/arm64-v8a/libffmpegJNI.so",
+      "inputSha256": "3618d53b732de4884fc04c665cf5e7d694e35d38defac37899dd7165c37de628"
+    },
+    {
+      "path": "lib/arm64-v8a/libjnidispatch.so",
+      "sha256": "3730ce014f7a6807ae74af78c3b9f5a3cba1f5886316b3d3858493df923efe96",
+      "origin": "jna-5.14.0.aar!jni/arm64-v8a/libjnidispatch.so",
+      "inputSha256": "3730ce014f7a6807ae74af78c3b9f5a3cba1f5886316b3d3858493df923efe96"
+    },
+    {
+      "path": "lib/armeabi-v7a/libandroidx.graphics.path.so",
+      "sha256": "41399eba6fc2a60f6f14642375c1824f3cf25eb8fec7397d753730a3ceda3e2b",
+      "origin": "graphics-path-1.0.1.aar!jni/armeabi-v7a/libandroidx.graphics.path.so",
+      "inputSha256": "41399eba6fc2a60f6f14642375c1824f3cf25eb8fec7397d753730a3ceda3e2b"
+    },
+    {
+      "path": "lib/armeabi-v7a/libc++_shared.so",
+      "sha256": "7ce65fd0fdd49236bc2ee618f6968dbb3fca46434845f563f2bb4c994878853e",
+      "origin": "app/src/main/jniLibs/armeabi-v7a/libc++_shared.so",
+      "inputSha256": "7ce65fd0fdd49236bc2ee618f6968dbb3fca46434845f563f2bb4c994878853e"
+    },
+    {
+      "path": "lib/armeabi-v7a/liberika_capi.so",
+      "sha256": "d3d547bbbf830c4caf1255578359978d3c4482d4e0c302f4553aca5febe5fe14",
+      "origin": "app/src/main/jniLibs/armeabi-v7a/liberika_capi.so",
+      "inputSha256": "d3d547bbbf830c4caf1255578359978d3c4482d4e0c302f4553aca5febe5fe14"
+    },
+    {
+      "path": "lib/armeabi-v7a/libffmpegJNI.so",
+      "sha256": "f198ea2f9a61c30cc607550fade43e61195799149ccf34518f632960d3f4c9fc",
+      "origin": "media3-ffmpeg-decoder-1.6.1+2.aar!jni/armeabi-v7a/libffmpegJNI.so",
+      "inputSha256": "f198ea2f9a61c30cc607550fade43e61195799149ccf34518f632960d3f4c9fc"
+    },
+    {
+      "path": "lib/armeabi-v7a/libjnidispatch.so",
+      "sha256": "73334a01c209297c131cb746d166128f702b44760c9429c0d91d1e8dfdeaa570",
+      "origin": "jna-5.14.0.aar!jni/armeabi-v7a/libjnidispatch.so",
+      "inputSha256": "73334a01c209297c131cb746d166128f702b44760c9429c0d91d1e8dfdeaa570"
+    }
+  ]
+}
