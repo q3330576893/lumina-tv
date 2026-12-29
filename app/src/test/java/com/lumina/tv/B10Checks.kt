@@ -68,10 +68,13 @@ object B10Checks {
         check(urls.getJSONObject("nested").getString("base_url") == "[::1]")
 
         val playerDiagnostics = source("ui/screens/PlayerDiagnostics.kt")
-        check("DiagExporter.appLogTail()" !in playerDiagnostics)
         val exporter = source("diag/DiagExporter.kt")
         check("Looper.myLooper() == Looper.getMainLooper()" in exporter)
-        check("\"app.log\" to (AppLog.snapshot() + \"\\n[logcat]\\n\" + appLogTail())" in exporter)
+        check("\"app.log\" to archiveLog()" in exporter && "LogcatCapture.read(" in exporter)
+        for (path in listOf(playerDiagnostics, source("ui/screens/player/PlayerControllerDiagnostics.kt"))) {
+            check("DiagExporter.archiveLog()" in path && "LogcatCapture.read(" !in path &&
+                "runInterruptible(Dispatchers.IO)" in path)
+        }
         check("val isJson = name.endsWith(\".json\", ignoreCase = true)" in exporter)
 
         val dialog = source("ui/components/DiagExportDialog.kt")

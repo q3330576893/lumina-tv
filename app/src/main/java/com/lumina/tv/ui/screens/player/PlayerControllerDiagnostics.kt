@@ -2,7 +2,6 @@ package com.lumina.tv.ui.screens.player
 
 import android.content.Context
 import android.os.SystemClock
-import com.lumina.tv.diag.AppLog
 import com.lumina.tv.diag.NetLog
 import com.lumina.tv.diag.readDiagnosticTail
 import kotlinx.coroutines.Dispatchers
@@ -230,7 +229,7 @@ internal suspend fun exportDiagnosticBundle(context: Context, bundle: PlaybackDi
             "tracks.json" to logs.tracksJson, "errors.json" to logs.errorsJson,
             "playback-failure.json" to PlaybackFailureStore.forExport(context, logs.playbackFailureJson),
             "diagnostics-gap.json" to logs.diagnosticsGapJson,
-            "app.log" to (AppLog.snapshot() + "\n" + DiagExporter.appLogTail()), "ui.txt" to logs.uiText,
+            "app.log" to DiagExporter.archiveLog(), "ui.txt" to logs.uiText,
             "net.json" to NetLog.exportJson(), "pages.txt" to PageLog.tail(),
             "anr-latest.txt" to readDiagnosticTail(File(root, "anr-latest.txt")),
             "native-latest.txt" to readDiagnosticTail(File(root, "native-latest.txt")),

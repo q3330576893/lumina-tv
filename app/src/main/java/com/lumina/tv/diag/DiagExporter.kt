@@ -49,7 +49,7 @@ internal fun redactDiagnosticSecrets(text: String, currentToken: String = ""): S
 }
 
 // Keep the structured PageLog failure. The native logcat tag can contain raw request URLs.
-private val nativeErikaLine = Regex("""(?i)\sErika\s*:""")
+private val nativeErikaLine = Regex("""(?i)(?:^|\s|/)Erika(?:\s*\(\s*\d+\))?\s*:""")
 internal fun redactPlaybackLogcat(text: String): String =
     LogRedactor.redact(text.lineSequence().filterNot { nativeErikaLine.containsMatchIn(it) }.joinToString("\n"))
 
@@ -146,7 +146,7 @@ object DiagExporter {
         }.getOrElse { metaJson }
     }
 
-    fun appLogTail(): String {
+    internal fun archiveLog(): String {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return "app.log unavailable: logcat capture requires a background thread"
         }
@@ -155,9 +155,13 @@ object DiagExporter {
             resources.process(ProcessBuilder("logcat", "-d", "-v", "epoch", "-t", "800", "--pid=${android.os.Process.myPid()}")
                 .redirectErrorStream(true).start()).inputStream
         }
-        return "[logcat] status=${capture.status} truncated=${capture.truncated}\n" +
-            redactPlaybackLogcat(capture.bytes.toString(Charsets.UTF_8))
+        if (Thread.currentThread().isInterrupted) throw InterruptedException("Diagnostic export cancelled")
+        return formatArchiveLog(AppLog.snapshot(), capture)
     }
+
+    internal fun formatArchiveLog(app: String, capture: DiagnosticReadResult): String =
+        "[logcat] status=${capture.status} truncated=${capture.truncated} timeoutMs=1500\n" +
+            redactPlaybackLogcat(app + "\n[logcat]\n" + capture.bytes.toString(Charsets.UTF_8))
 
     fun export(context: Context, payload: DiagPayload, kind: String = "playback"): File {
         val root = context.getExternalFilesDir(null) ?: context.filesDir
@@ -171,7 +175,7 @@ object DiagExporter {
             "errors.json" to payload.errorsJson,
             "playback-failure.json" to PlaybackFailureStore.forExport(context, payload.playbackFailureJson),
             "diagnostics-gap.json" to payload.diagnosticsGapJson,
-            "app.log" to (AppLog.snapshot() + "\n[logcat]\n" + appLogTail()),
+            "app.log" to archiveLog(),
             "ui.txt" to (payload.uiText + "\n视频动态范围: ${AppRuntime.currentVideoRange} / 引擎: ${AppRuntime.activePlayerEngine}"),
             "net.json" to NetLog.exportJson(),
             "pages.txt" to PageLog.tail(),

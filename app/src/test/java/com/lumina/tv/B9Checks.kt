@@ -292,7 +292,7 @@ object B9Checks {
         check("initializeAppLog" !in source("MainActivity.kt") && "app-prev.log" !in source("MainActivity.kt"))
         check("AppLog.snapshot()" in source("CrashHandler.kt"))
         val exporter = source("diag/DiagExporter.kt")
-        check("\"app.log\" to (AppLog.snapshot()" in exporter)
+        check("\"app.log\" to archiveLog()" in exporter && "formatArchiveLog(AppLog.snapshot(), capture)" in exporter)
         check("File(context.filesDir, \"app-prev.log\")" in exporter)
         check("native-trace-latest.pb" !in exporter) // Unsanitized binary stays private.
     }

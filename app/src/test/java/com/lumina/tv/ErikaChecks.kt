@@ -492,6 +492,21 @@ internal object ErikaChecks {
         check(sanitizeErikaError("a\r\nb") == "a b")
         val logcat = com.lumina.tv.diag.redactPlaybackLogcat("1.1 12 34 I Erika   : private\n1.2 12 34 I Lumina: Erika open failed")
         check("private" !in logcat && "Erika open failed" in logcat)
+        val archive = kotlin.io.path.createTempFile("logs", ".zip").toFile()
+        try {
+            for (status in listOf("available", "timed_out", "reader_busy")) {
+                val capture = com.lumina.tv.diag.DiagnosticReadResult(status,
+                    "I/Erika( 42): private\n1 2 I Erika : private\n1 2 W Lumina: token=hidden".toByteArray(), true)
+                val exporter = com.lumina.tv.diag.DiagExporter
+                val app = exporter.formatArchiveLog("Erika: private\nErika open failed status=3", capture)
+                exporter.writeArchive(archive, mapOf("app.log" to app)) { _, _ -> }
+                java.util.zip.ZipFile(archive).use { zip ->
+                    val saved = zip.getInputStream(zip.getEntry("app.log")).bufferedReader().use { it.readText() }
+                    check("status=$status truncated=true timeoutMs=1500" in saved && "Erika open failed status=3" in saved)
+                    check("private" !in saved && "hidden" !in saved)
+                }
+            }
+        } finally { archive.delete() }
         check((1..5).map { ErikaNative.statusName(it) } ==
             listOf("NullPointer", "InvalidUtf8", "PlayerError", "Panic", "NoEvent"))
         for (status in 1..5) {

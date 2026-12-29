@@ -20,8 +20,6 @@ import com.lumina.tv.data.TmdbClient
 import com.lumina.tv.diag.DiagExporter
 import com.lumina.tv.diag.DiagPayload
 import com.lumina.tv.diag.PlaybackFailureStore
-import com.lumina.tv.diag.LogcatCapture
-import com.lumina.tv.diag.AppLog
 import com.lumina.tv.diag.NetLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -414,13 +412,7 @@ internal suspend fun exportDiagnosticBundle(context: Context, logs: DiagPayload,
             return boundedDiagnosticJson(LogRedactor.redactJson(bytes.toString(Charsets.UTF_8)), 120 * 1024)
         }
         try {
-            val capture = LogcatCapture.read(120 * 1024, 1500L) { resources ->
-                resources.process(ProcessBuilder("logcat", "-d", "-v", "epoch", "-t", "800", "--pid=${android.os.Process.myPid()}")
-                    .redirectErrorStream(true).start()).inputStream
-            }
-            if (Thread.currentThread().isInterrupted) throw InterruptedException("Diagnostic export cancelled")
-            val appLog = AppLog.snapshot() + "\n[logcat] status=${capture.status} truncated=${capture.truncated}\n" +
-                LogRedactor.redact(capture.bytes.toString(Charsets.UTF_8))
+            val appLog = DiagExporter.archiveLog()
             val files = linkedMapOf(
                 "meta.json" to DiagExporter.withBuildIdentity(context, logs.metaJson), "playback-info.json" to logs.playbackInfoJson,
                 "streams.json" to logs.streamsJson, "tracks.json" to logs.tracksJson, "errors.json" to logs.errorsJson,
