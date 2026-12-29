@@ -3,9 +3,9 @@ package com.lumina.tv.pair
 internal enum class PairRequestDeliveryResult { DELIVERED, NO_RECEIVER }
 
 /** A pairing request is accepted only when a live UI receiver confirms delivery. */
-internal fun deliverPairRequest(
-    receiver: ((PairConfig) -> Boolean)?,
-    config: PairConfig,
+internal fun <T> deliverPairRequest(
+    receiver: ((T) -> Boolean)?,
+    config: T,
     onUnavailable: () -> Unit = {},
 ): PairRequestDeliveryResult = try {
     if (receiver?.invoke(config) == true) PairRequestDeliveryResult.DELIVERED

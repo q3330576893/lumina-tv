@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import fi.iki.elonen.NanoHTTPD
 import java.io.IOException
 import java.net.Inet4Address
@@ -28,19 +29,24 @@ data class PairConfig(
  *  - 电视屏幕显示二维码，手机扫码打开网页，直接填服务器 / 账号 / 密码 → 自动写入电视
  *  - 同一页面切到「遥控器」，手机变成电视遥控（方向键 / 确认 / 返回 / 播放 / 快进）
  */
-class PairingServer(
+class PairingServer internal constructor(
     port: Int,
     private val stateProvider: () -> String,
     private val onConfig: (token: String, server: String, user: String, pass: String) -> Boolean,
-    private val onPairRequest: (PairConfig) -> Boolean,
+    private val onPairRequest: (PairRequestTicket, PairConfig) -> Boolean,
+    private val pairingExpiresAt: (String) -> Long?,
     private val authorize: (token: String) -> Boolean,
     private val onRemote: (action: String) -> Unit,
     private val onSearch: (keyword: String) -> Unit,
 ) : NanoHTTPD(port) {
 
     private val main = Handler(Looper.getMainLooper())
-    private data class PendingRequest(val token: String, val config: PairConfig, val createdAt: Long, var state: String = "pending")
-    @Volatile private var pendingRequest: PendingRequest? = null
+    private val requests = PairRequestLedger(SystemClock::elapsedRealtime)
+
+    override fun stop() {
+        requests.clear()
+        super.stop()
+    }
 
     private fun mainThread(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
@@ -54,13 +60,13 @@ class PairingServer(
             when {
                 uri == "/" || uri == "/index.html" -> page()
                 uri == "/api/state" && authorized(request, authorize) -> newFixedLengthResponse(
-                    Response.Status.OK, "application/json; charset=utf-8", stateProvider()
+                    Response.Status.OK, "application/json; charset=utf-8", stateFor(request)
                 )
                 uri == "/api/config" && authorized(request, authorize) -> handleConfig(request)
                 uri == "/api/pair/request" -> handlePairRequest(request)
                 uri == "/api/pair/pending" -> handlePairPending(request)
-                uri == "/api/pair/confirm" -> handlePairResolution(request, "confirmed")
-                uri == "/api/pair/cancel" -> handlePairResolution(request, "cancelled")
+                uri == "/api/pair/confirm" -> handlePairResolution(request, confirm = true)
+                uri == "/api/pair/cancel" -> handlePairResolution(request, confirm = false)
                 uri == "/api/remote" && authorized(request, authorize) -> handleRemote(request)
                 uri == "/api/search" && authorized(request, authorize) -> handleSearch(request)
                 uri.startsWith("/api/") -> json("{\"ok\":false,\"msg\":\"配对授权无效或已过期\"}")
@@ -109,7 +115,8 @@ class PairingServer(
         if (session.method != Method.POST) return json(JSONObject().put("ok", false).put("msg", "仅支持 POST").toString())
         val fields = form(session)
         val token = fields["token"].orEmpty()
-        if (!authorize(token)) return json(JSONObject().put("ok", false).put("msg", "配对二维码无效或已过期").toString())
+        val expiresAt = pairingExpiresAt(token) ?: return json(JSONObject().put("ok", false)
+            .put("msg", "配对二维码无效或已过期").toString())
         val config = PairConfig(
             alias = fields["alias"].orEmpty().trim(),
             note = fields["note"].orEmpty().trim(),
@@ -126,24 +133,19 @@ class PairingServer(
         if (parseServerAddress(config.host, config.scheme, config.port, config.path) == null) {
             return json(JSONObject().put("ok", false).put("msg", "地址或端口无效").toString())
         }
-        val pending = synchronized(this) {
-            expirePending()
-            if (pendingRequest?.state == "pending") return json(JSONObject().put("ok", false).put("msg", "电视上已有待确认请求").toString())
-            PendingRequest(token, config, System.currentTimeMillis()).also { pendingRequest = it }
-        }
+        val pending = requests.begin(token, expiresAt, config, legacyClient = fields["requestIds"] != "1")
+            ?: return json(JSONObject().put("ok", false).put("msg", "已有配对请求，旧手机页面请重新扫码").toString())
         if (!deliverPairRequestToUi(pending)) {
             return json(JSONObject().put("ok", false).put("state", "unavailable")
                 .put("msg", "电视暂未准备好接收配对请求，请保持登录界面打开后重试").toString())
         }
-        return json(JSONObject().put("ok", true).put("state", "pending").toString())
+        return json(JSONObject().put("ok", true).put("state", "pending").put("requestId", pending.id).toString())
     }
 
-    private fun deliverPairRequestToUi(request: PendingRequest): Boolean {
-        fun deliver(): Boolean = synchronized(this) {
-            if (pendingRequest !== request || request.state != "pending") return@synchronized false
-            deliverPairRequest(onPairRequest, request.config) {
-                if (pendingRequest === request && request.state == "pending") request.state = "unavailable"
-            } == PairRequestDeliveryResult.DELIVERED
+    private fun deliverPairRequestToUi(request: PairRequestTicket): Boolean {
+        fun deliver(): Boolean {
+            val config = requests.takeForm(request) ?: return false
+            return deliverPairRequest({ onPairRequest(request, it) }, config) == PairRequestDeliveryResult.DELIVERED
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             val delivered = deliver()
@@ -168,55 +170,50 @@ class PairingServer(
         return delivered
     }
 
-    @Synchronized
-    private fun revokePending(request: PendingRequest) {
-        if (pendingRequest === request && request.state == "pending") request.state = "unavailable"
+    private fun revokePending(request: PairRequestTicket) {
+        requests.resolve(request, PairRequestState.Unavailable)
+    }
+
+    private fun stateFor(session: IHTTPSession): String {
+        val token = session.parameters["token"]?.firstOrNull().orEmpty()
+        val state = JSONObject(stateProvider())
+        if (requests.hasLegacyBinding(token)) state.put("pairingStatus", pairMessage(requests.status(token, null)))
+        return state.toString()
     }
 
     private fun handlePairPending(session: IHTTPSession): Response {
         val token = session.parameters["token"]?.firstOrNull().orEmpty()
-        val request = synchronized(this) { expirePending(); pendingRequest?.takeIf { it.token == token } }
-        val state = request?.state ?: "expired"
-        val msg = when (state) {
-            "pending" -> "已发送到电视，请在电视上确认…"
-            "confirmed" -> "已同步并登录"
-            "cancelled" -> "已在电视上取消"
-            "unavailable" -> "电视暂未准备好接收请求，请保持登录界面打开后重试"
-            else -> "请求已过期"
-        }
-        return json(JSONObject().put("state", state).put("msg", msg).toString())
+        val requestId = session.parameters["requestId"]?.firstOrNull()
+        val state = requests.status(token, requestId)
+        val legacyTerminal = requestId == null && state in setOf(PairRequestState.Failed, PairRequestState.Unavailable)
+        return json(JSONObject().put("state", if (legacyTerminal) "cancelled" else state.wireValue)
+            .put("msg", pairMessage(state)).toString())
     }
 
-    private fun handlePairResolution(session: IHTTPSession, state: String): Response {
+    private fun pairMessage(state: PairRequestState): String =
+        when (state) {
+            PairRequestState.Pending -> "已发送到电视，请在电视上确认…"
+            PairRequestState.Confirmed -> "已同步并登录"
+            PairRequestState.Cancelled -> "已在电视上取消"
+            PairRequestState.Unavailable -> "电视暂未准备好接收请求，请保持登录界面打开后重试"
+            PairRequestState.Failed -> "电视登录失败，请检查电视上的提示"
+            PairRequestState.Expired -> "请求已过期"
+        }
+
+    private fun handlePairResolution(session: IHTTPSession, confirm: Boolean): Response {
         if (session.method != Method.POST) return json(JSONObject().put("ok", false).toString())
-        val token = form(session)["token"].orEmpty()
-        val resolved = resolvePending(state, token)
-        return json(JSONObject().put("ok", resolved).put("state", if (resolved) state else "expired").toString())
+        val fields = form(session)
+        val token = fields["token"].orEmpty()
+        val id = fields["requestId"]
+        // Only the television can attest to a successful login.
+        val ok = if (confirm) requests.status(token, id) == PairRequestState.Confirmed else requests.cancel(token, id)
+        return json(JSONObject().put("ok", ok).put("state", requests.status(token, id).wireValue).toString())
     }
 
-    @Synchronized
-    private fun expirePending() {
-        val request = pendingRequest ?: return
-        if (request.state == "pending" && System.currentTimeMillis() - request.createdAt >= 10 * 60 * 1000L) {
-            request.state = "expired"
-        }
-    }
+    internal fun resolvePending(ticket: PairRequestTicket, state: PairRequestState, commit: () -> Unit) =
+        requests.resolve(ticket, state, commit)
 
-    @Synchronized
-    fun resolvePending(state: String, token: String? = null): Boolean {
-        expirePending()
-        val request = pendingRequest ?: return false
-        if (request.state != "pending" || (token != null && request.token != token)) return false
-        if (state != "confirmed" && state != "cancelled") return false
-        request.state = state
-        return true
-    }
-
-    @Synchronized
-    fun hasPendingRequest(): Boolean {
-        expirePending()
-        return pendingRequest?.state == "pending"
-    }
+    internal fun isPending(ticket: PairRequestTicket): Boolean = requests.isPending(ticket)
 
     private fun handleRemote(session: IHTTPSession): Response {
         val action = param(session, "action")
@@ -253,10 +250,11 @@ class PairingServer(
             }
         }
 
-        fun start(
+        internal fun start(
             stateProvider: () -> String,
             onConfig: (String, String, String, String) -> Boolean,
-            onPairRequest: (PairConfig) -> Boolean,
+            onPairRequest: (PairRequestTicket, PairConfig) -> Boolean,
+            pairingExpiresAt: (String) -> Long?,
             authorize: (String) -> Boolean,
             onRemote: (String) -> Unit,
             onSearch: (String) -> Unit,
@@ -264,7 +262,7 @@ class PairingServer(
             var port = DEFAULT_PORT
             while (port < DEFAULT_PORT + 10) {
                 try {
-                    val s = PairingServer(port, stateProvider, onConfig, onPairRequest, authorize, onRemote, onSearch)
+                    val s = PairingServer(port, stateProvider, onConfig, onPairRequest, pairingExpiresAt, authorize, onRemote, onSearch)
                     s.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
                     return s
                 } catch (_: IOException) {
@@ -419,19 +417,24 @@ function showTab(n){
   document.getElementById('t2').className = 'tab' + (n===2?' on':'');
 }
 function toast(t){var e=document.getElementById('toast');e.innerText=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1800);}
-function post(path,obj,cb){
+function post(path,obj,cb,onFailure){
   obj.token=new URLSearchParams(location.search).get('token')||'';
   var body=Object.keys(obj).map(k=>encodeURIComponent(k)+'='+encodeURIComponent(obj[k])).join('&');
   fetch(path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body})
-    .then(r=>r.json()).then(cb).catch(e=>toast('连接失败，请确认手机与电视同一 WiFi'));
+    .then(r=>r.json()).then(cb).catch(e=>{if(onFailure)onFailure();toast('连接失败，请确认手机与电视同一 WiFi');});
 }
+var pairRequestId=null;
+var pairSubmitting=false;
 function sendConfig(){
+  if(pairSubmitting)return;
   var h=document.getElementById('host').value.trim();
   var u=document.getElementById('user').value.trim();
   var p=document.getElementById('pass').value;
   if(!h||!u){toast('请填写地址与用户名');return;}
   document.getElementById('cfgStatus').innerText='正在发送…';
+  pairSubmitting=true;
   post('/api/pair/request',{
+    requestIds:'1',
     alias:document.getElementById('alias').value,
     note:document.getElementById('note').value,
     scheme:document.getElementById('scheme').value,
@@ -440,20 +443,25 @@ function sendConfig(){
     path:document.getElementById('path').value||'/',
     user:u,pass:p
   },function(r){
+    pairSubmitting=false;
     document.getElementById('cfgStatus').innerText=r.msg||'';
     if(r.ok&&r.state==='pending'){
       document.getElementById('cfgStatus').innerText='已发送到电视，请在电视上确认…';
-      pollPairStatus();
-      window.pairPoll=setInterval(pollPairStatus,2000);
+      document.getElementById('pass').value='';
+      pairRequestId=r.requestId;
+      pollPairStatus(pairRequestId);
     }else toast(r.msg||'发送失败');
-  });
+  },function(){pairSubmitting=false;});
 }
-function pollPairStatus(){
+function pollPairStatus(id){
+  if(id!==pairRequestId)return;
   var token=encodeURIComponent(new URLSearchParams(location.search).get('token')||'');
-  fetch('/api/pair/pending?token='+token).then(r=>r.json()).then(function(r){
+  function retry(){if(id===pairRequestId)setTimeout(()=>pollPairStatus(id),2000);}
+  fetch('/api/pair/pending?token='+token+'&requestId='+encodeURIComponent(id)).then(r=>r.json()).then(function(r){
+    if(id!==pairRequestId)return;
     document.getElementById('cfgStatus').innerText=r.msg||'';
-    if(r.state==='confirmed'||r.state==='cancelled'||r.state==='expired')clearInterval(window.pairPoll);
-  }).catch(()=>{});
+    if(r.state==='pending')retry();
+  }).catch(retry);
 }
 function k(a){
   post('/api/remote',{action:a},function(r){
@@ -467,7 +475,7 @@ function k(a){
 setInterval(function(){
   fetch('/api/state?token='+encodeURIComponent(new URLSearchParams(location.search).get('token')||'')).then(r=>r.json()).then(function(s){
     if(s&&s.screen)document.getElementById('hint').innerText=s.screen;
-    if(s&&s.pairingStatus){
+    if(!pairRequestId&&s&&s.pairingStatus){
       document.getElementById('cfgStatus').innerText=s.pairingStatus;
       if(s.pairingStatus.indexOf('成功')>=0)document.getElementById('hint').innerText='登录成功，电视已连接';
     }

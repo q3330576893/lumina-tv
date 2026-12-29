@@ -31,9 +31,7 @@ object B10Checks {
         pending = true
         val accepted = deliverPairRequest({ received -> check(received == config); true }, config) { pending = false }
         check(accepted == PairRequestDeliveryResult.DELIVERED && pending)
-        val server = source("pair/PairingServer.kt")
-        check("deliverPairRequestToUi(pending)" in server && "revokePending(request)" in server)
-        check("state = \"unavailable\"" in server && "state\", \"unavailable\"" in server)
+        PairRequestLedgerChecks.run()
     }
 
     private fun diagnostics() {

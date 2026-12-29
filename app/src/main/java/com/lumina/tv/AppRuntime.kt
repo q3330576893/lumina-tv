@@ -23,7 +23,8 @@ import com.lumina.tv.pair.PairConfig
 import com.lumina.tv.pair.PairingAdvertisement
 import com.lumina.tv.pair.PairingEndpoint
 import com.lumina.tv.pair.PairingServer
-import com.lumina.tv.pair.deliverPairRequest
+import com.lumina.tv.pair.PairRequestState
+import com.lumina.tv.pair.PairRequestTicket
 import com.lumina.tv.pair.refreshPairingAdvertisement
 import com.lumina.tv.diag.PageLog
 import com.lumina.tv.player.erika.ErikaRuntime
@@ -67,10 +68,12 @@ object AppRuntime {
     var onRemoteKey: ((String) -> Unit)? = null
     var onSearch: ((String) -> Unit)? = null
     var onPairConfig: ((String, String, String) -> Boolean)? = null
-    var onPairRequest: ((PairConfig) -> Boolean)? = null
+    internal var onPairRequest: ((PairRequestTicket, PairConfig) -> Boolean)? = null
 
-    fun resolvePairRequest(state: String): Boolean = pairing?.resolvePending(state) == true
-    fun pairRequestIsPending(): Boolean = pairing?.hasPendingRequest() == true
+    internal fun resolvePairRequest(ticket: PairRequestTicket, state: PairRequestState, commit: () -> Unit = {}): Boolean =
+        pairing?.resolvePending(ticket, state, commit) == true
+
+    internal fun pairRequestIsPending(ticket: PairRequestTicket): Boolean = pairing?.isPending(ticket) == true
 
     @Volatile private var pairingAdvertisement: PairingAdvertisement? = null
     private val pairingMutex = Mutex()
@@ -215,8 +218,10 @@ object AppRuntime {
             onConfig = { token, server, user, pass ->
                 if (consumePairingToken(token)) onPairConfig?.invoke(server, user, pass) == true else false
             },
-            onPairRequest = { config ->
-                deliverPairRequest(onPairRequest, config) == com.lumina.tv.pair.PairRequestDeliveryResult.DELIVERED
+            onPairRequest = { ticket, config -> onPairRequest?.invoke(ticket, config) == true },
+            pairingExpiresAt = { token ->
+                val now = SystemClock.elapsedRealtime()
+                pairingAdvertisement?.takeIf { it.accepts(token, now) }?.expiresAt
             },
             authorize = { token -> validatePairingAccess(token) },
             onRemote = { action -> onRemoteKey?.invoke(action) },

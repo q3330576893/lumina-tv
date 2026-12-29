@@ -103,7 +103,9 @@ import com.lumina.tv.data.SavedServer
 import com.lumina.tv.data.ServerAddress
 import com.lumina.tv.data.parseServerAddress
 import com.lumina.tv.data.remainingBudgetMillis
-import com.lumina.tv.pair.PairConfig
+import com.lumina.tv.pair.PairRequestState
+import com.lumina.tv.pair.PairRequestTicket
+import android.os.SystemClock
 import com.lumina.tv.ui.components.FocusSurface
 import com.lumina.tv.ui.components.QrCode
 import com.lumina.tv.ui.theme.LuminaType
@@ -165,8 +167,9 @@ internal class LoginAttemptGuard {
     }
 }
 
-private data class PendingLoginPair(val config: PairConfig, val generation: Long)
-private data class LoginPairSnapshot(val generation: Long, val paired: Boolean, val alias: String?, val note: String?)
+private data class LoginPairSnapshot(
+    val generation: Long, val paired: Boolean, val alias: String?, val note: String?, val ticket: PairRequestTicket?,
+)
 
 enum class LoginRequiredField { Host, User }
 
@@ -208,7 +211,7 @@ fun LoginScreen(
     var scanError by remember { mutableStateOf<String?>(null) }
     var unsupportedScan by remember { mutableStateOf(false) }
     var successDialogServer by remember { mutableStateOf<String?>(null) }
-    var pendingPairConfig by remember { mutableStateOf<PendingLoginPair?>(null) }
+    var pairTicket by remember { mutableStateOf<PairRequestTicket?>(null) }
     var pairArrivalTick by remember { mutableStateOf(0) }
     var pairNotice by remember { mutableStateOf<String?>(null) }
     val loginFocusRequester = remember { FocusRequester() }
@@ -220,6 +223,17 @@ fun LoginScreen(
         onCancel()
     }
 
+    fun detachPair() {
+        pairTicket?.let { AppRuntime.resolvePairRequest(it, PairRequestState.Cancelled) }
+        if (pairTicket != null) pass = ""
+        pairTicket = null
+        paired = false
+        pairingAlias = null
+        pairingNote = null
+        pendingLoginBase = null
+        pairNotice = null
+    }
+
     fun fillAddress(address: ServerAddress) {
         scheme = address.scheme
         host = address.hostWithPath
@@ -227,7 +241,7 @@ fun LoginScreen(
     }
 
     val scanLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (loading || probing || pendingPairConfig != null) return@rememberLauncherForActivityResult
+        if (loading || probing) return@rememberLauncherForActivityResult
         val parsed = IntentIntegrator.parseActivityResult(result.resultCode, result.data)
         val raw = parsed?.contents
         if (raw.isNullOrBlank()) {
@@ -243,6 +257,7 @@ fun LoginScreen(
         if (address == null) {
             scanError = "二维码中缺少有效的服务器地址。"
         } else if (!scanUser.isNullOrBlank()) {
+            detachPair()
             fillAddress(address)
             user = scanUser
             pass = scanPass.orEmpty()
@@ -250,6 +265,7 @@ fun LoginScreen(
             pendingLoginBase = address.baseUrl
             scanLoginRequested = true
         } else {
+            detachPair()
             fillAddress(address)
             scanError = "二维码缺少完整的服务器地址或用户名。"
         }
@@ -266,7 +282,7 @@ fun LoginScreen(
     }
 
     fun launchScan() {
-        if (loading || probing || pendingPairConfig != null) return
+        if (loading || probing) return
         if (activity == null) {
             scanError = "当前设备无法启动扫码界面。"
         } else if (Build.VERSION.SDK_INT >= 23 && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -291,7 +307,12 @@ fun LoginScreen(
             serverName = if (pair.paired) pair.alias?.ifBlank { newSession.serverName } ?: newSession.serverName else newSession.serverName,
         )
         // applySession commits encrypted credentials before publishing the runtime session.
-        AppRuntime.applySession(sessionToSave)
+        val ticket = pair.ticket
+        if (ticket == null) AppRuntime.applySession(sessionToSave)
+        else if (!AppRuntime.resolvePairRequest(ticket, PairRequestState.Confirmed) {
+                AppRuntime.applySession(sessionToSave)
+            }) return
+        pass = ""
         prefs?.credentialStorageError?.let {
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
         }
@@ -300,8 +321,7 @@ fun LoginScreen(
         }
         if (pair.paired && attempts.isCurrent(pair.generation)) {
             prefs?.serverNote = pair.note?.ifBlank { null }
-            AppRuntime.updatePairingStatus("登录成功，电视已连接")
-            AppRuntime.resolvePairRequest("confirmed")
+            if (ticket == null) AppRuntime.updatePairingStatus("登录成功，电视已连接")
             successDialogServer = sessionToSave.serverName
             delay(1200)
         }
@@ -310,7 +330,12 @@ fun LoginScreen(
     }
 
     fun submit(name: String = user, password: String = pass) {
-        if (loading || probing || pendingPairConfig != null) return
+        if (loading || probing) return
+        if (pairTicket?.let { !AppRuntime.pairRequestIsPending(it) } == true) {
+            detachPair()
+            error = "配对请求已结束，请重新扫码"
+            return
+        }
         if (host.isBlank() || name.isBlank()) { error = "请填写服务器地址和用户名"; return }
         val selectedPort = port.trim().ifBlank { if (scheme == "https") "8920" else "8096" }
         val address = pendingLoginBase?.let { parseServerAddress(it) }
@@ -319,7 +344,7 @@ fun LoginScreen(
         val primary = address.baseUrl
         val onlyPrimary = pendingLoginBase != null || host.contains("://") || paired
         val generation = attempts.begin() ?: return
-        val pair = LoginPairSnapshot(generation, paired, pairingAlias, pairingNote)
+        val pair = LoginPairSnapshot(generation, paired, pairingAlias, pairingNote, pairTicket)
         pendingLoginBase = null
         probing = true; error = null
         loginJob = scope.launch {
@@ -347,6 +372,7 @@ fun LoginScreen(
                     val message = if (remainingBudgetMillis(deadlineNanos) == 0L) "连接超时：请检查服务器响应和网络。" else "服务器连接失败：未找到可用的 Emby 服务，请检查地址、端口和网络。"
                     error = message
                     loginErrorDialog = message
+                    pair.ticket?.let { AppRuntime.resolvePairRequest(it, PairRequestState.Failed) }
                 } else {
                     if (found != primary) error = "已自动切换至 $found"
                     probing = false; loading = true
@@ -366,7 +392,8 @@ fun LoginScreen(
                     else -> "登录失败：${message.ifBlank { "服务器返回异常，请检查网络和账号信息。" }}"
                 }
                 error = loginErrorDialog
-                if (pair.paired) AppRuntime.updatePairingStatus(loginErrorDialog.orEmpty())
+                if (pair.ticket != null) AppRuntime.resolvePairRequest(pair.ticket, PairRequestState.Failed)
+                else if (pair.paired) AppRuntime.updatePairingStatus(loginErrorDialog.orEmpty())
                 if (AppRuntime.session != null) {
                     android.widget.Toast.makeText(context, loginErrorDialog, android.widget.Toast.LENGTH_LONG).show()
                     delay(1200)
@@ -390,9 +417,10 @@ fun LoginScreen(
 
     DisposableEffect(Unit) {
         AppRuntime.onPairConfig = config@{ server, pairedUser, pairedPass ->
-            if (loading || probing || pendingPairConfig != null || scanLoginRequested || pairedUser.isBlank()) return@config false
+            if (loading || probing || scanLoginRequested || pairedUser.isBlank()) return@config false
             val address = parseServerAddress(server) ?: return@config false
             attempts.acceptPair() ?: return@config false
+            detachPair()
             fillAddress(address)
             user = pairedUser; pass = pairedPass; paired = true
             pairingAlias = null; pairingNote = null
@@ -403,43 +431,41 @@ fun LoginScreen(
 
             true
         }
-        AppRuntime.onPairRequest = request@{ config ->
-            if (loading || probing || pendingPairConfig != null || scanLoginRequested) return@request false
-            val generation = attempts.acceptPair() ?: return@request false
-            pendingPairConfig = PendingLoginPair(config, generation)
+        AppRuntime.onPairRequest = request@{ ticket, config ->
+            if (loading || probing || scanLoginRequested || !AppRuntime.pairRequestIsPending(ticket)) return@request false
+            val address = parseServerAddress(config.host, config.scheme, config.port, config.path) ?: return@request false
+            attempts.acceptPair() ?: return@request false
+            fillAddress(address)
+            user = config.user
+            pass = config.pass
+            paired = true
+            pairTicket = ticket
+            pairingAlias = config.alias.ifBlank { config.host }
+            pairingNote = config.note
+            pendingLoginBase = null
+            pairNotice = "已接收手机推送的配置（${config.alias.ifBlank { config.host }}），确认后点『连接并登录』"
+            pairArrivalTick++
             true
         }
         onDispose {
             attempts.close()
             loginJob?.cancel()
-            if (paired || pendingPairConfig != null) AppRuntime.resolvePairRequest("cancelled")
+            pairTicket?.let { AppRuntime.resolvePairRequest(it, PairRequestState.Cancelled) }
             AppRuntime.onPairConfig = null
             AppRuntime.onPairRequest = null
         }
     }
 
-    LaunchedEffect(pendingPairConfig) {
-        val pending = pendingPairConfig ?: return@LaunchedEffect
-        if (!attempts.isCurrent(pending.generation)) return@LaunchedEffect
-        val config = pending.config
-        val address = parseServerAddress(config.host, config.scheme, config.port, config.path) ?: run {
-            error = "配对地址或端口无效"
-            AppRuntime.resolvePairRequest("cancelled")
-            pendingPairConfig = null
-            return@LaunchedEffect
+    LaunchedEffect(pairTicket) {
+        val ticket = pairTicket ?: return@LaunchedEffect
+        val state = ticket.awaitEnd(SystemClock.elapsedRealtime())
+        if (state == PairRequestState.Expired) AppRuntime.resolvePairRequest(ticket, PairRequestState.Expired)
+        if (pairTicket !== ticket) return@LaunchedEffect
+        if (state != PairRequestState.Confirmed) {
+            if (state != PairRequestState.Failed) loginJob?.cancel()
+            detachPair()
+            if (state != PairRequestState.Failed) pairNotice = "配对请求已结束，请重新扫码"
         }
-        fillAddress(address)
-        user = config.user
-        pass = config.pass
-        paired = true
-        pairingAlias = config.alias.ifBlank { config.host }
-        pairingNote = config.note
-        pendingLoginBase = null
-        pairNotice = "已接收手机推送的配置（${config.alias.ifBlank { config.host }}），确认后点『连接并登录』"
-        pairArrivalTick++
-        // Keep pending until login succeeds (confirmed), or this screen closes (cancelled).
-        pendingPairConfig = null
-        loginFocusRequester.requestTvFocus()
     }
 
     // 从主页切服务器进来时，遥控器返回应该回到主页；首次登录（无 session）才允许系统退出
@@ -479,8 +505,9 @@ fun LoginScreen(
 
         val savedServers = remember { AppRuntime.prefs?.savedServerList().orEmpty() }
         fun fillFromSaved(server: SavedServer) {
-            if (loading || probing || pendingPairConfig != null) return
+            if (loading || probing) return
             val address = parseServerAddress(server.url) ?: return
+            detachPair()
             fillAddress(address)
             user = server.userName
             pass = ""
@@ -509,11 +536,11 @@ fun LoginScreen(
                     LoginCard(
                         modifier = Modifier.widthIn(max = LuminaSize.DialogMaxWidth).fillMaxWidth()
                             .heightIn(max = maxCardHeight).verticalScroll(rememberScrollState()),
-                        host = host, onHost = { host = it },
-                        port = port, onPort = { port = it.filter(Char::isDigit).take(5) },
-                        user = user, onUser = { user = it },
+                        host = host, onHost = { if (pairTicket != null && host != it) detachPair(); host = it },
+                        port = port, onPort = { if (pairTicket != null && port != it) detachPair(); port = it.filter(Char::isDigit).take(5) },
+                        user = user, onUser = { if (pairTicket != null && user != it) detachPair(); user = it },
                         pass = pass, onPass = { pass = it },
-                        scheme = scheme, onScheme = { scheme = it },
+                        scheme = scheme, onScheme = { if (pairTicket != null && scheme != it) detachPair(); scheme = it },
                         busy = loading || probing, probing = probing, error = error,
                         pairingUrl = AppRuntime.pairingUrl,
                         pairArrivalTick = pairArrivalTick,
@@ -529,11 +556,11 @@ fun LoginScreen(
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = LuminaSpacing.Xl, vertical = LuminaSpacing.Panel)) {
                 LoginCard(
                     modifier = Modifier.fillMaxWidth(),
-                    host = host, onHost = { host = it },
-                    port = port, onPort = { port = it.filter(Char::isDigit).take(5) },
-                    user = user, onUser = { user = it },
+                    host = host, onHost = { if (pairTicket != null && host != it) detachPair(); host = it },
+                    port = port, onPort = { if (pairTicket != null && port != it) detachPair(); port = it.filter(Char::isDigit).take(5) },
+                    user = user, onUser = { if (pairTicket != null && user != it) detachPair(); user = it },
                     pass = pass, onPass = { pass = it },
-                    scheme = scheme, onScheme = { scheme = it },
+                    scheme = scheme, onScheme = { if (pairTicket != null && scheme != it) detachPair(); scheme = it },
                     busy = loading || probing, probing = probing, error = error,
                     pairingUrl = AppRuntime.pairingUrl,
                     pairArrivalTick = pairArrivalTick,
