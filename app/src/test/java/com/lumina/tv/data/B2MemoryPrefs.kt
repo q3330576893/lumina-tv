@@ -16,7 +16,7 @@ internal class B2MemoryPrefs(initial: Map<String, Any> = emptyMap()) {
     var boundary: (() -> Unit)? = null
     val sp: SharedPreferences = proxy(SharedPreferences::class.java) { name, args ->
         when (name) {
-            "getString", "getBoolean", "getInt", "getLong" -> values[args[0]] ?: args[1]
+            "getString", "getStringSet", "getBoolean", "getInt", "getLong" -> values[args[0]] ?: args[1]
             "contains" -> values.containsKey(args[0])
             "getAll" -> values.toMap()
             "edit" -> editor()
@@ -29,7 +29,7 @@ internal class B2MemoryPrefs(initial: Map<String, Any> = emptyMap()) {
         lateinit var edit: SharedPreferences.Editor
         edit = proxy(SharedPreferences.Editor::class.java) { name, args ->
             when (name) {
-                "remove", "putString", "putBoolean", "putInt", "putLong" -> {
+                "remove", "putString", "putStringSet", "putBoolean", "putInt", "putLong" -> {
                     boundary?.invoke()
                     check(++operations != failAtOperation) { "Injected process interruption" }
                     staged[args[0] as String] = if (name == "remove") null else args[1]

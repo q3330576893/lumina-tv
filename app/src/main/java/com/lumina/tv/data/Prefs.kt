@@ -2,6 +2,7 @@ package com.lumina.tv.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.mutableStateOf
 import com.lumina.tv.diag.PageLog
 import java.util.UUID
 import com.lumina.tv.player.TrackMemoryType
@@ -268,8 +269,7 @@ class Prefs internal constructor(
             sp.getString(SessionStore.DRAFT_USER, "").orEmpty() else getSecret("user_name")
 
     var serverName: String
-        get() = failedServerName ?: sessionStore.read(migrate = false)?.serverName ?: if (sessionStore.hasRecord())
-            sp.getString(SessionStore.DRAFT_NAME, "Emby") ?: "Emby" else getSecret("server_name", "Emby")
+        get() = failedServerName ?: sessionStore.read(migrate = false)?.serverName ?: serverNameWithoutSession()
         set(v) {
             val session = sessionStore.read(migrate = false)
             if (session != null) {
@@ -281,6 +281,9 @@ class Prefs internal constructor(
             }
             else sp.edit().putString(SessionStore.DRAFT_NAME, v).apply()
         }
+
+    internal fun serverNameWithoutSession(): String = if (sessionStore.hasRecord())
+        sp.getString(SessionStore.DRAFT_NAME, "Emby") ?: "Emby" else getSecret("server_name", "Emby")
 
     var serverNote: String?
         get() = sp.getString("server_note", null)
@@ -828,8 +831,21 @@ class Prefs internal constructor(
         get() = sp.getInt("global_intro_seconds", 0)
         set(v) = sp.edit().putInt("global_intro_seconds", v).apply()
 
-    private val contentState: AccountContentState?
-        get() = identityScope(baseUrl, userId)?.let { AccountContentState(sp, it) }
+    private class ScopedContent(sp: SharedPreferences, val scope: String) {
+        val state by lazy { AccountContentState(sp, scope) }
+        val hiddenViews by lazy { mutableStateOf(state.hiddenViewIds) }
+    }
+
+    @Volatile private var scopedContent: ScopedContent? = null
+    private val contentState: AccountContentState? get() = scopedContent?.state
+
+    // Called under the session store lock after restore or a committed account change.
+    private fun publishContentScope(session: Session?) {
+        val scope = session?.let { identityScope(it.baseUrl, it.userId) }
+        if (scopedContent?.scope != scope) {
+            scopedContent = scope?.let { ScopedContent(sp, it) }
+        }
+    }
 
     /** 每部剧集的片头时长（itemId -> 秒），按服务器与账号存储 */
     var introMapJson: String
@@ -860,13 +876,24 @@ class Prefs internal constructor(
 
     /** 首页媒体库隐藏的服务器分类 ID（勾掉即不在首页显示） */
     var hiddenViewIds: Set<String>
-        get() = contentState?.hiddenViewIds.orEmpty()
-        set(v) { contentState?.hiddenViewIds = v }
+        get() = scopedContent?.hiddenViews?.value.orEmpty()
+        set(v) {
+            synchronized(sessionStore) {
+                val content = scopedContent ?: return
+                val ids = v.toSet()
+                if (content.hiddenViews.value != ids) {
+                    content.state.hiddenViewIds = ids
+                    content.hiddenViews.value = ids
+                }
+            }
+        }
 
     fun isViewHidden(viewId: String): Boolean = viewId in hiddenViewIds
 
     fun toggleViewHidden(viewId: String) {
-        contentState?.toggleViewHidden(viewId)
+        synchronized(sessionStore) {
+            hiddenViewIds = hiddenViewIds.toMutableSet().apply { if (!add(viewId)) remove(viewId) }
+        }
     }
 
     val hiddenResumeIds: Map<String, Long> get() = contentState?.hiddenResumeIds.orEmpty()
@@ -880,14 +907,23 @@ class Prefs internal constructor(
 
     fun saveSession(s: Session): Boolean = saveSessionResult(s).committed
 
-    internal fun saveSessionResult(s: Session): SessionCommitResult = sessionStore.saveResult(s).also {
-        if (it.committed) failedServerName = null
+    internal fun saveSessionResult(s: Session): SessionCommitResult = synchronized(sessionStore) {
+        sessionStore.saveResult(s).also {
+            if (it.committed) {
+                failedServerName = null
+                publishContentScope(s)
+            }
+        }
     }
 
-    fun readSession(): Session? = sessionStore.read()
+    fun readSession(): Session? = synchronized(sessionStore) {
+        sessionStore.read().also(::publishContentScope)
+    }
 
-    fun clearSession(): Boolean = sessionStore.clear().also { cleared ->
-        if (!cleared) PageLog.add("prefs clearSession failed")
+    fun clearSession(): Boolean = synchronized(sessionStore) {
+        sessionStore.clear().also { cleared ->
+            if (cleared) publishContentScope(null) else PageLog.add("prefs clearSession failed")
+        }
     }
 
     fun hasSession(): Boolean = sessionStore.read(migrate = false) != null

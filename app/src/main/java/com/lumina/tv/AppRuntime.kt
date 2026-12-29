@@ -19,6 +19,7 @@ import com.lumina.tv.data.ProgressQueue
 import com.lumina.tv.data.SecureStore
 import com.lumina.tv.data.Session
 import com.lumina.tv.data.canonicalServerKey
+import com.lumina.tv.data.identityScope
 import com.lumina.tv.pair.PairConfig
 import com.lumina.tv.pair.PairingAdvertisement
 import com.lumina.tv.pair.PairingEndpoint
@@ -38,13 +39,17 @@ object AppRuntime {
     private var applicationContext: Context? = null
     @Volatile var prefs: Prefs? = null
     var client: EmbyClient? = null
-    var session: Session? = null
+    @Volatile var session: Session? = null
+        set(value) {
+            field = value
+            activeSessionSummary = value?.let { SessionSummary(it.serverName, identityScope(it.baseUrl, it.userId)) }
+        }
 
     // Display-only changes must not replace the authentication snapshot used by in-flight work.
-    private data class SessionDisplayMetadata(val owner: Session, val serverName: String)
-    private var sessionDisplayMetadata by mutableStateOf<SessionDisplayMetadata?>(null)
-    val serverDisplayName: String?
-        get() = sessionDisplayMetadata?.takeIf { it.owner === session }?.serverName ?: session?.serverName
+    internal data class SessionSummary(val serverName: String, val accountScope: String?)
+    private var activeSessionSummary by mutableStateOf<SessionSummary?>(null)
+    internal val sessionSummary: SessionSummary? get() = activeSessionSummary
+    val serverDisplayName: String? get() = sessionSummary?.serverName
 
     var pairing: PairingServer? = null
 
@@ -116,7 +121,10 @@ object AppRuntime {
     @Synchronized
     fun restore(): Session? {
         val p = prefs ?: return null
-        val s = p.readSession() ?: return null
+        val s = p.readSession() ?: run {
+            activeSessionSummary = SessionSummary(p.serverNameWithoutSession(), null)
+            return null
+        }
         activateSession(s)
         return s
     }
@@ -130,16 +138,14 @@ object AppRuntime {
 
     private fun activateSession(s: Session) {
         val previous = session
-        val identityChanged = previous != null &&
-            com.lumina.tv.data.identityScope(previous.baseUrl, previous.userId) != com.lumina.tv.data.identityScope(s.baseUrl, s.userId)
+        val accountScope = identityScope(s.baseUrl, s.userId)
+        val identityChanged = previous != null && sessionSummary?.accountScope != accountScope
         if (identityChanged) {
             applicationContext?.let { com.lumina.tv.data.LibraryCache.removeHomeDisk(it, previous.baseUrl, previous.userId) }
             com.lumina.tv.data.LibraryCache.clear()
         }
         // Switching identities seals the old outbox; only explicit logout discards its pending reports.
         client?.close()
-        sessionDisplayMetadata = null
-        session = s
         client = EmbyClient(
             baseUrl = s.baseUrl,
             token = s.token,
@@ -149,6 +155,7 @@ object AppRuntime {
             serverName = s.serverName,
             progressQueue = applicationContext?.let { ProgressQueue(it, s.baseUrl, s.userId) },
         )
+        session = s
     }
 
     /** Persist first, then publish only metadata belonging to the exact session that opened the editor. */
@@ -166,7 +173,7 @@ object AppRuntime {
         if (expectedSession != null && persistedBefore != null && persistedAfter != null &&
             canonicalServerKey(url) == canonicalServerKey(expectedSession.baseUrl) &&
             persistedAfter.copy(serverName = persistedBefore.serverName) == persistedBefore) {
-            sessionDisplayMetadata = SessionDisplayMetadata(expectedSession, persistedAfter.serverName)
+            activeSessionSummary = sessionSummary?.copy(serverName = persistedAfter.serverName)
         }
         return true
     }
@@ -205,9 +212,8 @@ object AppRuntime {
             applicationContext?.let { com.lumina.tv.data.LibraryCache.removeHomeDisk(it, current.baseUrl, current.userId) }
         }
         com.lumina.tv.data.LibraryCache.clear()
-        sessionDisplayMetadata = null
-        session = null
         client = null
+        session = null
         return true
     }
 

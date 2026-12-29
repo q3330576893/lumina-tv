@@ -142,9 +142,7 @@ class MainActivity : ComponentActivity() {
             LuminaTheme {
                 var bootDone by rememberSaveable { mutableStateOf(false) }
                 val showMain = bootReady && bootDone
-                val serverName = AppRuntime.prefs?.serverName
-                    ?: AppRuntime.session?.serverName
-                    ?: "Emby"
+                val serverName = AppRuntime.serverDisplayName ?: "Emby"
                 LaunchedEffect(Unit) {
                     androidx.compose.runtime.withFrameNanos { }
                     delay(250)

@@ -263,7 +263,7 @@ fun HomeScreen(
     val client = AppRuntime.client
     val userDataRevision = LibraryCache.userDataRevision
     val context = LocalContext.current
-    val homeIdentity = client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }
+    val homeIdentity = AppRuntime.sessionSummary?.accountScope
     val focusMemory = rememberSaveable(homeIdentity, saver = HomeFocusMemory.Saver) { HomeFocusMemory() }
     val homeFocus = remember(homeIdentity) { HomeFocusRegistry() }
     val prefetchSemaphore = remember { kotlinx.coroutines.sync.Semaphore(3) }
@@ -282,7 +282,7 @@ fun HomeScreen(
     var resumeItems by remember(homeIdentity) { mutableStateOf(initialHome?.resume ?: emptyList()) }
     var resumeFilterVersion by remember { mutableIntStateOf(0) }
     // SharedPreferences filtering runs only when these remember keys change.
-    val resume = remember(resumeItems, resumeFilterVersion, client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }) {
+    val resume = remember(resumeItems, resumeFilterVersion, homeIdentity) {
         (AppRuntime.prefs?.visibleResumeItems(resumeItems) ?: resumeItems).withUniqueDisplayIds(MediaItem::id)
     }
     var pendingResumeRemoval by remember { mutableStateOf<MediaItem?>(null) }
@@ -305,6 +305,10 @@ fun HomeScreen(
     val favoritesGridState = remember(favoritesPager) { LazyGridState() }
     val mediaLibraryGridState = rememberSaveable(client, saver = LazyGridState.Saver) { LazyGridState() }
     var views by remember(homeIdentity) { mutableStateOf(initialHome?.views.orEmpty().withUniqueDisplayIds(LibraryView::id)) }
+    val hiddenHomeViewIds = AppRuntime.prefs?.hiddenViewIds.orEmpty()
+    val homeLibraries = remember(views, hiddenHomeViewIds) {
+        views.filterNot { it.id in hiddenHomeViewIds }
+    }
     var libraryCounts by remember(client, homeIdentity, userDataRevision, views) { mutableStateOf<Map<String, Int?>>(emptyMap()) }
 
     var tab by rememberSaveable { mutableStateOf(HomeTab.Recommend) }
@@ -578,9 +582,9 @@ fun HomeScreen(
         }
     }
 
-    LaunchedEffect(views, client, reloadToken, userDataRevision) {
+    LaunchedEffect(homeLibraries, client, reloadToken, userDataRevision) {
         val c = client ?: return@LaunchedEffect
-        val visibleViews = views.filterNot { AppRuntime.prefs?.isViewHidden(it.id) ?: false }
+        val visibleViews = homeLibraries
         if (visibleViews.isEmpty()) return@LaunchedEffect
         val startedAt = android.os.SystemClock.elapsedRealtime()
         val prefetchedViews = supervisorScope {
@@ -741,10 +745,8 @@ fun HomeScreen(
     }
 
     // 媒体库视图内容：启动后即在后台预热拉取各视图最近内容，无需等切换Tab
-    LaunchedEffect(views, reloadToken, userDataRevision) {
-        val missing = views.filter { v ->
-            !(AppRuntime.prefs?.isViewHidden(v.id) ?: false) && viewContents[v.id] == null
-        }
+    LaunchedEffect(homeLibraries, reloadToken, userDataRevision) {
+        val missing = homeLibraries.filter { v -> viewContents[v.id] == null }
         val cached = missing.mapNotNull { view ->
             LibraryCache.browseOf(libraryBrowseKey(view.id, "date", "Descending"))?.let { view.id to it.withUniqueDisplayIds(MediaItem::id) }
         }.toMap()
@@ -768,10 +770,6 @@ fun HomeScreen(
     LaunchedEffect(heroItems.size) {
         if (heroItems.isEmpty()) heroSelection.intValue = 0
         else if (heroSelection.intValue > heroItems.lastIndex) heroSelection.intValue = heroItems.lastIndex
-    }
-    val hiddenHomeViewIds = AppRuntime.prefs?.hiddenViewIds.orEmpty()
-    val homeLibraries = remember(views, hiddenHomeViewIds) {
-        views.filterNot { it.id in hiddenHomeViewIds }
     }
     // Single source of truth for row visibility, order, and loading state.
     val homeRowsUi: List<HomeRowUi> = remember(resume, homeLibraries, viewContents) {
@@ -1051,7 +1049,7 @@ fun HomeScreen(
                     }
                 }
                 tab == HomeTab.Media && selectedLibrary == null -> MediaLibrary(
-                    views = views.filter { v -> !(AppRuntime.prefs?.isViewHidden(v.id) ?: false) },
+                    views = homeLibraries,
                     contents = viewContents,
                     counts = libraryCounts,
                     gridState = mediaLibraryGridState,
@@ -1524,8 +1522,7 @@ private fun ServerCapsule(
             Box(Modifier.fillMaxSize().padding(horizontal = LuminaSpacing.Md)) {
                 Text(
                     AppRuntime.serverDisplayName?.takeIf { it.isNotBlank() }
-                        ?: AppRuntime.prefs?.serverName?.takeIf { it.isNotBlank() }
-                        ?: AppRuntime.session?.serverName ?: "Emby",
+                        ?: "Emby",
                     modifier = Modifier.fillMaxWidth().padding(horizontal = LuminaSpacing.Panel).align(Alignment.Center),
                     color = Color.White.copy(alpha = 0.94f),
                     fontSize = LuminaType.NavLabel.fontSize,

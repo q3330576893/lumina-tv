@@ -513,7 +513,7 @@ object T09Checks {
         check(settings.contains("AppRuntime.client !== c || revision != LibraryCache.userDataRevision"))
         check(!settings.contains("runCatching { AppRuntime.client") && !settings.contains("if (count != null) itemCounts"))
         val home = read("ui/screens/HomeScreen.kt")
-        check(home.contains("LaunchedEffect(views, client, reloadToken, userDataRevision)"))
+        check(home.contains("LaunchedEffect(homeLibraries, client, reloadToken, userDataRevision)"))
         check(home.contains("var views by remember(homeIdentity)"))
         check(home.contains("rememberScopedHomeHeroItems(homeIdentity, heroHour"))
         check(home.contains("heroHour = heroHourContext(now)") && home.contains("Math.floorMod(now, 3_600_000L)"))

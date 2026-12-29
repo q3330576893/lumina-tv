@@ -288,7 +288,7 @@ object M22Checks {
         fun restart() = DiskPrefs(durable.toMap())
         val sp: SharedPreferences = proxy(SharedPreferences::class.java) { name, args ->
             when (name) {
-                "getString", "getBoolean", "getInt", "getLong" -> memory[args[0]] ?: args[1]
+                "getString", "getStringSet", "getBoolean", "getInt", "getLong" -> memory[args[0]] ?: args[1]
                 "contains" -> memory.containsKey(args[0])
                 "getAll" -> memory.toMap()
                 "edit" -> editor()
@@ -300,7 +300,7 @@ object M22Checks {
             lateinit var edit: SharedPreferences.Editor
             edit = proxy(SharedPreferences.Editor::class.java) { name, args ->
                 when (name) {
-                    "putString", "putBoolean", "remove" -> {
+                    "putString", "putStringSet", "putBoolean", "remove" -> {
                         check(++operations != failAtOperation) { "Injected staged interruption" }
                         changes[args[0] as String] = if (name == "remove") null else args[1]
                         edit
