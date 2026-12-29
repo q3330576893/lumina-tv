@@ -269,10 +269,12 @@ fun HomeScreen(
         )
     }
 
-    var loading by remember { mutableStateOf(LibraryCache.home == null) }
+    val initialHome = LibraryCache.homeFor(homeIdentity)
+    var loading by remember(homeIdentity) { mutableStateOf(initialHome == null) }
+    var expiredHomeAt by remember(homeIdentity) { mutableStateOf<Long?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var offline by remember { mutableStateOf(false) }
-    var resumeItems by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.resume ?: emptyList()) }
+    var resumeItems by remember(homeIdentity) { mutableStateOf(initialHome?.resume ?: emptyList()) }
     var resumeFilterVersion by remember { mutableIntStateOf(0) }
     // SharedPreferences filtering runs only when these remember keys change.
     val resume = remember(resumeItems, resumeFilterVersion, client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }) {
@@ -280,15 +282,15 @@ fun HomeScreen(
     }
     var pendingResumeRemoval by remember { mutableStateOf<MediaItem?>(null) }
     val removeFocus = remember { FocusRequester() }
-    var latest by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.latest ?: emptyList()) }
-    var movies by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.movies ?: emptyList()) }
-    var series by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.series ?: emptyList()) }
+    var latest by remember(homeIdentity) { mutableStateOf(initialHome?.latest ?: emptyList()) }
+    var movies by remember(homeIdentity) { mutableStateOf(initialHome?.movies ?: emptyList()) }
+    var series by remember(homeIdentity) { mutableStateOf(initialHome?.series ?: emptyList()) }
     val homeLists = remember(latest, movies, series, resume) {
         val recent = homeHeroLists(latest, resume)
         if (recent.recommendations.isEmpty()) homeHeroLists(movies + series, resume) else recent
     }
     val showHomeHero = (AppRuntime.prefs?.showHomeHero ?: true) && homeLists.recommendations.isNotEmpty()
-    var favorites by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.favorites ?: emptyList()) }
+    var favorites by remember(homeIdentity) { mutableStateOf(initialHome?.favorites ?: emptyList()) }
     val favoritesPager = remember(client) {
         client?.let { c -> com.lumina.tv.data.FavoritesPager(
             com.lumina.tv.data.favoritesQueryKey(c.baseUrl, c.userId),
@@ -297,7 +299,7 @@ fun HomeScreen(
     }
     val favoritesGridState = remember(favoritesPager) { LazyGridState() }
     val mediaLibraryGridState = rememberSaveable(client, saver = LazyGridState.Saver) { LazyGridState() }
-    var views by remember(homeIdentity) { mutableStateOf(LibraryCache.home?.views ?: emptyList()) }
+    var views by remember(homeIdentity) { mutableStateOf(initialHome?.views ?: emptyList()) }
     var libraryCounts by remember(client, homeIdentity, userDataRevision, views) { mutableStateOf<Map<String, Int?>>(emptyMap()) }
 
     var tab by rememberSaveable { mutableStateOf(HomeTab.Recommend) }
@@ -522,7 +524,6 @@ fun HomeScreen(
     }
 
     LaunchedEffect(reloadToken, client, userDataRevision) {
-        loading = true
         AppRuntime.screenLabel = "首页"
         val c = client
         if (c == null) {
@@ -531,11 +532,14 @@ fun HomeScreen(
             return@LaunchedEffect
         }
         val session = AppRuntime.session
-        val diskCached = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            session?.let { LibraryCache.readHome(context, it.baseUrl, it.userId) }
+        loading = LibraryCache.homeFor(homeIdentity, userDataRevision)?.at.let { it == null || it == 0L }
+        val cached = LibraryCache.preferredHome(homeIdentity, userDataRevision) {
+            LibraryCache.readHome(context, c.baseUrl, c.userId)
         }
-        val cached = diskCached ?: LibraryCache.home
-        if (cached != null) {
+        currentCoroutineContext().ensureActive()
+        if (AppRuntime.client !== c || userDataRevision != LibraryCache.userDataRevision) return@LaunchedEffect
+        expiredHomeAt = null
+        if (cached != null && cached.at > 0L) {
             resumeItems = cached.resume
             latest = cached.latest
             movies = cached.movies
@@ -568,7 +572,11 @@ fun HomeScreen(
                 if (userDataRevision != LibraryCache.userDataRevision) return@coroutineScope
                 val failed = results.count { it.isFailure }
                 offline = failed > 0
-                if (failed == results.size && cached == null) {
+                if (failed > 0 && cached?.at == 0L) expiredHomeAt = cached.savedAt
+                if (failed == results.size && cached?.at == 0L) {
+                    resumeItems = cached.resume; latest = cached.latest; movies = cached.movies
+                    series = cached.series; favorites = cached.favorites; views = cached.views
+                } else if (failed == results.size && cached == null) {
                     error = c.lastApiFailure ?: results.firstNotNullOfOrNull { it.exceptionOrNull()?.message }
                 } else if (failed < results.size) {
                     val r = rA.await().getOrElse { cached?.resume.orEmpty() }
@@ -582,8 +590,10 @@ fun HomeScreen(
                         resume = r, latest = l, movies = m, series = s,
                         favorites = f, genres = emptyList(), views = v, at = System.currentTimeMillis(),
                     )
-                    LibraryCache.putHome(updated, userDataRevision)
-                    session?.let { LibraryCache.writeHome(context, it.baseUrl, it.userId, updated, userDataRevision) }
+                    if (expiredHomeAt == null) {
+                        LibraryCache.putHome(updated, userDataRevision, homeIdentity)
+                        session?.let { LibraryCache.writeHome(context, it.baseUrl, it.userId, updated, userDataRevision) }
+                    }
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -1361,7 +1371,10 @@ fun HomeScreen(
 
         if (offline && !loading && error == null) {
             Text(
-                "离线，显示上次内容",
+                expiredHomeAt?.let { savedAt ->
+                    val savedDate = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(savedAt))
+                    "部分内容来自过期缓存（$savedDate）"
+                } ?: "离线，显示上次内容",
                 color = LuminaColors.TextOfflineNotice,
                 fontSize = LuminaType.Label.fontSize,
                 modifier = Modifier.align(Alignment.TopEnd).zIndex(3f).padding(top = TvSafeArea.vertical(LuminaSpacing.Panel), end = TvSafeArea.horizontal(LuminaSpacing.HomePageInset)),

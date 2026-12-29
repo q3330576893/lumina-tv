@@ -30,6 +30,7 @@ object M23Checks {
             heroWindowAndPublication()
             latestCircuit()
             latestResults()
+            newestHomeSnapshot()
             cancellationClosesSocket()
             sourceAndImageChecks()
         }
@@ -104,6 +105,37 @@ object M23Checks {
             check(cancelled.isCancelled)
             check(request().isFailure)
         } finally { server.stop() }
+    }
+
+    private suspend fun newestHomeSnapshot() {
+        val cache = com.lumina.tv.data.LibraryCache
+        val previous = AppRuntime.session
+        val session = com.lumina.tv.data.Session("https://host/emby", "token", "user", "name", "server")
+        val account = com.lumina.tv.data.identityScope(session.baseUrl, session.userId)
+        val empty = emptyList<MediaItem>()
+        val now = System.currentTimeMillis()
+        val disk = com.lumina.tv.data.LibraryCache.HomeData(empty, listOf(MediaItem("a", "A", "Movie")),
+            empty, empty, empty, emptyList(), at = now - 1_000L)
+        val memory = disk.copy(latest = listOf(MediaItem("b", "B", "Movie")), at = now, savedAt = now)
+        try {
+            AppRuntime.session = session
+            val revision = cache.userDataRevision
+            cache.putHome(memory, revision, account)
+            check(cache.preferredHome(account, revision) { error("Fresh memory should skip disk I/O") } == memory)
+            check(cache.homeFor("other-account", revision) == null)
+            check(cache.preferredHome(account, revision - 1) { disk } == null)
+            cache.invalidateHome()
+            check(cache.preferredHome(account, revision) { disk } == disk)
+            val expired = disk.copy(at = 0L, savedAt = 1L)
+            check(cache.preferredHome(account, revision) { expired } == expired)
+            check(cache.preferredHome(account, revision) {
+                cache.putHome(memory, revision, account)
+                expired
+            } == memory)
+        } finally {
+            cache.invalidateHome()
+            AppRuntime.session = previous
+        }
     }
 
     private suspend fun batchRequests() {

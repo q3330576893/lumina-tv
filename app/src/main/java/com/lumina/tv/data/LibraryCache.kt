@@ -33,6 +33,7 @@ object LibraryCache {
         val genres: List<String>,
         val views: List<LibraryView> = emptyList(),
         val at: Long,
+        val savedAt: Long = at,
     )
 
     data class DetailData(
@@ -48,9 +49,24 @@ object LibraryCache {
     private const val DISK_HOME_TTL = 24 * 60 * 60_000L
     private const val HOME_WRITE_INTERVAL = 30_000L
 
-    @Volatile
-    var home: HomeData? = null
-        private set
+    private data class HomeEntry(val account: String?, val revision: Long, val data: HomeData)
+    private var homeEntry: HomeEntry? = null
+    val home: HomeData? get() = homeFor(currentHomeAccount())
+
+    private fun currentHomeAccount() = AppRuntime.session?.let { identityScope(it.baseUrl, it.userId) }
+
+    internal fun homeFor(account: String?, revision: Long = userDataRevision): HomeData? = synchronized(this) {
+        homeEntry?.takeIf { account != null && it.account == account && it.revision == revision &&
+            revision == userDataRevision && account == currentHomeAccount() }?.data
+    }
+
+    internal suspend fun preferredHome(account: String?, revision: Long, readDisk: suspend () -> HomeData?): HomeData? {
+        homeFor(account, revision)?.takeIf { it.at > 0L }?.let { return it }
+        val disk = readDisk()
+        if (account == null || account != currentHomeAccount() || revision != userDataRevision) return null
+        val memory = homeFor(account, revision)
+        return listOfNotNull(memory, disk).maxWithOrNull(compareBy<HomeData> { it.at > 0L }.thenBy { it.savedAt })
+    }
 
     private val details = LinkedHashMap<String, DetailData>()
     private data class SeasonEpisodesEntry(val items: List<MediaItem>, val fetchedAt: Long)
@@ -94,7 +110,7 @@ object LibraryCache {
     }
 
     internal fun encodeHome(saved: HomeData): String {
-        val json = JSONObject().put("schemaVersion", CacheMediaItemCodec.SCHEMA_VERSION).put("savedAt", saved.at)
+        val json = JSONObject().put("schemaVersion", CacheMediaItemCodec.SCHEMA_VERSION).put("savedAt", saved.savedAt)
         listOf("resume" to saved.resume, "latest" to saved.latest, "movies" to saved.movies,
             "series" to saved.series, "favorites" to saved.favorites).forEach { (key, items) ->
             json.put(key, JSONArray().also { array -> items.forEach { array.put(it.toJson()) } })
@@ -128,7 +144,7 @@ object LibraryCache {
                     resume = json.readItems("resume"), latest = json.readItems("latest"),
                     movies = json.readItems("movies"), series = json.readItems("series"),
                     favorites = json.readItems("favorites"), genres = genres,
-                    views = json.readViews(), at = cacheAt,
+                    views = json.readViews(), at = cacheAt, savedAt = savedAt,
                 )
             }
         }
@@ -153,8 +169,12 @@ object LibraryCache {
         }?.takeIf { it.id.isNotBlank() } }
     }
 
-    fun putHome(data: HomeData, revision: Long = userDataRevision) {
-        synchronized(this) { if (revision == userDataRevision) home = data }
+    fun putHome(data: HomeData, revision: Long = userDataRevision, account: String? = currentHomeAccount()) {
+        synchronized(this) {
+            if (revision == userDataRevision && account != null && account == currentHomeAccount()) {
+                homeEntry = HomeEntry(account, revision, data)
+            }
+        }
     }
 
     fun detail(id: String, ttl: Long = DETAIL_TTL): DetailData? {
@@ -224,7 +244,7 @@ object LibraryCache {
 
     /** 收藏/已看变更后让缓存失效，避免返回首页看到旧状态。 */
     fun invalidateHome() {
-        synchronized(this) { home = null }
+        synchronized(this) { homeEntry = null }
     }
 
     /** Called after a confirmed mutation, including when its detail page has already closed. */
@@ -233,7 +253,7 @@ object LibraryCache {
         synchronized(this) {
             FavoritesCache.invalidate(favoritesQueryKey(baseUrl, userId), itemId, favorite, played)
             removeHomeDisk(context, baseUrl, userId)
-            home = null
+            homeEntry = null
             details.clear()
             seasonEpisodes.clear()
             // Preserve the membership/order of an active random sample while updating its flags.
@@ -271,7 +291,7 @@ object LibraryCache {
         synchronized(this) {
             FavoritesCache.clear()
             userDataRevision++
-            home = null
+            homeEntry = null
             details.clear()
             seasonEpisodes.clear()
             browse.clear()

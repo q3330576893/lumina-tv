@@ -152,7 +152,8 @@ object T04Checks {
         check(LibraryCache.decodeHome(JSONObject(wire).put("schemaVersion", "1").toString()) == null)
         for (broken in listOf("{broken", "[]", "null", "", JSONObject(wire).put("savedAt", "oops").toString(),
             JSONObject(wire).put("movies", JSONObject()).toString())) check(LibraryCache.decodeHome(broken) == null)
-        check(LibraryCache.decodeHome(JSONObject(wire).put("savedAt", 1L).toString())?.at == 0L) // Original TTL retained.
+        val expired = checkNotNull(LibraryCache.decodeHome(JSONObject(wire).put("savedAt", 1L).toString()))
+        check(expired.at == 0L && expired.savedAt == 1L)
         check(LibraryCache.decodeHome(JSONObject(wire).put("newTopLevelField", "ignored").toString()) == original)
 
         // The previous reader's flat arrays/keys still work: new fields do not wrap or rename old ones.
