@@ -152,7 +152,7 @@ fun shouldAppendSearchPage(
 
 data class AccountFocusTargets(val up: String? = null, val down: String? = null)
 
-fun accountRequesterKeys(savedServerUrls: List<String>): List<String> = buildList {
+fun accountRequesterKeys(savedServerUrls: List<String>, canRecoverProgress: Boolean = false): List<String> = buildList {
     add("account:current-edit")
     add("account:save-current")
     savedServerUrls.forEach { url ->
@@ -161,10 +161,11 @@ fun accountRequesterKeys(savedServerUrls: List<String>): List<String> = buildLis
         add("account:delete:$url")
     }
     add("account:retry-encryption")
+    if (canRecoverProgress) add("account:recover-progress")
     add("account:logout")
 }
 
-fun accountFocusTargets(savedServerUrls: List<String>): Map<String, AccountFocusTargets> = buildMap {
+fun accountFocusTargets(savedServerUrls: List<String>, canRecoverProgress: Boolean = false): Map<String, AccountFocusTargets> = buildMap {
     put("account:current-edit", AccountFocusTargets(down = savedServerUrls.firstOrNull()?.let { "account:switch:$it" } ?: "account:save-current"))
     savedServerUrls.forEachIndexed { index, url ->
         val switch = "account:switch:$url"
@@ -178,6 +179,8 @@ fun accountFocusTargets(savedServerUrls: List<String>): Map<String, AccountFocus
         up = savedServerUrls.lastOrNull()?.let { "account:delete:$it" } ?: "account:current-edit",
         down = "account:retry-encryption",
     ))
-    put("account:retry-encryption", AccountFocusTargets(up = "account:save-current", down = "account:logout"))
-    put("account:logout", AccountFocusTargets(up = "account:retry-encryption"))
+    val recoveryKey = "account:recover-progress".takeIf { canRecoverProgress }
+    put("account:retry-encryption", AccountFocusTargets(up = "account:save-current", down = recoveryKey ?: "account:logout"))
+    if (recoveryKey != null) put(recoveryKey, AccountFocusTargets(up = "account:retry-encryption", down = "account:logout"))
+    put("account:logout", AccountFocusTargets(up = recoveryKey ?: "account:retry-encryption"))
 }

@@ -143,6 +143,11 @@ object E5Checks {
                 check(targets.up != key && targets.down != key)
             }
         }
+        val recovery = accountFocusTargets(listOf("one"), canRecoverProgress = true)
+        check(recovery.keys == accountRequesterKeys(listOf("one"), canRecoverProgress = true).toSet())
+        check(recovery.getValue("account:retry-encryption").down == "account:recover-progress")
+        check(recovery.getValue("account:recover-progress").down == "account:logout")
+        check(recovery.getValue("account:logout").up == "account:recover-progress")
         check(accountFocusTargets(emptyList()).getValue("account:save-current").up == "account:current-edit")
         check(accountFocusTargets(listOf("one")).getValue("account:switch:one").up == null)
     }

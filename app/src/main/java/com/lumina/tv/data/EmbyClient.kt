@@ -1940,6 +1940,11 @@ class EmbyClient(
 
     fun requestProgressFlush() = progressSender.requestFlush()
 
+    internal suspend fun canRecoverProgressQueue(): Boolean = progressOutbox.canRecoverCorruption()
+
+    internal suspend fun recoverProgressQueue(): Boolean =
+        progressOutbox.recoverCorruption().also { recovered -> if (recovered) requestProgressFlush() }
+
     fun clearPendingProgress() = progressOutbox.clear()
 
     suspend fun awaitProgressPersistence(): Boolean = progressOutbox.flushAndAwait()

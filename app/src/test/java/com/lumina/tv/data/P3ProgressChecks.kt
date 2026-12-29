@@ -36,6 +36,7 @@ object P3ProgressChecks {
             readRecoveryPreservesAdmissions()
             readFailureDoesNotOverwrite()
             corruptSnapshotIsQuarantined()
+            explicitCorruptRecovery()
         }
         println("P3 PASS: A seek-back ACK; B old Stop/new session; one sender for live/retry; exact ACK; Stop deduplication; closed heartbeat rejection; orphan migration; timeout/cancellation; HTTP classification; auth pause/relogin; identity switch; bounded read recovery; corruption quarantine; failed flush/close")
     }
@@ -409,6 +410,7 @@ object P3ProgressChecks {
             queue.awaitLoaded()
             check(!queue.flushAndAwait())
             check(queue.claimNext() == null) { "Unknown disk order must block new reports" }
+            check(!queue.canRecoverCorruption() && !queue.recoverCorruption())
             queue.enqueue(savedEvent(3))
             check(!queue.flushAndAwait())
             check(queue.snapshot() == listOf(admitted, savedEvent(3)))
@@ -482,6 +484,61 @@ object P3ProgressChecks {
         } finally {
             io.closeAndAwait()
             scope.cancel()
+            dir.listFiles()?.forEach { it.delete() }
+            dir.delete()
+        }
+    }
+
+    private suspend fun explicitCorruptRecovery() = coroutineScope {
+        val dir = Files.createTempDirectory("lumina-p3-recover-").toFile()
+        val io = SerialProgressIo(this)
+        val file = File(dir, "queue.json")
+        try {
+            val original = byteArrayOf(0x5B, 0xFF.toByte(), 0x7B)
+            file.writeBytes(original)
+            repeat(2) {
+                val cold = ProgressQueue(file, io = io)
+                check(cold.canRecoverCorruption())
+                check(cold.claimNext() == null)
+                cold.close()
+                check(!cold.flushAndAwait())
+                check(file.readBytes().contentEquals(original))
+                check(dir.listFiles().orEmpty().count { ".corrupt-" in it.name } == 1)
+            }
+            val quarantine = dir.listFiles().orEmpty().single { ".corrupt-" in it.name }
+            val queue = ProgressQueue(file, io = io)
+            check(queue.canRecoverCorruption())
+            val report = Harness(this, queue)
+            try {
+                val session = report.start()
+                check(report.sender.stop(session, 21_000L, true))
+                report.expectNoAttempt()
+                check(quarantine.delete() && quarantine.mkdir())
+                check(!queue.recoverCorruption() && file.readBytes().contentEquals(original))
+                check(quarantine.delete())
+                check(queue.recoverCorruption() && !queue.canRecoverCorruption())
+                check(quarantine.readBytes().contentEquals(original))
+                report.sender.requestFlush()
+                val start = report.next()
+                check(start.event.eventType == ProgressEventType.Start)
+                start.response.complete(true)
+                val stop = report.next()
+                check(stop.event.eventType == ProgressEventType.Stop && stop.event.positionMs == 21_000L)
+                check(!queue.acknowledge(start.event))
+                stop.response.complete(true)
+                withTimeout(2_000L) { while (queue.snapshot().isNotEmpty()) yield() }
+                check(queue.flushAndAwait())
+                val reopened = ProgressQueue(file, io = io)
+                reopened.awaitLoaded()
+                check(reopened.snapshot().isEmpty() && !reopened.canRecoverCorruption())
+                reopened.close()
+            } finally {
+                report.sender.close()
+                report.scope.cancel()
+                queue.close()
+            }
+        } finally {
+            io.closeAndAwait()
             dir.listFiles()?.forEach { it.delete() }
             dir.delete()
         }

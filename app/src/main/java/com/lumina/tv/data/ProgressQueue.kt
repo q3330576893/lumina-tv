@@ -10,6 +10,7 @@ import org.json.JSONTokener
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -24,9 +25,9 @@ class ProgressQueue internal constructor(
     ))
 
     private val entries = ArrayDeque<PendingProgress>()
-    private enum class LoadState { Loading, Missing, Restored, Failed }
+    private enum class LoadState { Loading, Missing, Restored, Unreadable, Corrupt }
     private var loadState = if (storage == null) LoadState.Missing else LoadState.Loading
-    private var quarantinedContents: String? = null
+    private var corruptBytes: ByteArray? = null
     private var inFlight: PendingProgress? = null
     private val loaded = CompletableDeferred<Unit>()
     private var revision = 0L
@@ -95,7 +96,7 @@ class ProgressQueue internal constructor(
     @Synchronized
     internal fun claimNext(): PendingProgress? {
         check(loaded.isCompleted) { "Progress queue has not loaded" }
-        if (closed || loadState == LoadState.Failed) return null
+        if (closed || loadState == LoadState.Unreadable || loadState == LoadState.Corrupt) return null
         check(inFlight == null) { "Only one progress event may be in flight" }
         return entries.firstOrNull()?.also { inFlight = it }
     }
@@ -141,6 +142,7 @@ class ProgressQueue internal constructor(
     }
 
     private fun load() {
+        var candidate: ByteArray? = null
         for (attempt in 1..LOAD_MAX_ATTEMPTS) {
             if (attempt > 1) {
                 // Stay on FIFO IO: delayed recovery must not overwrite a replacement client's outbox.
@@ -150,9 +152,11 @@ class ProgressQueue internal constructor(
                     Thread.sleep(LOAD_RETRY_DELAY_MS * (attempt - 1))
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
+                    candidate = null
                     break
                 }
             }
+            var invalid: ByteArray? = null
             val result = runCatching {
                 val json = checkNotNull(storage).read()
                 if (json == null) {
@@ -164,14 +168,20 @@ class ProgressQueue internal constructor(
                     val restored = try {
                         decode(json)
                     } catch (failure: Exception) {
-                        quarantineCorruptFile(json)
+                        invalid = file?.readBytes()?.takeIf { it.toString(Charsets.UTF_8) == json }
                         throw failure
                     }
                     LoadState.Restored to restored
                 }
             }.onFailure {
                 logPersistence("progress load failed attempt=$attempt/$LOAD_MAX_ATTEMPTS error=${it.javaClass.simpleName}")
-            }.getOrNull() ?: continue
+            }.getOrNull()
+            if (result == null) {
+                candidate = invalid?.takeIf {
+                    if (attempt == 1) true else candidate?.contentEquals(it) == true
+                }
+                continue
+            }
 
             // File order is enqueue order. Wall clocks and playback positions may move backwards.
             synchronized(this) {
@@ -184,11 +194,56 @@ class ProgressQueue internal constructor(
             }
             return
         }
-        // Do not turn a failed read into an empty snapshot, including on clear/flush/close.
-        // New admissions stay in memory; a fresh queue gets a new, bounded recovery attempt.
-        synchronized(this) {
-            loadState = LoadState.Failed
+        // Unreadable or changing files remain untouched. A stable malformed file can be recovered explicitly.
+        val corrupt = candidate
+        if (corrupt != null) runCatching { quarantineCorruptFile(corrupt) }.onFailure {
+            logPersistence("progress quarantine failed error=${it.javaClass.simpleName}; original retained")
         }
+        synchronized(this) {
+            corruptBytes = corrupt
+            loadState = if (corrupt == null) LoadState.Unreadable else LoadState.Corrupt
+        }
+    }
+
+    internal suspend fun canRecoverCorruption(): Boolean {
+        awaitLoaded()
+        return synchronized(this) { !closed && loadState == LoadState.Corrupt }
+    }
+
+    /** User-authorized replacement. Share the same FIFO as writes, close and client reopen. */
+    internal suspend fun recoverCorruption(): Boolean {
+        awaitLoaded()
+        val result = CompletableDeferred<Boolean>()
+        synchronized(this) {
+            if (closed || loadState != LoadState.Corrupt) return false
+            io.submit {
+                val recovered = runCatching {
+                    val (bytes, version, snapshot) = synchronized(this) {
+                        if (closed || loadState != LoadState.Corrupt) return@runCatching false
+                        Triple(checkNotNull(corruptBytes), revision, entries.toList())
+                    }
+                    val original = checkNotNull(file)
+                    check(original.readBytes().contentEquals(bytes))
+                    quarantineCorruptFile(bytes)
+                    check(original.readBytes().contentEquals(bytes))
+                    persist(snapshot)
+                    synchronized(this) {
+                        loadState = LoadState.Restored
+                        corruptBytes = null
+                        persistedRevision = version
+                        val completed = waiters.filter { it.first <= version }
+                        waiters.removeAll(completed.toSet())
+                        completed.forEach { it.second.complete(true) }
+                        if (revision > version) scheduleWrite()
+                    }
+                    true
+                }.onFailure {
+                    logPersistence("progress recovery failed error=${it.javaClass.simpleName}")
+                }.getOrDefault(false)
+                result.complete(recovered)
+            }
+        }
+        return result.await()
     }
 
     private fun decode(json: String): List<PendingProgress> {
@@ -224,23 +279,25 @@ class ProgressQueue internal constructor(
         }
     }
 
-    private fun quarantineCorruptFile(contents: String) {
-        val original = file ?: return
-        if (quarantinedContents == contents) return
-        runCatching {
-            val copy = File(original.parentFile, "${original.name}.corrupt-${UUID.randomUUID()}")
-            original.inputStream().use { input ->
-                FileOutputStream(copy).use { output ->
-                    input.copyTo(output)
+    private fun quarantineCorruptFile(contents: ByteArray) {
+        val original = checkNotNull(file)
+        val digest = MessageDigest.getInstance("SHA-256").digest(contents).joinToString("") { "%02x".format(it) }
+        val copy = File(original.parentFile, "${original.name}.corrupt-$digest")
+        if (!copy.exists()) {
+            val staged = File.createTempFile("${original.name}.corrupt-", ".tmp", original.parentFile)
+            try {
+                FileOutputStream(staged).use { output ->
+                    output.write(contents)
                     output.fd.sync()
                 }
+                check(staged.readBytes().contentEquals(contents))
+                Files.move(staged.toPath(), copy.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            } finally {
+                staged.delete()
             }
-        }.onSuccess {
-            quarantinedContents = contents
             logPersistence("progress corrupt snapshot quarantined; original retained")
-        }.onFailure {
-            logPersistence("progress quarantine failed error=${it.javaClass.simpleName}; original retained")
         }
+        check(copy.isFile && copy.readBytes().contentEquals(contents)) { "Invalid progress quarantine copy" }
     }
 
     private fun trimToCapacity() {

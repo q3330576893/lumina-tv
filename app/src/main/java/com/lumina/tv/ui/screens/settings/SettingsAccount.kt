@@ -73,11 +73,17 @@ fun SettingsAccount(
         }
         onDispose { unsubscribe.forEach { it() } }
     }
+    val client = AppRuntime.client
+    var canRecoverProgress by remember(client) { mutableStateOf(false) }
+    var showProgressRecovery by remember(client) { mutableStateOf(false) }
+    var recoveringProgress by remember(client) { mutableStateOf(false) }
+    var progressRecovered by remember(client) { mutableStateOf(false) }
+    LaunchedEffect(client) { canRecoverProgress = client?.canRecoverProgressQueue() == true }
     val session = AppRuntime.session
     val displayServerName = AppRuntime.serverDisplayName ?: prefs?.serverName
     val savedServerUrls = savedServers.map { it.second }
-    val focusTargets = accountFocusTargets(savedServerUrls)
-    val rowKeys = accountRequesterKeys(savedServerUrls)
+    val focusTargets = accountFocusTargets(savedServerUrls, canRecoverProgress)
+    val rowKeys = accountRequesterKeys(savedServerUrls, canRecoverProgress)
     val requesterCache = remember(firstFocusRequester) {
         mutableMapOf("account:current-edit" to firstFocusRequester)
     }
@@ -143,6 +149,29 @@ fun SettingsAccount(
             dismissButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { showLogoutConfirmation = false }) { Text("取消") } },
         )
     }
+
+    if (showProgressRecovery) AlertDialog(
+        onDismissRequest = { showProgressRecovery = false },
+        title = { Text("恢复观看进度同步") },
+        text = { Text("损坏的文件会保留备份。恢复后将继续同步本次仍在队列里的进度。") },
+        confirmButton = {
+            TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
+                showProgressRecovery = false
+                recoveringProgress = true
+                scope.launch {
+                    try {
+                        progressRecovered = AppRuntime.client === client && client?.recoverProgressQueue() == true
+                        if (!progressRecovered && AppRuntime.client === client) {
+                            accountError = "无法恢复进度同步，损坏文件仍保留，请检查设备存储后重试。"
+                        }
+                    } finally { recoveringProgress = false }
+                }
+            }) { Text("恢复") }
+        },
+        dismissButton = {
+            TextButton(modifier = Modifier.tvFocusTarget(), onClick = { showProgressRecovery = false }) { Text("取消") }
+        },
+    )
 
     if (accountError != null) AlertDialog(
         onDismissRequest = { accountError = null },
@@ -295,6 +324,18 @@ fun SettingsAccount(
                     downRequester = focusTargets.getValue("account:retry-encryption").down?.let(requesters::getValue),
                     onFocused = accountOnFocused,
                     modifier = Modifier.semantics { if (retryingEncryption) disabled() },
+                )
+                if (canRecoverProgress) ActionRow(
+                    focusKey = "account:recover-progress",
+                    title = "恢复观看进度同步",
+                    description = if (progressRecovered) "已恢复同步，损坏文件已留存" else "进度文件已损坏，可保留副本并恢复同步",
+                    actionLabel = if (progressRecovered) "已恢复" else if (recoveringProgress) "恢复中" else "恢复",
+                    onClick = { if (!recoveringProgress && !progressRecovered) showProgressRecovery = true },
+                    focusRequester = requesters.getValue("account:recover-progress"),
+                    leftRequester = railRequester,
+                    upRequester = requesters.getValue("account:retry-encryption"),
+                    downRequester = requesters.getValue("account:logout"),
+                    onFocused = accountOnFocused,
                 )
                 ActionRow(
                     focusKey = "account:logout",
