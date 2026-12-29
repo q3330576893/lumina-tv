@@ -25,6 +25,7 @@ import com.lumina.tv.player.PlaybackAnalytics
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.PlaybackCache
+import com.lumina.tv.data.cacheFactoryForPlayback
 import com.lumina.tv.data.PlaybackMode
 import com.lumina.tv.data.PlaybackRequestKey
 import com.lumina.tv.data.MediaItem
@@ -422,17 +423,16 @@ internal fun PlayerController.loadSource(
                 startRangeProbe(target, generation)
                 val cacheLimit = AppRuntime.prefs?.playbackCacheBytes ?: 512L * 1024L * 1024L
                 val (upstreamFactory, cacheFactory, customKey) = withContext(Dispatchers.IO) {
-                    PlaybackCache.setLimit(cacheLimit)
                     val observedClient = c.playbackHttpClient.newBuilder().eventListenerFactory(playbackHttpTrace).build()
                     val upstreamFactory = OkHttpDataSource.Factory(observedClient)
                         .setUserAgent(LuminaUserAgent.VALUE.takeIf { target.headers.sourceUserAgent() == null })
                         .setDefaultRequestProperties(target.headers)
-                    val cache = if (cacheLimit > 0L) PlaybackCache.dataSourceFactory(context, upstreamFactory) else null
-                    val key = if (targetIsHls) null else PlaybackCache.mediaKey(
-                        AppRuntime.session?.baseUrl ?: AppRuntime.prefs?.baseUrl.orEmpty(),
-                        AppRuntime.session?.userId ?: AppRuntime.prefs?.userId.orEmpty(),
-                        request.itemId, target.source, resolvedTarget,
-                    )
+                    val (cache, key) = cacheFactoryForPlayback(cacheLimit, targetIsHls, mediaKey = {
+                        PlaybackCache.mediaKey(c.baseUrl, c.userId, request.itemId, target.source, resolvedTarget)
+                    }) {
+                        PlaybackCache.setLimit(cacheLimit)
+                        PlaybackCache.dataSourceFactory(context, upstreamFactory)
+                    }
                     Triple(upstreamFactory, cache, key)
                 }
                 if (!isCurrentLoad(generation) || reloadPending || !loadCoordinator.accepts(loadPermit)) return@launch

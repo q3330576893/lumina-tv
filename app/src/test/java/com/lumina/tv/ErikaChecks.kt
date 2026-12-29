@@ -543,8 +543,9 @@ internal object ErikaChecks {
             .substringBefore("openErika(target, generation, startup)"))
         check("startRangeProbe(target, generation)" in erika.substringAfter("owner.firstFrame.complete()", ""))
         val media3 = source.substringAfter("openErika(target, generation, startup)", "").substringAfter("} else {", "")
-        val setup = listOf("PlaybackCache.setLimit(cacheLimit)", "val observedClient", "OkHttpDataSource.Factory(observedClient)",
-            "PlaybackCache.mediaKey(", "val targetCacheFactory", "val subs =", "val subtitleHttpFactory", "createMedia3Player(")
+        val setup = listOf("val observedClient", "OkHttpDataSource.Factory(observedClient)",
+            "cacheFactoryForPlayback(", "PlaybackCache.mediaKey(", "PlaybackCache.setLimit(cacheLimit)",
+            "PlaybackCache.dataSourceFactory(", "val targetCacheFactory", "val subs =", "val subtitleHttpFactory", "createMedia3Player(")
         check(setup.all { it in media3 && it !in source.substringBefore(media3) })
         check(setup.map { media3.indexOf(it) }.zipWithNext().all { (a, b) -> a < b })
         check("setFractionalTextSize(0.0533f * subScale.coerceIn(0.5f, 3f))" in surface)

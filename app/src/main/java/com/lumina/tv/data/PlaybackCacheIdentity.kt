@@ -69,3 +69,14 @@ private val SENSITIVE_ROUTE_PARAMS = setOf(
 private fun cacheDigest(vararg values: String): String = MessageDigest.getInstance("SHA-256")
     .digest(values.joinToString("\u0000").toByteArray(Charsets.UTF_8))
     .joinToString("") { "%02x".format(it) }
+
+/** Bypass the cache completely until the source has a reusable identity. */
+internal inline fun <Factory : Any> cacheFactoryForPlayback(
+    limitBytes: Long,
+    isHls: Boolean,
+    mediaKey: () -> String?,
+    open: () -> Factory?,
+): Pair<Factory?, String?> {
+    val key = if (limitBytes > 0L && !isHls) mediaKey() else null
+    return key?.let { open() to it } ?: (null to null)
+}
