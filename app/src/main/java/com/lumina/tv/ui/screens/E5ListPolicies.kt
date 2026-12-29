@@ -1,6 +1,7 @@
 package com.lumina.tv.ui.screens
 
 import com.lumina.tv.data.MAX_PAGED_RESTORE_REQUESTS
+import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.catchingRequest
 import com.lumina.tv.data.hasNewPageIds
 import kotlinx.coroutines.currentCoroutineContext
@@ -88,6 +89,15 @@ fun libraryAppendProgress(nextIndex: Int, hasMore: Boolean, pageSize: Int?, expe
     if (pageSize == null) LibraryAppendProgress(nextIndex, hasMore, failed = true)
     else LibraryAppendProgress(nextIndex + pageSize, pageSize == expectedPageSize, failed = false)
 
+internal inline fun <T> List<T>.withUniqueDisplayIds(id: (T) -> String): List<T> {
+    val seen = HashSet<String>()
+    return filter { id(it).let { key -> key.isNotBlank() && seen.add(key) } }
+}
+
+internal data class DisplayMediaPage(val items: List<MediaItem>, val rawRowCount: Int)
+
+internal fun List<MediaItem>.asDisplayMediaPage() = DisplayMediaPage(withUniqueDisplayIds(MediaItem::id), size)
+
 internal fun libraryPageProgress(
     nextIndex: Int,
     hasMore: Boolean,
@@ -95,6 +105,11 @@ internal fun libraryPageProgress(
     pageIds: List<String>,
     rawRowCount: Int = pageIds.size,
 ): LibraryAppendProgress {
+    // A full page of invalid IDs consumed rows. Let a retry advance beyond it.
+    if (rawRowCount > 0 && pageIds.isEmpty()) {
+        val progress = libraryAppendProgress(nextIndex, hasMore, rawRowCount)
+        return progress.copy(failed = progress.hasMore)
+    }
     // A repeated page is a special case of a page with no new IDs.
     if (rawRowCount > 0 && !hasNewPageIds(pageIds, loadedIds)) {
         return LibraryAppendProgress(nextIndex, hasMore, failed = true)

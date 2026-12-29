@@ -144,7 +144,7 @@ fun SearchScreen(
     var results by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
     val latestLoader = remember(client) { LatestItemsLoader() }
     val latestState = latestLoader.state
-    val latest = latestState.items
+    val latest = remember(latestState.items) { latestState.items.withUniqueDisplayIds(MediaItem::id) }
     var latestRetry by remember(client) { mutableIntStateOf(0) }
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -283,7 +283,7 @@ fun SearchScreen(
             )
             currentCoroutineContext().ensureActive()
             searchGeneration.ensureCurrent(searchTicket)
-            results = page
+            results = page.withUniqueDisplayIds(MediaItem::id)
             pageStart = page.size
             hasMore = page.size == 40 && pageStart < 300
             prefs?.rememberSearch(query)
@@ -324,7 +324,7 @@ fun SearchScreen(
                     )
                     currentCoroutineContext().ensureActive()
                     searchGeneration.ensureCurrent(searchTicket)
-                    results = (results + page).distinctBy { it.id }
+                    results = (results + page).withUniqueDisplayIds(MediaItem::id)
                     appendError = null
                     pageStart += page.size
                     hasMore = page.size == 40 && pageStart < 300
@@ -382,7 +382,7 @@ fun SearchScreen(
             )
             currentCoroutineContext().ensureActive()
             searchGeneration.ensureCurrent(searchTicket)
-            results = (results + page).distinctBy { it.id }
+            results = (results + page).withUniqueDisplayIds(MediaItem::id)
             appendError = null
             pageStart += page.size
             hasMore = page.size == 40 && pageStart < 300
@@ -511,7 +511,7 @@ fun SearchScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        itemsIndexed(visibleResults, key = { _, item -> item.id }) { index, item ->
+                        itemsIndexed(visibleResults, key = { _, item -> "result:${item.id}" }) { index, item ->
                             val targetId = resultRestoreId?.takeIf { id -> visibleResults.any { it.id == id } }
                                 ?: visibleResults.firstOrNull()?.id
                             val requestFocus = resultFocusPending && item.id == targetId

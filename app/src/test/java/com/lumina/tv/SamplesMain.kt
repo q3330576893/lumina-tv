@@ -58,6 +58,7 @@ object SamplesMain {
             "V8 M32 null safety and IO retry context" to { M32Checks.run() },
             "V8 M33 dimension token value preservation" to { M33DimensionChecks.run() },
             "R-C15 library restore progress" to { LibraryRestoreChecks.run() },
+            "R-C16 display ID validation" to { DisplayMediaIdChecks.run() },
             "R-C17 library sort recovery" to { LibrarySortChecks.run() },
             "R-C21 PlaybackInfo resume position" to { ResumePositionChecks.run() },
             "Erika playback" to { ErikaChecks.run() },

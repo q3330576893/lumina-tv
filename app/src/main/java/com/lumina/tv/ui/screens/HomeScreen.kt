@@ -283,7 +283,7 @@ fun HomeScreen(
     var resumeFilterVersion by remember { mutableIntStateOf(0) }
     // SharedPreferences filtering runs only when these remember keys change.
     val resume = remember(resumeItems, resumeFilterVersion, client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }) {
-        AppRuntime.prefs?.visibleResumeItems(resumeItems) ?: resumeItems
+        (AppRuntime.prefs?.visibleResumeItems(resumeItems) ?: resumeItems).withUniqueDisplayIds(MediaItem::id)
     }
     var pendingResumeRemoval by remember { mutableStateOf<MediaItem?>(null) }
     val removeFocus = remember { FocusRequester() }
@@ -304,7 +304,7 @@ fun HomeScreen(
     }
     val favoritesGridState = remember(favoritesPager) { LazyGridState() }
     val mediaLibraryGridState = rememberSaveable(client, saver = LazyGridState.Saver) { LazyGridState() }
-    var views by remember(homeIdentity) { mutableStateOf(initialHome?.views ?: emptyList()) }
+    var views by remember(homeIdentity) { mutableStateOf(initialHome?.views.orEmpty().withUniqueDisplayIds(LibraryView::id)) }
     var libraryCounts by remember(client, homeIdentity, userDataRevision, views) { mutableStateOf<Map<String, Int?>>(emptyMap()) }
 
     var tab by rememberSaveable { mutableStateOf(HomeTab.Recommend) }
@@ -380,11 +380,11 @@ fun HomeScreen(
             val page = c.getItems(
                 parentId = library.id, types = collectionTypeToItemTypes(library.type),
                 sortBy = sb, sortOrder = so, limit = LIBRARY_PAGE_SIZE, startIndex = gridNextIndex,
-            )
+            ).asDisplayMediaPage()
             currentCoroutineContext().ensureActive()
             if (userDataRevision != LibraryCache.userDataRevision) throw kotlinx.coroutines.CancellationException("Stale library page")
-            val progress = libraryPageProgress(gridNextIndex, gridHasMore, gridItems.mapTo(HashSet()) { it.id }, page.map { it.id })
-            if (!progress.failed && page.isNotEmpty()) gridItems = (gridItems + page).distinctBy { it.id }
+            val progress = libraryPageProgress(gridNextIndex, gridHasMore, gridItems.mapTo(HashSet()) { it.id }, page.items.map { it.id }, page.rawRowCount)
+            if (!progress.failed && page.items.isNotEmpty()) gridItems = (gridItems + page.items).withUniqueDisplayIds(MediaItem::id)
             gridNextIndex = progress.nextIndex
             gridHasMore = progress.hasMore
             gridAppendFailed = progress.failed
@@ -517,7 +517,7 @@ fun HomeScreen(
             movies = cached.movies
             series = cached.series
             favorites = cached.favorites
-            views = cached.views
+            views = cached.views.withUniqueDisplayIds(LibraryView::id)
             loading = false
         }
         error = null
@@ -534,7 +534,7 @@ fun HomeScreen(
                 val mA = async { loadRow({ c.getItems(types = "Movie", sortBy = "DateCreated", sortOrder = "Descending", limit = 24) }) { movies = it; loading = false } }
                 val sA = async { loadRow({ c.getItems(types = "Series", sortBy = "DateCreated", sortOrder = "Descending", limit = 24) }) { series = it; loading = false } }
                 val fA = async { loadRow({ c.getFavorites(24, startIndex = 0).items }) { favorites = it } }
-                val vA = async { loadRow({ c.getViews() }) { views = it } }
+                val vA = async { loadRow({ c.getViews() }) { views = it.withUniqueDisplayIds(LibraryView::id) } }
                 val lA = async { loadRow({
                     c.getLatestResult(null, 24).getOrThrow().distinctBy { it.id }
                 }) { latest = it; loading = false } }
@@ -547,7 +547,7 @@ fun HomeScreen(
                 if (failed > 0 && cached?.at == 0L) expiredHomeAt = cached.savedAt
                 if (failed == results.size && cached?.at == 0L) {
                     resumeItems = cached.resume; latest = cached.latest; movies = cached.movies
-                    series = cached.series; favorites = cached.favorites; views = cached.views
+                    series = cached.series; favorites = cached.favorites; views = cached.views.withUniqueDisplayIds(LibraryView::id)
                 } else if (failed == results.size && cached == null) {
                     error = c.lastApiFailure ?: results.firstNotNullOfOrNull { it.exceptionOrNull()?.message }
                 } else if (failed < results.size) {
@@ -557,7 +557,7 @@ fun HomeScreen(
                     val f = fA.await().getOrElse { cached?.favorites.orEmpty() }
                     val v = vA.await().getOrElse { cached?.views.orEmpty() }
                     val l = lA.await().getOrElse { cached?.latest.orEmpty() }
-                    resumeItems = r; latest = l; movies = m; series = s; favorites = f; views = v
+                    resumeItems = r; latest = l; movies = m; series = s; favorites = f; views = v.withUniqueDisplayIds(LibraryView::id)
                     val updated = LibraryCache.HomeData(
                         resume = r, latest = l, movies = m, series = s,
                         favorites = f, genres = emptyList(), views = v, at = System.currentTimeMillis(),
@@ -603,8 +603,9 @@ fun HomeScreen(
                         android.util.Log.w("LuminaTV", "Library row load failed: ${view.id}", e)
                         LibraryCache.browseOf(cacheKey).orEmpty()
                     }
-                    viewContents = viewContents + (view.id to viewItems)
-                    view to viewItems
+                    val displayItems = viewItems.withUniqueDisplayIds(MediaItem::id)
+                    viewContents = viewContents + (view.id to displayItems)
+                    view to displayItems
                 }
             }.awaitAll()
         }
@@ -645,13 +646,13 @@ fun HomeScreen(
         if (requestTab == HomeTab.Media && requestLibrary == null) return@LaunchedEffect
         val c = client ?: run { gridLoading = false; return@LaunchedEffect }
         if (requestTab == HomeTab.Movies && movies.isNotEmpty()) {
-            gridItems = movies
+            gridItems = movies.withUniqueDisplayIds(MediaItem::id)
             gridLoading = false
             gridRefreshing = false
             return@LaunchedEffect
         }
         if (requestTab == HomeTab.Series && series.isNotEmpty()) {
-            gridItems = series
+            gridItems = series.withUniqueDisplayIds(MediaItem::id)
             gridLoading = false
             gridRefreshing = false
             return@LaunchedEffect
@@ -663,12 +664,13 @@ fun HomeScreen(
             else -> return@LaunchedEffect
         }
         LibraryCache.browseOf(key)?.let {
-            gridItems = it
+            val page = it.asDisplayMediaPage()
+            gridItems = page.items
             if (requestTab == HomeTab.Media) {
                 libraryTotalCount = requestLibrary?.let { libraryCounts[it.id] }
-                gridNextIndex = it.size
-                gridHasMore = requestSort != "random" && it.size == LIBRARY_PAGE_SIZE
-                gridAppendFailed = false
+                gridNextIndex = page.rawRowCount
+                gridHasMore = requestSort != "random" && page.rawRowCount == LIBRARY_PAGE_SIZE
+                gridAppendFailed = gridHasMore && gridItems.isEmpty()
             }
             gridLoading = false
             gridRefreshing = false
@@ -697,14 +699,13 @@ fun HomeScreen(
             if (tab != requestTab || selectedLibrary != requestLibrary || librarySort != requestSort || librarySortOrder != requestOrder) return@LaunchedEffect
             result.onSuccess { (list, totalCount) ->
                 LibraryCache.putBrowse(key, list, userDataRevision, fixedSample = requestTab == HomeTab.Media && requestSort == "random")
+                val page = list.asDisplayMediaPage()
+                gridItems = page.items
                 if (requestTab == HomeTab.Media) {
-                    gridItems = list
                     libraryTotalCount = totalCount
-                    gridNextIndex = list.size
-                    gridHasMore = requestSort != "random" && list.size == LIBRARY_PAGE_SIZE
-                    gridAppendFailed = false
-                } else {
-                    gridItems = list
+                    gridNextIndex = page.rawRowCount
+                    gridHasMore = requestSort != "random" && page.rawRowCount == LIBRARY_PAGE_SIZE
+                    gridAppendFailed = gridHasMore && gridItems.isEmpty()
                 }
             }.onFailure { failure ->
                 libraryError = failure.message ?: "媒体库读取失败"
@@ -745,7 +746,7 @@ fun HomeScreen(
             !(AppRuntime.prefs?.isViewHidden(v.id) ?: false) && viewContents[v.id] == null
         }
         val cached = missing.mapNotNull { view ->
-            LibraryCache.browseOf(libraryBrowseKey(view.id, "date", "Descending"))?.let { view.id to it }
+            LibraryCache.browseOf(libraryBrowseKey(view.id, "date", "Descending"))?.let { view.id to it.withUniqueDisplayIds(MediaItem::id) }
         }.toMap()
         if (cached.isNotEmpty()) viewContents = viewContents + cached
     }
@@ -1200,6 +1201,15 @@ fun HomeScreen(
                     if (gridLoading && gridItems.isEmpty()) HomeRowSkeleton(selectedLibrary?.name.orEmpty())
                     else if (libraryError != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("读取失败：${libraryError}", color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
+                    }
+                    else if (gridItems.isEmpty() && gridHasMore) {
+                        FocusSurface(
+                            modifier = Modifier.fillMaxWidth().height(LuminaSize.ControlRowHeight),
+                            onClick = { if (!gridAppending) gridRetryRequested++ },
+                        ) {
+                            Text(if (gridAppending) "正在加载…" else "本页没有可显示的条目，按 OK 继续加载",
+                                color = TextMain, fontSize = LuminaType.BodySmall.fontSize)
+                        }
                     }
                     else if (gridItems.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("此媒体库暂无内容", color = TextSub, fontSize = LuminaType.BodySmall.fontSize)
