@@ -393,7 +393,14 @@ internal class PlayerController(
     // source inventory on IO before assigning the negotiated preference for either engine.
     var subtitlePreference by mutableStateOf<String?>(null)
 
-    var subtitleOffsetMs by mutableLongStateOf(AppRuntime.prefs?.subtitleOffsetMs ?: 0L)
+    private val subtitleOffset = PlaybackSubtitleOffset(AppRuntime.prefs?.subtitleOffsetMs ?: 0L)
+    val subtitleOffsetMs: Long get() = subtitleOffset.milliseconds
+
+    fun updateSubtitleOffset(value: Long) = subtitleOffset.update(value) { offset ->
+        subtitleRenderersFactory.subtitleOffsetMs = offset
+        erikaBackend?.setSubtitleOffset(offset)
+        AppRuntime.prefs?.let { if (it.subtitleOffsetMs != offset) it.subtitleOffsetMs = offset }
+    }
 
     var seekHoldActive by mutableStateOf(false)
 

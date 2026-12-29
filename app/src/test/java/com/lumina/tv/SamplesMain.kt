@@ -68,6 +68,7 @@ object SamplesMain {
             "R-C23 session summary and scoped content" to { SessionSummaryChecks.run() },
             "R-C24 serial account writes" to { AccountWritesChecks.run() },
             "R-C25 cached pinyin ranking" to { SearchPinyinChecks.run() },
+            "R-C29 playback subtitle offset" to { PlayerSubtitleOffsetChecks.run() },
             "R-C49 bounded JSON and episode pages" to { BoundedJsonChecks.run() },
             "R-C51 bounded STRM download" to { StrmTextChecks.run() },
             "R-C61 account search history" to { SearchHistoryChecks.run() },

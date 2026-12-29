@@ -12,7 +12,6 @@ import com.lumina.tv.ui.screens.*
 
 @Composable
 internal fun PlayerSourceEffects(c: PlayerController) = with(c) {
-    val exo = media3Player
     val item = this.item
 
     LaunchedEffect(item.id, mediaSources, initialSourceId, currentSourceId) {
@@ -53,12 +52,6 @@ internal fun PlayerSourceEffects(c: PlayerController) = with(c) {
         if (activeEngine != "media3") {
             playbackStatusNotice = null
         }
-    }
-
-    LaunchedEffect(exo, erikaBackend, subtitleOffsetMs) {
-        subtitleRenderersFactory.subtitleOffsetMs = subtitleOffsetMs
-        erikaBackend?.setSubtitleOffset(subtitleOffsetMs)
-        AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
     }
 
     // One entry point for initial load, rebuild, engine switch and explicit reload.

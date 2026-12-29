@@ -192,9 +192,7 @@ internal fun BoxScope.PlayerTrackMenus(c: PlayerController) = with(c) {
                 }
             },
             onSubtitleOffset = {
-                subtitleOffsetMs = it.coerceIn(-10_000L, 10_000L)
-                erikaBackend?.setSubtitleOffset(subtitleOffsetMs)
-                AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
+                updateSubtitleOffset(it)
             },
             onSubScale = {
                 erikaBackend?.setSubtitleScale(it)

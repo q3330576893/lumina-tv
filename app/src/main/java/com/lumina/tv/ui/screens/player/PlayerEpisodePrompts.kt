@@ -190,14 +190,12 @@ internal fun BoxScope.PlayerNextEpisodePrompt(c: PlayerController) = with(c) {
                                     true
                                 }
                                 ev.type == KeyEventType.KeyDown && nativeCode == android.view.KeyEvent.KEYCODE_PAGE_UP -> {
-                                    subtitleOffsetMs = (subtitleOffsetMs - 250L).coerceIn(-10_000L, 10_000L)
-                                    AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
+                                    updateSubtitleOffset(subtitleOffsetMs - 250L)
                                     seekHint = "字幕偏移 ${subtitleOffsetMs}ms"
                                     true
                                 }
                                 ev.type == KeyEventType.KeyDown && nativeCode == android.view.KeyEvent.KEYCODE_PAGE_DOWN -> {
-                                    subtitleOffsetMs = (subtitleOffsetMs + 250L).coerceIn(-10_000L, 10_000L)
-                                    AppRuntime.prefs?.subtitleOffsetMs = subtitleOffsetMs
+                                    updateSubtitleOffset(subtitleOffsetMs + 250L)
                                     seekHint = "字幕偏移 ${subtitleOffsetMs}ms"
                                     true
                                 }

@@ -6,8 +6,6 @@ import com.lumina.tv.ui.components.TvFocusBoundary
 import com.lumina.tv.data.PlaybackStartIntent
 import com.lumina.tv.player.HiddenPlaybackKey
 import com.lumina.tv.player.HiddenPlaybackEvent
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,8 +25,6 @@ import com.lumina.tv.diag.PageLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.lumina.tv.ui.screens.*
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 
 internal fun Key.isSystemVolumeKey(): Boolean =
     this == Key.VolumeUp || this == Key.VolumeDown || this == Key.VolumeMute
@@ -50,12 +46,6 @@ fun PlayerScreen(
         onDispose { activity.volumeControlStream = previousStream }
     }
     with(c) {
-    val exo = media3Player
-    val pauseIndicatorAlpha by animateFloatAsState(
-        targetValue = if (pauseIndicatorUntil > android.os.SystemClock.elapsedRealtime() && !optionMenu && error == null) 1f else 0f,
-        animationSpec = tween(120),
-        label = "pauseIndicatorAlpha",
-    )
     TvFocusBoundary(entry = playFocus, navigation = menuFocus, modifier = Modifier.fillMaxSize()) {
     Box(
         Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
