@@ -437,8 +437,7 @@ internal suspend fun exportDiagnosticBundle(context: Context, logs: DiagPayload,
             (1..5).forEach { n -> File(root, "crash-$n.txt").takeIf(File::isFile)?.let { files["crash-$n.txt"] = readDiagnosticTail(it) } }
             File(root, "crash-latest.txt").takeIf(File::isFile)?.let { files["crash-latest.txt"] = readDiagnosticTail(it) }
             // Explicit allowlist above: private raw native protobufs never enter a diagnostic bundle.
-            DiagExporter.writeArchive(out, files)
-            DiagExporter.publishToDownloads(context, out)
+            DiagExporter.publishToDownloads(context, out, files)
         } catch (error: Throwable) {
             // A successfully written app copy remains available even if public export fails.
             throw error

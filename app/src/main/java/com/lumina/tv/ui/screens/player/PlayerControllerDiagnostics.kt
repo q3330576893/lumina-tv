@@ -256,7 +256,6 @@ internal suspend fun exportDiagnosticBundle(context: Context, bundle: PlaybackDi
             if (file.isFile) files[file.name] = readDiagnosticTail(file)
         }
         if (Thread.currentThread().isInterrupted) throw InterruptedException("Diagnostic export cancelled")
-        DiagExporter.writeArchive(out, files)
-        DiagExporter.publishToDownloads(context, out)
+        DiagExporter.publishToDownloads(context, out, files)
     }
 }

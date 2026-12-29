@@ -45,6 +45,39 @@ object M19ExportChecks {
             }
         }, logs::add)
         check(closed)
+        val temp = kotlin.io.path.createTempDirectory("publication").toFile()
+        try {
+            val privateDir = temp.resolve("diag").apply { mkdir() }
+            val downloads = temp.resolve("Downloads").apply { mkdir() }
+            for (kind in listOf("environment", "playback", "stats")) repeat(5) { i ->
+                val file = privateDir.resolve("lumina-diag-$kind-$i.zip")
+                val saved = DiagExporter.publishArchive(file, { file.writeText(kind) }) {
+                    file.copyTo(downloads.resolve(file.name))
+                }
+                check(!file.exists() && saved.readText() == kind)
+            }
+            repeat(5) { i ->
+                val file = privateDir.resolve("lumina-diag-failed-$i.zip")
+                val failure = runCatching {
+                    DiagExporter.publishArchive(file, {
+                        file.writeText("PK$i")
+                        file.setLastModified(System.currentTimeMillis() - (5 - i) * 1000L)
+                    }) {
+                        if (i == 4) throw InterruptedException()
+                        DiagExporter.completePendingDownload(expected, { 1 }, { expected.absolutePath },
+                            { ByteArrayInputStream("PK".toByteArray()) }, logs::add, file)
+                    }
+                }.exceptionOrNull()
+                check(if (i == 4) failure is InterruptedException else failure is IOException)
+                check(file.readText() == "PK$i")
+            }
+            check(privateDir.listFiles()!!.map { it.readText() }.sorted() == listOf("PK2", "PK3", "PK4"))
+            privateDir.resolve("other.zip").writeText("keep")
+            DiagExporter.trimPrivateArchives(privateDir, System.currentTimeMillis() + 8 * 86400000L)
+            check(privateDir.list()!!.single() == "other.zip" && downloads.list()!!.size == 15)
+        } finally {
+            temp.deleteRecursively()
+        }
         val root = if (File("src/main").isDirectory) File(".") else File("app")
         val exporter = root.resolve("src/main/java/com/lumina/tv/diag/DiagExporter.kt").readText()
         check("check(resolver.update" !in exporter && "resolver.openInputStream(uri)" in exporter)

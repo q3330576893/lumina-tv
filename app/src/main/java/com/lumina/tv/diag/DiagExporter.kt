@@ -186,23 +186,38 @@ object DiagExporter {
         }
         (1..5).forEach { n -> File(root, "crash-$n.txt").takeIf(File::exists)?.let { files["crash-$n.txt"] = readPrefix(it) } }
         File(root, "crash-latest.txt").takeIf(File::exists)?.let { files["crash-latest.txt"] = readPrefix(it) }
-        writeArchive(out, files)
-        val published = publishToDownloads(context, out)
-        // Download/LuminaTV 下的公共副本才是交付物：任何应用都能读。
-        // Android/data/com.lumina.tv 属于应用专属外部目录，Android 11+ 对第三方应用
-        // 一律 EACCES（分区存储限制），留在那里只会让用户点到打不开的文件，发布成功后删除。
-        if (published.absolutePath != out.absolutePath) runCatching { out.delete() }
-        trimPrivateArchives(dir)
-        return published
+        return publishToDownloads(context, out, files)
     }
 
-    /** 私有目录仅作发布失败的兜底，保留最近 3 份，避免长期占用空间。 */
-    private fun trimPrivateArchives(dir: File) {
+    internal fun publishToDownloads(context: Context, out: File, files: Map<String, String>): File =
+        publishArchive(out, { writeArchive(out, files) }) { copyToDownloads(context, out) }
+
+    // Serialize creation through publication so rotation cannot unlink another export in progress.
+    @Synchronized
+    internal fun publishArchive(out: File, write: () -> Unit, publish: () -> File): File {
+        val dir = requireNotNull(out.parentFile)
+        check(out.createNewFile()) { "诊断文件已存在，请重试导出" }
+        try {
+            write()
+            if (Thread.currentThread().isInterrupted) throw InterruptedException("Diagnostic export cancelled")
+            val published = publish()
+            check(published.absoluteFile != out.absoluteFile)
+            runCatching { out.delete() }
+            return published
+        } finally {
+            trimPrivateArchives(dir)
+        }
+    }
+
+    @Synchronized
+    internal fun trimPrivateArchives(dir: File, now: Long = System.currentTimeMillis()) {
         runCatching {
-            dir.listFiles { f -> f.isFile && f.name.startsWith("lumina-diag-") }
+            val cutoff = now - 7L * 24 * 60 * 60 * 1000
+            dir.listFiles { f -> f.isFile && f.name.startsWith("lumina-diag-") && f.extension == "zip" }
                 ?.sortedByDescending { it.lastModified() }
-                ?.drop(3)
-                ?.forEach { it.delete() }
+                ?.forEachIndexed { index, file ->
+                    if (index >= 3 || file.lastModified() < cutoff) file.delete()
+                }
         }
     }
 
@@ -211,9 +226,8 @@ object DiagExporter {
         return "lumina-diag-$kind-${SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US).format(now)}.zip"
     }
 
-    /** The app copy remains under diag/. Only the public copy is returned as the export result. */
     @Suppress("DEPRECATION")
-    internal fun publishToDownloads(context: Context, source: File): File {
+    private fun copyToDownloads(context: Context, source: File): File {
         val directory = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "LuminaTV")
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             check(context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
@@ -222,7 +236,10 @@ object DiagExporter {
             val destination = File(directory, source.name)
             // Claim this filename before cleanup can run; never remove an earlier export on collision.
             check(destination.createNewFile()) { "诊断文件已存在，请重试导出" }
-            try { source.copyTo(destination, overwrite = true) }
+            try {
+                source.copyTo(destination, overwrite = true)
+                destination.inputStream().use { verifyCopy(source, it) }
+            }
             catch (failure: Throwable) { destination.delete(); throw failure }
             return destination
         }
@@ -252,11 +269,28 @@ object DiagExporter {
                     }
                 },
                 openInput = { resolver.openInputStream(uri) },
+                source = source,
             )
         } catch (failure: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
             if (failure is IOException && failure.message?.startsWith("无法读取诊断文件 ") == true) throw failure
             throw IOException("无法导出诊断文件 ${expectedFile.absolutePath} (${failure.javaClass.simpleName})", failure)
+        }
+    }
+
+    private fun verifyCopy(source: File, input: InputStream) {
+        source.inputStream().use { original ->
+            val expected = ByteArray(8192)
+            val actual = java.io.DataInputStream(input)
+            val buffer = ByteArray(expected.size)
+            check(source.length() > 0)
+            while (true) {
+                val count = original.read(expected)
+                if (count < 0) break
+                actual.readFully(buffer, 0, count)
+                check((0 until count).all { expected[it] == buffer[it] }) { "诊断文件内容不一致" }
+            }
+            check(actual.read() == -1) { "诊断文件长度不一致" }
         }
     }
 
@@ -267,6 +301,7 @@ object DiagExporter {
         queryPath: () -> String?,
         openInput: () -> InputStream?,
         log: (String) -> Unit = PageLog::add,
+        source: File? = null,
     ): File {
         runCatching { clearPending() }.onFailure { failure ->
             log("diagExport pending update ${expectedFile.name}: ${failure.javaClass.simpleName}; verifying readable file")
@@ -278,7 +313,9 @@ object DiagExporter {
             // A still-pending row is not a confirmed final path and must never reach the UI.
             check(!File(publishedPath).name.startsWith(".pending-")) { "诊断文件尚未发布" }
             path = publishedPath
-            check(openInput()?.use { it.read() >= 0 } == true) { "诊断文件为空或不可读" }
+            checkNotNull(openInput()) { "诊断文件不可读" }.use {
+                if (source != null) verifyCopy(source, it) else check(it.read() >= 0) { "诊断文件为空" }
+            }
             return File(path)
         } catch (failure: Exception) {
             throw IOException("无法读取诊断文件 $path (${failure.javaClass.simpleName})", failure)

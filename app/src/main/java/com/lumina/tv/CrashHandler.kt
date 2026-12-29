@@ -39,6 +39,7 @@ object CrashHandler {
             collectPreviousExit = {
                 runCatching { recordPreviousExit(app, CrashStore(root(app)).previousExitToken()) }
                     .onFailure { PageLog.add("previous exit collection failed=${it.javaClass.simpleName}") }
+                DiagExporter.trimPrivateArchives(File(root(app), "diag"))
             },
         )
     }
