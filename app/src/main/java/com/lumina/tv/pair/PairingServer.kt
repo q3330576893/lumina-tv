@@ -42,6 +42,12 @@ class PairingServer internal constructor(
 
     private val main = Handler(Looper.getMainLooper())
     private val requests = PairRequestLedger(SystemClock::elapsedRealtime)
+    private val delivery = MainThreadDelivery(post = { task ->
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run()
+            true
+        } else main.post(task)
+    })
 
     override fun stop() {
         requests.clear()
@@ -95,14 +101,14 @@ class PairingServer internal constructor(
         if (server.isEmpty() || user.isEmpty()) {
             return json("{\"ok\":false,\"msg\":\"服务器地址和用户名不能为空\"}")
         }
-        val accepted = java.util.concurrent.atomic.AtomicBoolean(false)
-        val completed = java.util.concurrent.CountDownLatch(1)
-        mainThread { try { accepted.set(onConfig(token, server, user, pass)) } finally { completed.countDown() } }
-        if (!completed.await(3, java.util.concurrent.TimeUnit.SECONDS)) {
-            return newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "application/json; charset=utf-8", "{\"ok\":false,\"msg\":\"电视暂未准备好接收配置\"}")
+        return when (delivery.deliver { onConfig(token, server, user, pass) }) {
+            DeliveryOutcome.Accepted -> json(JSONObject().put("ok", true).put("msg", "已发送到电视，请看电视屏幕").toString())
+            DeliveryOutcome.Processing -> newFixedLengthResponse(Response.Status.ACCEPTED, "application/json; charset=utf-8",
+                JSONObject().put("ok", true).put("state", "processing").put("msg", "电视正在处理，请勿重复发送").toString())
+            DeliveryOutcome.Rejected -> json(JSONObject().put("ok", false).put("msg", "二维码已失效或已使用，请重新扫码").toString())
+            DeliveryOutcome.Unavailable -> newFixedLengthResponse(Response.Status.SERVICE_UNAVAILABLE, "application/json; charset=utf-8",
+                JSONObject().put("ok", false).put("msg", "电视暂未准备好接收配置").toString())
         }
-        return if (accepted.get()) json("{\"ok\":true,\"msg\":\"已发送到电视，请看电视屏幕\"}")
-        else json("{\"ok\":false,\"msg\":\"二维码已失效或已使用，请重新扫码\"}")
     }
 
     private fun form(session: IHTTPSession): Map<String, String> {
@@ -133,45 +139,31 @@ class PairingServer internal constructor(
         if (parseServerAddress(config.host, config.scheme, config.port, config.path) == null) {
             return json(JSONObject().put("ok", false).put("msg", "地址或端口无效").toString())
         }
-        val pending = requests.begin(token, expiresAt, config, legacyClient = fields["requestIds"] != "1")
+        val legacyClient = fields["requestIds"] != "1"
+        val pending = requests.begin(token, expiresAt, config, legacyClient)
             ?: return json(JSONObject().put("ok", false).put("msg", "已有配对请求，旧手机页面请重新扫码").toString())
-        if (!deliverPairRequestToUi(pending)) {
-            return json(JSONObject().put("ok", false).put("state", "unavailable")
-                .put("msg", "电视暂未准备好接收配对请求，请保持登录界面打开后重试").toString())
+        return when (deliverPairRequestToUi(pending)) {
+            DeliveryOutcome.Accepted -> json(JSONObject().put("ok", true).put("state", "pending").put("requestId", pending.id).toString())
+            DeliveryOutcome.Processing -> json(JSONObject().put("ok", true).put("state", if (legacyClient) "pending" else "processing")
+                .put("deliveryState", "processing").put("requestId", pending.id)
+                .put("msg", "电视正在处理，请勿重复发送").toString())
+            DeliveryOutcome.Rejected, DeliveryOutcome.Unavailable ->
+                json(JSONObject().put("ok", false).put("state", "unavailable")
+                    .put("msg", pairMessage(PairRequestState.Unavailable)).toString())
         }
-        return json(JSONObject().put("ok", true).put("state", "pending").put("requestId", pending.id).toString())
     }
 
-    private fun deliverPairRequestToUi(request: PairRequestTicket): Boolean {
-        fun deliver(): Boolean {
-            val config = requests.takeForm(request) ?: return false
-            return deliverPairRequest({ onPairRequest(request, it) }, config) == PairRequestDeliveryResult.DELIVERED
+    private fun deliverPairRequestToUi(request: PairRequestTicket): DeliveryOutcome {
+        val result = delivery.deliver {
+            val config = requests.takeForm(request) ?: return@deliver false
+            deliverPairRequest({ onPairRequest(request, it) }, config) {
+                requests.resolve(request, PairRequestState.Unavailable)
+            } == PairRequestDeliveryResult.DELIVERED
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            val delivered = deliver()
-            if (!delivered) revokePending(request)
-            return delivered
+        if (result == DeliveryOutcome.Unavailable || result == DeliveryOutcome.Rejected) {
+            requests.resolve(request, PairRequestState.Unavailable)
         }
-        val accepted = java.util.concurrent.atomic.AtomicBoolean(false)
-        val completed = java.util.concurrent.CountDownLatch(1)
-        if (!main.post {
-                try { accepted.set(deliver()) } finally { completed.countDown() }
-            }) {
-            revokePending(request)
-            return false
-        }
-        val delivered = try {
-            completed.await(3, java.util.concurrent.TimeUnit.SECONDS) && accepted.get()
-        } catch (_: InterruptedException) {
-            Thread.currentThread().interrupt()
-            false
-        }
-        if (!delivered) revokePending(request)
-        return delivered
-    }
-
-    private fun revokePending(request: PairRequestTicket) {
-        requests.resolve(request, PairRequestState.Unavailable)
+        return result
     }
 
     private fun stateFor(session: IHTTPSession): String {
@@ -445,8 +437,8 @@ function sendConfig(){
   },function(r){
     pairSubmitting=false;
     document.getElementById('cfgStatus').innerText=r.msg||'';
-    if(r.ok&&r.state==='pending'){
-      document.getElementById('cfgStatus').innerText='已发送到电视，请在电视上确认…';
+    if(r.ok&&(r.state==='pending'||r.state==='processing')){
+      if(r.state==='pending')document.getElementById('cfgStatus').innerText='已发送到电视，请在电视上确认…';
       document.getElementById('pass').value='';
       pairRequestId=r.requestId;
       pollPairStatus(pairRequestId);

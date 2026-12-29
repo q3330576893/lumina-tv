@@ -58,6 +58,7 @@ object SamplesMain {
             "V8 M32 null safety and IO retry context" to { M32Checks.run() },
             "V8 M33 dimension token value preservation" to { M33DimensionChecks.run() },
             "R-C12 pairing request identity" to { PairRequestLedgerChecks.run() },
+            "R-C13 main thread config delivery" to { MainThreadDeliveryChecks.run() },
             "R-C15 library restore progress" to { LibraryRestoreChecks.run() },
             "R-C16 display ID validation" to { DisplayMediaIdChecks.run() },
             "R-C17 library sort recovery" to { LibrarySortChecks.run() },
