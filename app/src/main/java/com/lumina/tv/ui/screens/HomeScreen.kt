@@ -1629,6 +1629,9 @@ private fun ServerCapsule(
                                             when (AppRuntime.switchToServerResult(server.url)) {
                                                 AppRuntime.ServerSwitchResult.SWITCHED -> {
                                                     serverMenuOpen = false
+                                                    AppRuntime.prefs?.credentialStorageError?.let {
+                                                        android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+                                                    }
                                                     onServerSwitched()
                                                 }
                                                 AppRuntime.ServerSwitchResult.MISSING_CREDENTIALS -> {

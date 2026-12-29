@@ -40,7 +40,9 @@ internal object B2SessionChecks {
         // Interrupt each staged blob/checksum/legacy-removal boundary, before the one atomic commit.
         for (boundary in 1..operationCount) {
             val killed = B2MemoryPrefs(old).apply { failAtOperation = boundary }
-            check(!store(killed).save(b))
+            val result = store(killed).saveResult(b)
+            check(result == if (killed.commits == 0) SessionCommitResult.NOT_COMMITTED
+                else SessionCommitResult.COMMITTED_PENDING_CLEANUP)
             val durable = store(B2MemoryPrefs(killed.values)).read(migrate = false)
             // Before commit the old identity survives; cleanup interruptions retain the complete new one.
             check(durable == if (killed.commits == 0) a else b)

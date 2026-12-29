@@ -6,6 +6,12 @@ import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.UUID
 
+internal enum class SessionCommitResult {
+    NOT_COMMITTED, COMMITTED_PENDING_CLEANUP, COMMITTED;
+
+    val committed: Boolean get() = this != NOT_COMMITTED
+}
+
 /** A session is one record. Legacy fields are migration inputs, never independent new writes. */
 internal class SessionStore(
     private val sp: SharedPreferences,
@@ -17,6 +23,8 @@ internal class SessionStore(
 ) {
     @Volatile var lastError: String? = null
         private set
+
+    private var cleanupPending = false
 
     fun hasRecord(): Boolean = sp.contains(KEY) || sp.contains(CHECKSUM)
 
@@ -36,8 +44,15 @@ internal class SessionStore(
             val session = Session(item.getString("baseUrl"), item.getString("token"), item.getString("userId"),
                 item.getString("userName"), item.getString("serverName"))
             if (!complete(session)) return null
-            if (migrate && keystoreReliable() &&
-                (!stored.startsWith("enc:") || hasLegacyFields() || sp.contains(FALLBACK))) write(session)
+            if (migrate && keystoreReliable()) {
+                if (!stored.startsWith("enc:")) {
+                    write(session)
+                } else if (cleanupPending || hasLegacyFields() || sp.contains(FALLBACK)) {
+                    // A backup left by the first commit is the durable retry marker.
+                    val verified = runCatching { decrypt(stored.removePrefix("enc:")) == json }.getOrDefault(false)
+                    if (verified) finishCleanup() else write(session)
+                }
+            }
             return session
         }
         val session = Session(legacy("base_url").orEmpty(), legacy("token").orEmpty(),
@@ -49,66 +64,118 @@ internal class SessionStore(
     }.onFailure { failed("read", it) }.getOrNull()
 
     @Synchronized
-    fun save(session: Session, retainFallback: Boolean = false): Boolean {
+    fun save(session: Session, retainFallback: Boolean = false): Boolean =
+        saveResult(session, retainFallback).committed
+
+    @Synchronized
+    fun saveResult(session: Session, retainFallback: Boolean = false): SessionCommitResult {
         require(complete(session)) { "Incomplete session" }
         return write(session, retainFallback)
     }
 
-    private fun write(session: Session, retainFallback: Boolean = false): Boolean = runCatching {
-        val json = encode(session)
-        val ciphertext = if (keystoreReliable()) encryptCredential(KEY, json, encrypt, log) else null
-        // Both modes commit the complete identity and checksum together. Disk failures never trigger fallback.
-        val stored = if (ciphertext != null) "enc:$ciphertext" else "plain:$json"
-        val edit = sp.edit().putString(KEY, stored).putString(CHECKSUM, checksum(json))
-        if (!keystoreReliable()) edit.putBoolean(KEYSTORE_UNRELIABLE, true)
-        edit.remove(DRAFT_URL).remove(DRAFT_USER).remove(DRAFT_NAME)
-        if (ciphertext != null) edit.putString(FALLBACK, json) else edit.remove(FALLBACK)
-        if (ciphertext == null || sp.contains(CREDENTIAL_FALLBACK_FLAG)) {
-            edit.putBoolean(CREDENTIAL_FALLBACK_FLAG, ciphertext == null || sp.contains(SAVED_SERVERS_FALLBACK))
-        }
-        if (ciphertext == null && hasLegacyFields()) removeLegacy(edit)
-        val committed = edit.commit()
-        log("secret stage=${if (ciphertext != null) "encryptedCommit" else "fallbackCommit"} key=$KEY result=$committed")
-        if (!committed) {
-            failed("write", IllegalStateException("Session commit failed"))
-            return false
-        }
-        if (ciphertext != null) {
-            val roundTrip = runCatching {
-                sp.getString(KEY, null)?.takeIf { it.startsWith("enc:") }?.removePrefix("enc:")?.let(decrypt)
-            }.getOrNull()
-            log("secret stage=verify key=$KEY result=${roundTrip == json}")
-            if (roundTrip != json) {
-                val fallback = sp.edit().putString(KEY, "plain:$json").putString(CHECKSUM, checksum(json))
-                    .putBoolean(CREDENTIAL_FALLBACK_FLAG, true).remove(FALLBACK)
-                removeLegacy(fallback)
-                val saved = fallback.commit()
-                log("secret stage=fallbackCommit key=$KEY result=$saved")
-                check(saved)
-                lastError = null
-                return true
+    private fun write(session: Session, retainFallback: Boolean = false): SessionCommitResult {
+        var result = SessionCommitResult.NOT_COMMITTED
+        return try {
+            val json = encode(session)
+            val ciphertext = if (keystoreReliable()) encryptCredential(KEY, json, encrypt, log) else null
+            // Both modes commit the complete identity and checksum together. Disk failures never trigger fallback.
+            val stored = if (ciphertext != null) "enc:$ciphertext" else "plain:$json"
+            val edit = sp.edit().putString(KEY, stored).putString(CHECKSUM, checksum(json))
+            if (!keystoreReliable()) edit.putBoolean(KEYSTORE_UNRELIABLE, true)
+            edit.remove(DRAFT_URL).remove(DRAFT_USER).remove(DRAFT_NAME)
+            if (ciphertext != null) edit.putString(FALLBACK, json) else edit.remove(FALLBACK)
+            if (ciphertext == null || sp.contains(CREDENTIAL_FALLBACK_FLAG)) {
+                edit.putBoolean(CREDENTIAL_FALLBACK_FLAG, ciphertext == null || sp.contains(SAVED_SERVERS_FALLBACK))
             }
-            if (retainFallback) {
-                lastError = null
-                return true
+            if (ciphertext == null && hasLegacyFields()) removeLegacy(edit)
+            val previous = sessionFields()
+            val committed = edit.commit()
+            if (committed) result = SessionCommitResult.COMMITTED_PENDING_CLEANUP
+            log("secret stage=${if (ciphertext != null) "encryptedCommit" else "fallbackCommit"} key=$KEY result=$committed")
+            if (!committed) {
+                restoreFailedPublication(previous)
+                failed("write", IllegalStateException("Session commit failed"))
+                return SessionCommitResult.NOT_COMMITTED
+            }
+            if (ciphertext != null) {
+                val roundTrip = runCatching {
+                    sp.getString(KEY, null)?.takeIf { it.startsWith("enc:") }?.removePrefix("enc:")?.let(decrypt)
+                }.getOrNull()
+                log("secret stage=verify key=$KEY result=${roundTrip == json}")
+                if (roundTrip != json) {
+                    val fallback = sp.edit().putString(KEY, "plain:$json").putString(CHECKSUM, checksum(json))
+                        .putBoolean(CREDENTIAL_FALLBACK_FLAG, true).remove(FALLBACK)
+                    removeLegacy(fallback)
+                    val saved = fallback.commit()
+                    log("secret stage=fallbackCommit key=$KEY result=$saved")
+                    if (!saved) {
+                        // The first commit already saved this identity with a same-generation backup.
+                        return pendingCleanup()
+                    }
+                    cleanupPending = false
+                    lastError = null
+                    return SessionCommitResult.COMMITTED
+                }
+                if (retainFallback) {
+                    lastError = null
+                    return SessionCommitResult.COMMITTED_PENDING_CLEANUP
+                }
+                return finishCleanup()
+            }
+            cleanupPending = false
+            lastError = null
+            SessionCommitResult.COMMITTED
+        } catch (e: Exception) {
+            if (result.committed) pendingCleanup() else {
+                failed("write", e)
+                result
             }
         }
-        if (hasLegacyFields() || sp.contains(FALLBACK)) {
-            // A failed commit can still publish new values in SharedPreferences memory. Keep every
-            // legacy field out of that first editor until the encrypted record is confirmed durable.
-            val cleanup = sp.edit()
-            removeVerifiedBackup(cleanup)
-            cleanup.putBoolean(CREDENTIAL_FALLBACK_FLAG, sp.contains(SAVED_SERVERS_FALLBACK))
-            val removed = cleanup.commit()
-            log("secret stage=removeLegacy key=$KEY result=$removed")
-            if (!removed) {
-                failed("write_cleanup", IllegalStateException("Session legacy cleanup failed"))
-                return false
-            }
+    }
+
+    private fun finishCleanup(): SessionCommitResult = try {
+        val cleanup = sp.edit()
+        removeVerifiedBackup(cleanup)
+        cleanup.putBoolean(CREDENTIAL_FALLBACK_FLAG, sp.contains(SAVED_SERVERS_FALLBACK))
+        val removed = cleanup.commit()
+        log("secret stage=removeLegacy key=$KEY result=$removed")
+        if (!removed) pendingCleanup() else {
+            cleanupPending = false
+            lastError = null
+            SessionCommitResult.COMMITTED
         }
-        lastError = null
-        true
-    }.onFailure { failed("write", it) }.getOrDefault(false)
+    } catch (_: Exception) {
+        pendingCleanup()
+    }
+
+    private fun pendingCleanup(): SessionCommitResult {
+        cleanupPending = true
+        lastError = "登录会话已保存，旧凭据清理待重试。"
+        return SessionCommitResult.COMMITTED_PENDING_CLEANUP
+    }
+
+    private fun sessionFields(): Map<String, Any?> = buildMap {
+        val strings = listOf(KEY, CHECKSUM, FALLBACK, DRAFT_URL, DRAFT_USER, DRAFT_NAME) +
+            LEGACY_KEYS + LEGACY_KEYS.map { SecureStore.PREFIX + it }
+        for (key in strings) put(key, sp.getString(key, null))
+        for (key in listOf(CREDENTIAL_FALLBACK_FLAG, KEYSTORE_UNRELIABLE)) {
+            put(key, if (sp.contains(key)) sp.getBoolean(key, false) else null)
+        }
+    }
+
+    private fun restoreFailedPublication(previous: Map<String, Any?>) {
+        // A later unrelated preferences write must not persist a failed in-memory publication.
+        val current = sessionFields()
+        val changed = previous.keys.filter { current[it] != previous[it] }
+        if (changed.isEmpty()) return
+        val restore = sp.edit()
+        for (key in changed) when (val value = previous[key]) {
+            is String -> restore.putString(key, value)
+            is Boolean -> restore.putBoolean(key, value)
+            null -> restore.remove(key)
+        }
+        restore.commit()
+    }
 
     @Synchronized
     fun clear(): Boolean = runCatching {
@@ -124,6 +191,7 @@ internal class SessionStore(
             failed("clear", IllegalStateException("Session clear failed"))
             return false
         }
+        cleanupPending = false
         lastError = null
         true
     }.onFailure { failed("clear", it) }.getOrDefault(false)

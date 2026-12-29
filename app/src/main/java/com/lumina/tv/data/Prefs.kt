@@ -900,8 +900,10 @@ class Prefs internal constructor(
     fun visibleResumeItems(items: List<MediaItem>): List<MediaItem> =
         contentState?.visibleResumeItems(items) ?: items
 
-    fun saveSession(s: Session): Boolean = sessionStore.save(s).also { saved ->
-        if (saved) failedServerName = null
+    fun saveSession(s: Session): Boolean = saveSessionResult(s).committed
+
+    internal fun saveSessionResult(s: Session): SessionCommitResult = sessionStore.saveResult(s).also {
+        if (it.committed) failedServerName = null
     }
 
     fun readSession(): Session? = sessionStore.read()

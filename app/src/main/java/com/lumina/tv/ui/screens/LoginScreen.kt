@@ -292,6 +292,9 @@ fun LoginScreen(
         )
         // applySession commits encrypted credentials before publishing the runtime session.
         AppRuntime.applySession(sessionToSave)
+        prefs?.credentialStorageError?.let {
+            android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
+        }
         if (AppRuntime.prefs?.saveCurrentServer() == false) {
             android.widget.Toast.makeText(context, "已登录，但保存服务器凭据失败，请在设置中重试。", android.widget.Toast.LENGTH_LONG).show()
         }

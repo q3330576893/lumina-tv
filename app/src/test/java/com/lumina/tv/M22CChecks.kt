@@ -264,7 +264,7 @@ object M22CChecks {
                 check(sessionDisk.sp.edit().remove(KEYSTORE_UNRELIABLE).commit())
                 sessionDisk.publishFailedCommit = publish
                 sessionDisk.failAtCommit = sessionDisk.commits + failOffset
-                check(!sp.saveSession(session.copy(serverName = "Next")))
+                check(sp.saveSession(session.copy(serverName = "Next")) == (failOffset == 2))
                 val reopened = prefs(sessionDisk.restart(), crypto)
                 check(reopened.readSession()?.serverName == if (failOffset == 1) session.serverName else "Next")
             }
@@ -300,7 +300,7 @@ object M22CChecks {
         val crypto = Crypto()
         val p = prefs(disk, crypto)
         disk.failAtCommit = disk.commits + 2
-        check(!p.saveSession(session))
+        check(p.saveSessionResult(session) == SessionCommitResult.COMMITTED_PENDING_CLEANUP)
         crypto.key = null
         val restarted = prefs(disk.restart(), crypto)
         check(restarted.readSession() == session && !restarted.keystoreReliable)

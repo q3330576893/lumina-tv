@@ -19,6 +19,7 @@ object M22Checks {
     fun run() {
         persistenceAndRecovery()
         failedCommits()
+        cleanupFailurePublishesSession()
         replacementAndIsolation()
         retryAndRedaction()
         println("M22 PASS: encrypted/private fallback persistence, restart restore, migration, atomic identity, commit failures and log spy")
@@ -154,6 +155,7 @@ object M22Checks {
             disk.publishFailedCommit = publishInMemory
             disk.failAtCommit = disk.commits + 1
             check(!p.saveSession(b))
+            check(p.userId == a.userId)
             check(prefs(disk.restart(), crypto).readSession() == a)
             crypto.available = false
             val logs = mutableListOf<String>()
@@ -177,6 +179,38 @@ object M22Checks {
         val recovered = prefs(failedMigration.restart(), crypto)
         check(recovered.savedServerList().single().token == a.token && recovered.readSession() == a)
         println("M22 PASS each commit stage diagnosed; disk failure never triggers fallback; failed migration preserves durable plaintext")
+    }
+
+    private fun cleanupFailurePublishesSession() {
+        for (publishInMemory in listOf(false, true)) {
+            val crypto = Crypto()
+            val disk = DiskPrefs()
+            val p = prefs(disk, crypto)
+            val previousPrefs = AppRuntime.prefs
+            val previousSession = AppRuntime.session
+            val previousClient = AppRuntime.client
+            try {
+                AppRuntime.prefs = p
+                AppRuntime.session = null
+                AppRuntime.client = null
+                AppRuntime.applySession(a)
+                disk.publishFailedCommit = publishInMemory
+                disk.failAtCommit = disk.commits + 2
+                AppRuntime.applySession(b)
+                check(AppRuntime.session == b && AppRuntime.client?.token == b.token && p.userId == b.userId)
+                check(p.credentialStorageError != null && disk.durable.containsKey(SessionStore.FALLBACK))
+                val cold = disk.restart()
+                assertRuntimeRestore(prefs(cold, crypto), b)
+                check(!cold.durable.containsKey(SessionStore.FALLBACK))
+                check(p.readSession() == b && p.credentialStorageError == null)
+                check(!disk.durable.containsKey(SessionStore.FALLBACK))
+            } finally {
+                AppRuntime.client?.close()
+                AppRuntime.prefs = previousPrefs
+                AppRuntime.session = previousSession
+                AppRuntime.client = previousClient
+            }
+        }
     }
 
     private fun replacementAndIsolation() {

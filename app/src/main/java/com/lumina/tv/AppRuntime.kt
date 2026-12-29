@@ -121,7 +121,7 @@ object AppRuntime {
     @Synchronized
     fun applySession(s: Session) {
         require(com.lumina.tv.data.SessionStore.complete(s)) { "Incomplete session" }
-        check(prefs?.saveSession(s) != false) { "无法保存登录会话，请检查设备存储后重试" }
+        check(prefs?.saveSessionResult(s)?.committed != false) { "无法保存登录会话，请检查设备存储后重试" }
         activateSession(s)
     }
 
@@ -187,7 +187,7 @@ object AppRuntime {
             serverName = saved.name,
         )
         if (!com.lumina.tv.data.SessionStore.complete(switched)) return ServerSwitchResult.MISSING_CREDENTIALS
-        if (!p.saveSession(switched)) return ServerSwitchResult.STORAGE_FAILED
+        if (!p.saveSessionResult(switched).committed) return ServerSwitchResult.STORAGE_FAILED
         activateSession(switched)
         p.upsertServer(saved)
         return ServerSwitchResult.SWITCHED
