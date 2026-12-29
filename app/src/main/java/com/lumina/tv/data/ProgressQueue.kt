@@ -33,6 +33,9 @@ class ProgressQueue internal constructor(
     private var revision = 0L
     private var persistedRevision = -1L
     private var writeScheduled = false
+    private var persistedSnapshots = 0L
+    private var evictedBoundaries = 0L
+    private var compactedHeartbeats = 0L
     private var discardRestored = false
     private var closed = false
     private var closingRevision = Long.MAX_VALUE
@@ -301,13 +304,33 @@ class ProgressQueue internal constructor(
     }
 
     private fun trimToCapacity() {
-        // Retain the existing bounded outbox policy. Capacity eviction is not an HTTP ACK,
-        // and must never evict the event whose request is still in flight.
+        // Only coalesce under pressure. Never cross a session boundary or evict the claimed head.
         while (entries.size > MAX_ENTRIES) {
-            val oldest = entries.firstOrNull { it != inFlight } ?: break
-            entries.remove(oldest)
+            val redundantIndex = (0 until entries.lastIndex).firstOrNull { index ->
+                val event = entries[index]
+                val next = entries[index + 1]
+                val previous = entries.getOrNull(index - 1)
+                event != inFlight && event.eventType == ProgressEventType.Progress &&
+                    next.eventType == ProgressEventType.Progress && next.localSessionId == event.localSessionId &&
+                    next.paused == event.paused && next.sequence > event.sequence &&
+                    (previous == null || previous.localSessionId != event.localSessionId || previous.paused == event.paused)
+            }
+            if (redundantIndex != null) {
+                entries.removeAt(redundantIndex)
+                compactedHeartbeats++
+                continue
+            }
+            val evicted = entries.firstOrNull { it != inFlight && it.eventType == ProgressEventType.Progress }
+                ?: entries.firstOrNull { it != inFlight } ?: break
+            entries.remove(evicted)
+            if (evicted.eventType != ProgressEventType.Progress) evictedBoundaries++
         }
     }
+
+    internal data class PersistenceStats(val snapshots: Long, val compactedHeartbeats: Long, val evictedBoundaries: Long)
+
+    @Synchronized
+    internal fun persistenceStats() = PersistenceStats(persistedSnapshots, compactedHeartbeats, evictedBoundaries)
 
     // Only called under the memory lock; JSON and filesystem work never run under it.
     private fun changed() {
@@ -329,9 +352,12 @@ class ProgressQueue internal constructor(
                 Triple(version, entries.toList(), waiters.filter { it.first <= version })
             }
             val recovered = synchronized(this) { loadState == LoadState.Missing || loadState == LoadState.Restored }
-            val success = recovered && runCatching { persist(snapshot) }.onFailure {
+            // A flush arriving during an in-progress write queues a retry. Skip it only when
+            // the completed write already made this exact revision durable.
+            val alreadyPersisted = synchronized(this) { persistedRevision >= version }
+            val success = recovered && (alreadyPersisted || runCatching { persist(snapshot) }.onFailure {
                 logPersistence("progress persistence failed=${it.javaClass.simpleName}")
-            }.isSuccess
+            }.isSuccess)
             synchronized(this) {
                 if (success) persistedRevision = version
                 // A failed snapshot only fails callers that were waiting when that attempt
@@ -343,6 +369,7 @@ class ProgressQueue internal constructor(
                 if (closed && version >= closingRevision && !writeScheduled) {
                     closedPersistence.complete(success)
                     if (!success) logPersistence("progress close persistence failed; pending retained")
+                    logPersistence("progress outbox snapshots=$persistedSnapshots compacted=$compactedHeartbeats boundaryEvictions=$evictedBoundaries")
                 }
             }
         }
@@ -366,6 +393,7 @@ class ProgressQueue internal constructor(
                 }
             }.toString()
             checkNotNull(storage).write(json)
+        synchronized(this) { persistedSnapshots++ }
     }
 
     companion object {

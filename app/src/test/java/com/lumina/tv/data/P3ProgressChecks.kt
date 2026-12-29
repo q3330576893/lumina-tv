@@ -37,6 +37,7 @@ object P3ProgressChecks {
             readFailureDoesNotOverwrite()
             corruptSnapshotIsQuarantined()
             explicitCorruptRecovery()
+            offlineCapacityKeepsBoundaries()
         }
         println("P3 PASS: A seek-back ACK; B old Stop/new session; one sender for live/retry; exact ACK; Stop deduplication; closed heartbeat rejection; orphan migration; timeout/cancellation; HTTP classification; auth pause/relogin; identity switch; bounded read recovery; corruption quarantine; failed flush/close")
     }
@@ -541,6 +542,75 @@ object P3ProgressChecks {
             io.closeAndAwait()
             dir.listFiles()?.forEach { it.delete() }
             dir.delete()
+        }
+    }
+
+    private suspend fun offlineCapacityKeepsBoundaries() = coroutineScope {
+        val stored = java.util.concurrent.atomic.AtomicReference<String?>()
+        val writes = AtomicInteger()
+        val gate = CountDownLatch(1)
+        val io = SerialProgressIo(this)
+        val storage = object : ProgressStorage {
+            override fun read(): String? = stored.get()
+            override fun write(json: String) {
+                check(gate.await(3, TimeUnit.SECONDS))
+                writes.incrementAndGet()
+                stored.set(json)
+            }
+        }
+        val queue = ProgressQueue(storage = storage, io = io)
+        try {
+            queue.awaitLoaded()
+            fun event(episode: Int, sequence: Int, type: ProgressEventType, position: Long, paused: Boolean = false) =
+                savedEvent(sequence.toLong()).copy(localSessionId = "episode-$episode", eventId = "$episode-$sequence",
+                    itemId = "item-$episode", eventType = type, positionMs = position, paused = paused)
+
+            val first = event(1, 1, ProgressEventType.Start, 0)
+            queue.enqueue(first)
+            check(queue.claimNext() == first)
+            for (episode in 1..2) {
+                if (episode == 2) queue.enqueue(event(episode, 1, ProgressEventType.Start, 0))
+                for (sample in 1..120) {
+                    val position = if (sample < 100) sample * 5_000L else (sample - 90) * 5_000L
+                    queue.enqueue(event(episode, sample + 1, ProgressEventType.Progress, position, sample in 60..70))
+                }
+                queue.enqueue(event(episode, 122, ProgressEventType.Stop, 150_000L))
+            }
+            val snapshot = queue.snapshot()
+            check(snapshot.size == ProgressQueue.MAX_ENTRIES)
+            check(snapshot.filter { it.eventType != ProgressEventType.Progress }.map { it.eventId } ==
+                listOf("1-1", "1-122", "2-1", "2-122"))
+            for (episode in 1..2) {
+                val rows = snapshot.filter { it.localSessionId == "episode-$episode" }
+                check(rows.zipWithNext().all { (a, b) -> a.sequence < b.sequence })
+                check(rows.any { it.paused && it.sequence == 61L } && rows.any { !it.paused && it.sequence == 72L })
+                check(rows.last { it.eventType == ProgressEventType.Progress }.positionMs == 150_000L)
+            }
+            check(!queue.acknowledge(first.copy(eventId = "wrong")))
+            gate.countDown()
+            check(queue.flushAndAwait())
+            println("P3 offline burst events=244 writes=${writes.get()} stats=${queue.persistenceStats()}")
+            check(queue.persistenceStats().let {
+                it.snapshots == writes.get().toLong() && it.snapshots in 1L..2L &&
+                    it.compactedHeartbeats > 0 && it.evictedBoundaries == 0L
+            })
+            check(queue.acknowledge(first))
+            for (expected in snapshot.drop(1)) {
+                val sent = checkNotNull(queue.claimNext())
+                check(sent == expected && queue.acknowledge(sent))
+            }
+            check(queue.snapshot().isEmpty() && queue.flushAndAwait())
+
+            val boundaries = ProgressQueue()
+            repeat(ProgressQueue.MAX_ENTRIES + 1) {
+                boundaries.enqueue(event(it, 1, ProgressEventType.Stop, 0))
+            }
+            check(boundaries.snapshot().size == ProgressQueue.MAX_ENTRIES)
+            check(boundaries.persistenceStats().evictedBoundaries == 1L)
+        } finally {
+            gate.countDown()
+            queue.close()
+            io.closeAndAwait()
         }
     }
 
