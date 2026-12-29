@@ -15,7 +15,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.lumina.tv.diag.PageLog
 import com.lumina.tv.player.PlayerLifecycle
-import kotlinx.coroutines.CompletableDeferred
+import com.lumina.tv.player.PreviewReleaseBarrier
+import com.lumina.tv.player.PreviewReleaseOutcome
+import com.lumina.tv.player.releasePreviewPlayer
 
 /** The preview player, including release, lives on one looper. TextureView stays on main. */
 internal class DetailPreviewPlayer(
@@ -32,12 +34,9 @@ internal class DetailPreviewPlayer(
         private val worker by lazy { Handler(HandlerThread("detail-preview").apply { start() }.looper) }
         private val main by lazy { Handler(Looper.getMainLooper()) }
 
-        // Written on main as the outgoing composition is disposed.
-        private var lastRelease: CompletableDeferred<Unit>? = null
+        private val releases = PreviewReleaseBarrier()
 
-        suspend fun awaitRelease() {
-            lastRelease?.await()
-        }
+        suspend fun awaitRelease(): PreviewReleaseOutcome = releases.await()
     }
 
     @Volatile private var closed = false
@@ -151,25 +150,22 @@ internal class DetailPreviewPlayer(
     fun close() {
         if (closed) return
         closed = true
-        val released = CompletableDeferred<Unit>()
-        lastRelease = released
-        worker.post {
-            try {
-                worker.removeCallbacks(loopCheck)
-                player?.let { oldPlayer ->
-                    try {
-                        oldPlayer.release()
-                    } finally {
-                        PlayerLifecycle.registry.released(oldPlayer, "detail-preview-disposed")
-                    }
-                }
-            } catch (failure: Exception) {
-                PageLog.add("detailPreview player-release error=${failure.javaClass.simpleName}")
-            } finally {
-                player = null
-                rendererOutput = null
-                released.complete(Unit)
+        val released = releases.begin()
+        if (!worker.post {
+            worker.removeCallbacks(loopCheck)
+            val oldPlayer = player
+            val outcome = releasePreviewPlayer(
+                oldPlayer?.let { { oldPlayer.release() } },
+                recordReleased = { if (oldPlayer != null) PlayerLifecycle.registry.released(oldPlayer, "detail-preview-disposed") },
+            )
+            player = null
+            rendererOutput = null
+            releases.finish(released, outcome)
+            if (outcome is PreviewReleaseOutcome.Failed) {
+                runCatching { PageLog.add("detailPreview player-release error=${outcome.cause.javaClass.simpleName}") }
             }
+        }) {
+            releases.finish(released, PreviewReleaseOutcome.Failed(IllegalStateException("Preview release worker unavailable")))
         }
     }
 

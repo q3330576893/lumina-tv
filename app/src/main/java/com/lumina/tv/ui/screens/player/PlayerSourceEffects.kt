@@ -5,6 +5,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.player.StabilityMetrics
+import com.lumina.tv.player.PreviewReleaseOutcome
+import kotlinx.coroutines.withTimeoutOrNull
 import com.lumina.tv.player.AudioRouteMonitor
 import com.lumina.tv.ui.screens.*
 
@@ -61,7 +63,15 @@ internal fun PlayerSourceEffects(c: PlayerController) = with(c) {
 
     // One entry point for initial load, rebuild, engine switch and explicit reload.
     LaunchedEffect(item.id, reloadKey) {
-        com.lumina.tv.ui.components.DetailPreviewPlayer.awaitRelease()
+        val previewRelease = withTimeoutOrNull(5_000L) {
+            com.lumina.tv.ui.components.DetailPreviewPlayer.awaitRelease()
+        }
+        if (previewRelease == null || previewRelease is PreviewReleaseOutcome.Failed) {
+            updateStalled(false)
+            reportError(if (previewRelease == null) "正在等待预览释放，请重试"
+                else "预览资源未能确认释放，请退出播放并重启应用")
+            return@LaunchedEffect
+        }
         loadSource(forceTranscode = reloadForceTranscode)
     }
 }
