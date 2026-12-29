@@ -1,6 +1,8 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.data.MAX_PAGED_RESTORE_REQUESTS
 import com.lumina.tv.data.catchingRequest
+import com.lumina.tv.data.hasNewPageIds
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
@@ -85,6 +87,33 @@ const val LIBRARY_PAGE_SIZE = 50
 fun libraryAppendProgress(nextIndex: Int, hasMore: Boolean, pageSize: Int?, expectedPageSize: Int = LIBRARY_PAGE_SIZE): LibraryAppendProgress =
     if (pageSize == null) LibraryAppendProgress(nextIndex, hasMore, failed = true)
     else LibraryAppendProgress(nextIndex + pageSize, pageSize == expectedPageSize, failed = false)
+
+internal fun libraryPageProgress(
+    nextIndex: Int,
+    hasMore: Boolean,
+    loadedIds: Set<String>,
+    pageIds: List<String>,
+    rawRowCount: Int = pageIds.size,
+): LibraryAppendProgress {
+    // A repeated page is a special case of a page with no new IDs.
+    if (rawRowCount > 0 && !hasNewPageIds(pageIds, loadedIds)) {
+        return LibraryAppendProgress(nextIndex, hasMore, failed = true)
+    }
+    return libraryAppendProgress(nextIndex, hasMore, rawRowCount)
+}
+
+/** Return false only when the target still needs pages after reaching the request cap. */
+internal suspend fun loadLibraryRestorePages(
+    shouldLoad: () -> Boolean,
+    loadPage: suspend () -> Unit,
+    limit: Int = MAX_PAGED_RESTORE_REQUESTS,
+): Boolean {
+    repeat(limit) {
+        if (!shouldLoad()) return true
+        loadPage()
+    }
+    return !shouldLoad()
+}
 
 const val SEARCH_EMPTY_AUTO_PAGE_LIMIT = 3
 

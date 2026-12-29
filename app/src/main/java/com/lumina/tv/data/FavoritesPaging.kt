@@ -10,7 +10,11 @@ import java.util.concurrent.atomic.AtomicLong
 
 internal const val FAVORITES_SORT = "DateCreated,SortName"
 internal const val FAVORITES_PAGE_SIZE = 50
-internal const val FAVORITES_MAX_PAGES = 200
+internal const val MAX_PAGED_RESTORE_REQUESTS = 200
+internal const val FAVORITES_MAX_PAGES = MAX_PAGED_RESTORE_REQUESTS
+
+internal fun hasNewPageIds(pageIds: Iterable<String>, loadedIds: Set<String>): Boolean =
+    pageIds.any { it !in loadedIds }
 
 data class FavoritesPage(val items: List<MediaItem>, val total: Int?, val nextOffset: Int?)
 
@@ -72,7 +76,7 @@ private fun checkFavoritesProgress(
             throw FavoritesNoProgress("空页仍有后续收藏")
     } else {
         if (ids in seenPages) throw FavoritesNoProgress("服务器返回重复页")
-        if (ids.all { it in loadedIds }) throw FavoritesNoProgress("页面没有新增 ID")
+        if (!hasNewPageIds(ids, loadedIds)) throw FavoritesNoProgress("页面没有新增 ID")
         if (page.nextOffset == null && page.total != null && offset.toLong() + page.items.size < page.total)
             throw FavoritesNoProgress("分页提前终止")
     }
