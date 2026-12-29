@@ -173,6 +173,7 @@ import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.ItemsPage
 import com.lumina.tv.data.SavedServer
+import com.lumina.tv.data.isCurrentServer
 import com.lumina.tv.diag.PageLog
 import com.lumina.tv.ui.components.FocusSurface
 import com.lumina.tv.ui.components.FocusScale
@@ -1628,10 +1629,7 @@ private fun ServerCapsule(
                             } else Modifier,
                         ) {
                             savedServers.forEach { server ->
-                                val current = server.url.trimEnd('/').equals(
-                                    AppRuntime.session?.baseUrl?.trimEnd('/'),
-                                    ignoreCase = true,
-                                )
+                                val current = isCurrentServer(server.url, AppRuntime.session?.baseUrl)
                                 Box(Modifier.fillMaxWidth().height(LuminaSize.ControlRowHeight), contentAlignment = Alignment.CenterStart) {
                                     FocusSurface(
                                         modifier = Modifier.fillMaxWidth().height(LuminaSize.ActionHeight),

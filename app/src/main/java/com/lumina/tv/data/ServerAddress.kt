@@ -55,6 +55,10 @@ fun parseServerAddress(
  */
 fun canonicalServerKey(serverUrl: String): String? = parseServerAddress(serverUrl)?.baseUrl
 
+/** A missing or invalid address cannot identify the current server. */
+internal fun isCurrentServer(savedUrl: String, activeUrl: String?): Boolean =
+    canonicalServerKey(savedUrl)?.let { it == activeUrl?.let(::canonicalServerKey) } == true
+
 /** Shared by local content state, recommendations and preview caches. Never creates an anonymous partition. */
 fun identityScope(serverUrl: String, userId: String): String? {
     if (userId.isBlank()) return null
