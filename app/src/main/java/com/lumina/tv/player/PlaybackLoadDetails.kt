@@ -1,5 +1,6 @@
 package com.lumina.tv.player
 
+import com.lumina.tv.diag.collectThrowableCauses
 import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.EmbyException
 import com.lumina.tv.data.PlaybackInfoCapture
@@ -49,9 +50,11 @@ internal class PlaybackLoadDetails(key: PlaybackLoadKey) {
     fun recordFailure(failure: Exception) {
         failureThrowable = failure
         failureElapsedRealtimeMs = System.nanoTime() / 1_000_000L
-        val httpStatus = generateSequence<Throwable>(failure) { it.cause }
+        val causeChain = collectThrowableCauses(failure)
+        val httpStatus = causeChain.frames
             .filterIsInstance<EmbyException>().firstNotNullOfOrNull { it.httpStatus }
         val details = state("failed").put("exceptionType", failure.javaClass.simpleName)
+            .put("causeTruncation", causeChain.truncation)
             .put("httpStatus", httpStatus ?: JSONObject.NULL)
         loadFailure = details
         if (currentPlayMethod == "pending") {

@@ -60,6 +60,7 @@ object SamplesMain {
             "R-C15 library restore progress" to { LibraryRestoreChecks.run() },
             "R-C16 display ID validation" to { DisplayMediaIdChecks.run() },
             "R-C17 library sort recovery" to { LibrarySortChecks.run() },
+            "R-C18 bounded cause traversal" to { ThrowableCauseChecks.run() },
             "R-C21 PlaybackInfo resume position" to { ResumePositionChecks.run() },
             "Erika playback" to { ErikaChecks.run() },
         )

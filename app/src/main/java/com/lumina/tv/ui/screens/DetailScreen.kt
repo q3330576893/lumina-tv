@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.diag.collectThrowableCauses
 import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
@@ -749,7 +750,7 @@ fun DetailScreen(
                     if ((e as? EmbyException)?.httpStatus == 404) {
                         break
                     }
-                    val networkFailure = generateSequence(e as Throwable?) { it.cause }.any { it is java.io.IOException }
+                    val networkFailure = collectThrowableCauses(e).frames.any { it is java.io.IOException }
                     if (attempt < 2 && networkFailure) delay(if (attempt == 0) 250L else 500L) else break
                 }
             }

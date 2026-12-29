@@ -1,5 +1,6 @@
 package com.lumina.tv.data
 
+import com.lumina.tv.diag.collectThrowableCauses
 import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
@@ -66,7 +67,7 @@ object SecureStore {
     } catch (e: Exception) {
         failed("encrypt", e, value)
         // Only discard a provably invalid key. Transient failures must not destroy other records.
-        if (generateSequence<Throwable>(e) { it.cause }.take(8)
+        if (collectThrowableCauses(e, limit = 8).frames
                 .any { it is KeyPermanentlyInvalidatedException }) {
             try {
                 checkNotNull(keyStore).deleteEntry(ALIAS)

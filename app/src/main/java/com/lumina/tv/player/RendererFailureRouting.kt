@@ -36,7 +36,7 @@ internal fun classifyRendererFailure(
     audioSupportUnsupported: Boolean = false,
     externalSubtitle: Boolean = false,
 ): RendererFailure {
-    val causes = playbackErrorCauses(error).toList()
+    val causes = playbackErrorCauses(error)
     val renderers = causes.filterIsInstance<ExoPlaybackException>().filter { it.type == ExoPlaybackException.TYPE_RENDERER }
     val decoderInit = causes.filterIsInstance<DecoderInitializationException>().firstOrNull()
     val decoder = causes.filterIsInstance<MediaCodecDecoderException>().firstOrNull()?.codecInfo

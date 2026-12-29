@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.components
 
+import com.lumina.tv.diag.collectThrowableCauses
 import android.net.Uri
 import android.view.TextureView
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -199,7 +200,7 @@ private fun DetailVideoPlayback(
                     val malformedHlsManifest = stage == "hls" &&
                         error?.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED &&
                         onMalformedHlsFallback()
-                    val cacheReadFailure = error != null && generateSequence<Throwable>(error) { it.cause }.any {
+                    val cacheReadFailure = collectThrowableCauses(error).frames.any {
                         it is Cache.CacheException || it is FileDataSource.FileDataSourceException
                     }
                     val malformedCachedInput = cachedBytesRead.get() > 0L && error?.errorCode in setOf(

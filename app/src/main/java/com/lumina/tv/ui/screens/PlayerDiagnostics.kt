@@ -453,7 +453,7 @@ private fun decoderFallbackHistory(error: Throwable?): JSONArray {
     val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
     val queue = ArrayDeque<Any>()
     error?.let(queue::addLast)
-    while (queue.isNotEmpty() && output.length() < 16) {
+    while (queue.isNotEmpty() && output.length() < 16 && seen.size < 32) {
         val current = queue.removeFirst()
         if (!seen.add(current)) continue
         val fallback = reflectedValue(current, "fallbackDecoderInitializationException")

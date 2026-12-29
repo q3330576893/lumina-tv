@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.diag.collectThrowableCauses
 import com.lumina.tv.data.EmbyException
 import com.lumina.tv.data.RequestTimeoutException
 import com.lumina.tv.player.CERTIFICATE_ERROR_MESSAGE
@@ -56,7 +57,7 @@ internal inline fun CoroutineScope.safeLaunch(crossinline block: suspend () -> U
 
 internal fun playbackNetworkMessage(error: Throwable): String {
     if (error is RetirementBlockedException) return "旧播放资源未能确认释放，已停止新播放"
-    val causeChain = generateSequence(error) { it.cause }.toList()
+    val causeChain = collectThrowableCauses(error).frames
     val message = causeChain.joinToString(" ") { it.message.orEmpty() }
     val status = causeChain.filterIsInstance<com.lumina.tv.data.EmbyException>().firstNotNullOfOrNull { it.httpStatus }
     return when {

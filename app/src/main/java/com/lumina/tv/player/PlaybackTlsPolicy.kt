@@ -18,7 +18,7 @@ private val nonCertificateHandshakePattern = Regex(
 )
 
 internal fun isCertificateFailure(error: Throwable): Boolean {
-    val causes = playbackErrorCauses(error).toList()
+    val causes = playbackErrorCauses(error)
     // Concrete certificate evidence takes precedence over generic handshake/transport descriptions.
     if (causes.any { it is SSLPeerUnverifiedException || it is java.security.cert.CertificateException ||
             it is java.security.cert.CertPathValidatorException }) return true

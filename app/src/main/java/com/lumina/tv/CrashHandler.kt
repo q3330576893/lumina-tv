@@ -1,5 +1,6 @@
 package com.lumina.tv
 
+import com.lumina.tv.diag.collectThrowableCauses
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -21,26 +22,9 @@ import java.io.File
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.IdentityHashMap
 import java.util.Locale
 
-internal data class CrashCauseChain(val frames: List<Throwable>, val truncation: String?)
-
-internal fun collectCrashCauseChain(throwable: Throwable): CrashCauseChain {
-    val frames = mutableListOf<Throwable>()
-    val seen = IdentityHashMap<Throwable, Boolean>()
-    var current: Throwable? = throwable
-    while (current != null && frames.size < 32 && seen.put(current, true) == null) {
-        frames += current
-        current = current.cause
-    }
-    val truncation = when {
-        current == null -> null
-        seen.containsKey(current) -> "[Cause chain truncated: cycle detected]"
-        else -> "[Cause chain truncated: limit=32]"
-    }
-    return CrashCauseChain(frames, truncation)
-}
+internal fun collectCrashCauseChain(throwable: Throwable) = collectThrowableCauses(throwable)
 
 object CrashHandler {
     private fun root(context: Context) = context.getExternalFilesDir(null) ?: context.filesDir

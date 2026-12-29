@@ -1,5 +1,6 @@
 package com.lumina.tv.player
 
+import com.lumina.tv.diag.collectThrowableCauses
 import androidx.media3.common.PlaybackException
 import androidx.media3.datasource.HttpDataSource
 import okhttp3.Call
@@ -18,7 +19,6 @@ import java.net.Proxy
 import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.ArrayDeque
-import java.util.IdentityHashMap
 import javax.net.ssl.SSLException
 
 /** Observes the OkHttp calls made by Media3 without retaining credential values. */
@@ -361,25 +361,13 @@ private fun fillHttpFromException(http: JSONObject, causes: List<Throwable>) {
     }
 }
 
-private fun throwableChain(error: Throwable?): List<Throwable> {
-    val result = mutableListOf<Throwable>()
-    val seen = java.util.Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
-    var current = error
-    while (current != null && seen.add(current) && result.size < MAX_CAUSES) {
-        result += current
-        current = current.cause
-    }
-    return result
-}
+private fun throwableChain(error: Throwable?): List<Throwable> = collectThrowableCauses(error, MAX_CAUSES).frames
 
 private fun causeJson(error: Throwable, source: String): JSONObject {
-    val seen = java.util.Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
-    var current: Throwable? = error
+    val chain = collectThrowableCauses(error, MAX_CAUSES)
     var root: JSONObject? = null
     var parent: JSONObject? = null
-    var count = 0
-    while (current != null && seen.add(current) && count++ < MAX_CAUSES) {
-        val cause = current
+    for (cause in chain.frames) {
         val node = JSONObject()
             .put("class", cause.javaClass.name)
             .put("message", cause.message?.let { com.lumina.tv.diag.LogRedactor.redact(it) } ?: JSONObject.NULL)
@@ -390,9 +378,8 @@ private fun causeJson(error: Throwable, source: String): JSONObject {
             .put("cause", JSONObject.NULL)
         if (root == null) root = node else parent?.put("cause", node)
         parent = node
-        current = cause.cause
     }
-    return root ?: JSONObject()
+    return (root ?: JSONObject()).apply { chain.truncation?.let { put("causeTruncation", it) } }
 }
 
 private fun readableProperty(instance: Any?, property: String): String? = runCatching {

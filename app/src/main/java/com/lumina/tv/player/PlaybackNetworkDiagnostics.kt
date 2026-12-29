@@ -1,5 +1,6 @@
 package com.lumina.tv.player
 
+import com.lumina.tv.diag.collectThrowableCauses
 import androidx.media3.common.PlaybackException
 import com.lumina.tv.data.ORIGIN_AUTH_RESPONSE_HEADER
 import com.lumina.tv.data.LuminaUserAgent
@@ -21,7 +22,7 @@ import kotlin.coroutines.resume
 data class PlaybackErrorClassification(val category: PlaybackErrorCategory, val code: Int, val action: String)
 
 fun classifyPlaybackError(error: PlaybackException, embyServerUrl: String? = null): PlaybackErrorClassification {
-    val causes = playbackErrorCauses(error).toList()
+    val causes = playbackErrorCauses(error)
     val responses = causes.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
     val statusCodes = responses.map { it.responseCode }
     val authResponses = responses.filter { it.responseCode == 401 || it.responseCode == 403 }
@@ -71,14 +72,7 @@ fun classifyPlaybackError(error: PlaybackException, embyServerUrl: String? = nul
     return PlaybackErrorClassification(category, error.errorCode, action)
 }
 
-internal fun playbackErrorCauses(error: Throwable): Sequence<Throwable> = sequence {
-    val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
-    var current: Throwable? = error
-    while (current != null && seen.add(current)) {
-        yield(current)
-        current = current.cause
-    }
-}
+internal fun playbackErrorCauses(error: Throwable): List<Throwable> = collectThrowableCauses(error).frames
 
 internal const val MAX_PLAYBACK_NETWORK_RETRY_DELAY_MS = 60_000L
 

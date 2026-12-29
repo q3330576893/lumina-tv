@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.diag.collectThrowableCauses
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -82,8 +83,9 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     .put("videoRangeType", playbackSource?.streams?.firstOrNull { it.type == "Video" }?.videoRangeType ?: JSONObject.NULL)
                     .put("decoderPath", dvDecoderPath ?: JSONObject.NULL)
                     .put("causes", JSONArray().apply {
-                        generateSequence(err as Throwable?) { it.cause }
-                            .forEach { put(it.message ?: it::class.java.name) }
+                        val chain = collectThrowableCauses(err)
+                        chain.frames.forEach { put(it.message ?: it::class.java.name) }
+                        chain.truncation?.let { put(it) }
                     })
                     .put("exceptionChain", android.util.Log.getStackTraceString(err))
                     .toString(2)
@@ -170,7 +172,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     it.contains("master.m3u8", true) || it.contains(".m3u8", true)
                 } == true
                 val isBadHttpStatus = err.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
-                    generateSequence(err as Throwable?) { it.cause }
+                    collectThrowableCauses(err).frames
                         .any { (it as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode == 400 }
                 val rangeProbeDiagnostics = loadDetails.rangeProbeDiagnostics
                 val probeContentType = (rangeProbeDiagnostics.opt("contentType") as? String)
@@ -230,7 +232,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                 } else if (errorRoute == PlaybackErrorRoute.SOURCE_GONE) {
                     if (!retryAlternateSource(sessionGeneration, err.errorCodeName)) {
                         updateStalled(false)
-                        val status = generateSequence(err as Throwable?) { it.cause }
+                        val status = collectThrowableCauses(err).frames
                             .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
                             .firstOrNull()?.responseCode
                         reportError("当前片源不可用${status?.let { "（HTTP $it）" }.orEmpty()}，请选择其他版本")
@@ -316,7 +318,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     // The existing ordered source fallback has taken ownership of this failure.
                 } else {
                     updateStalled(false)
-                    val cause = generateSequence(err as Throwable?) { it.cause }
+                    val cause = collectThrowableCauses(err).frames
                         .take(4).mapNotNull { it.message?.takeIf(String::isNotBlank) }.joinToString(" · ")
                     val srcInfo = playbackSource
                     val vCodec = srcInfo?.streams?.firstOrNull { it.type == "Video" }?.codec
