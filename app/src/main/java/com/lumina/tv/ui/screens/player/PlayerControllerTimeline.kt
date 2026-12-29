@@ -192,6 +192,7 @@ internal fun PlayerController.checkStrmResume(target: EmbyClient.PlaybackTarget,
 
 internal fun PlayerController.onTimelineFirstFrame(target: EmbyClient.PlaybackTarget, now: Long) {
     if (target !== currentTarget || reloadPending || !target.timeline.firstFrame(now)) return
+    recordRecoveryResult("success", "first_frame")
     val generation = sessionGeneration
     val window = target.timeline
     launchLoadWork launch@ {

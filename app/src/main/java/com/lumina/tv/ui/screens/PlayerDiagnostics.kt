@@ -13,6 +13,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.AtomicMoveNotSupportedException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.MediaSource
@@ -29,9 +30,8 @@ import com.lumina.tv.player.AudioSupport
 import com.lumina.tv.player.AudioOutputSnapshot
 import com.lumina.tv.player.PlaybackDiagnostics
 import com.lumina.tv.player.PlaybackFailureInput
-import com.lumina.tv.player.PlaybackHttpTrace
+import com.lumina.tv.player.PlaybackLoadKey
 import com.lumina.tv.player.PlaybackLoadDetailSnapshot
-import com.lumina.tv.player.diagnosticsGap
 import com.lumina.tv.player.playbackFailureJson
 import com.lumina.tv.player.PlayerLifecycle
 import com.lumina.tv.player.displayHdrDiagnostic
@@ -87,6 +87,26 @@ internal fun observedPlaybackFailure(input: PlaybackFailureInput, observation: P
         put("requestedBitrateBps", observation.requestedBitrateBps ?: JSONObject.NULL)
     }
 
+internal fun observedAudioOutput(
+    audioOutputSnapshot: AudioOutputSnapshot?, sessionId: String, load: PlaybackLoadKey,
+    activeEngine: String, actualAudioIndex: Int?,
+): JSONObject {
+    val actualOutputSnapshot = audioOutputSnapshot?.takeIf { snapshot ->
+        val binding = snapshot.binding
+        binding.scopeId == sessionId && binding.itemId == load.itemId &&
+            binding.sourceId == (load.sourceId ?: "unknown") && binding.engine == activeEngine &&
+            binding.generation == load.generation &&
+            binding.trackId == (actualAudioIndex?.toString() ?: "unknown")
+    }
+
+    return actualOutputSnapshot?.json()
+        ?: JSONObject().put("value", "unknown").put("confidence", "UNKNOWN")
+}
+
+internal fun AudioCapabilities.diagnosticProbe(): JSONObject = probe?.json() ?: JSONObject()
+    .put("api", JSONObject.NULL).put("input", JSONObject.NULL).put("rawResult", JSONObject.NULL)
+    .put("state", "not_collected")
+
 internal fun buildPlayerDiagPayload(
     context: Context,
     outcome: String,
@@ -115,7 +135,7 @@ internal fun buildPlayerDiagPayload(
     bufferingDurationMs: Long,
     duration: Long,
     playbackDiagnostics: PlaybackDiagnostics,
-    httpTrace: JSONObject,
+    playbackFailure: String,
     selectedAudioStreamIndex: Int?,
     audioOutputSnapshot: AudioOutputSnapshot?,
 ): DiagPayload {
@@ -139,22 +159,12 @@ internal fun buildPlayerDiagPayload(
     val progress = phases.optJSONObject("progress") ?: JSONObject().put("timelineUnverified", true)
     val actualDecoder = if (load.current) playbackDiagnostics.actualDecoder(activeEngine) else JSONObject.NULL
     val actualAudioIndex = selectedAudioStreamIndex
-    val actualOutputSnapshot = audioOutputSnapshot?.takeIf { snapshot ->
-        val binding = snapshot.binding
-        load.current && binding.scopeId == playbackDiagnostics.sessionId && binding.itemId == item.id &&
-            binding.sourceId == (load.key.sourceId ?: "unknown") && binding.engine == activeEngine &&
-            binding.generation == load.key.generation &&
-            binding.trackId == (actualAudioIndex?.toString() ?: "unknown")
-    }
-
-    val actualOutput = if (!load.current) JSONObject.NULL else actualOutputSnapshot?.json()
-        ?: JSONObject().put("value", "unknown").put("confidence", "UNKNOWN")
+    val actualOutput = if (!load.current) JSONObject.NULL else observedAudioOutput(
+        audioOutputSnapshot, playbackDiagnostics.sessionId, load.key, activeEngine, actualAudioIndex)
     val displayHdrTypes = readDisplayHdrTypes(context)
     val audioStream = playbackSource?.audioStreams?.firstOrNull { it.index == actualAudioIndex }
     val audioCapabilitySummary = AudioCodecMatrix.currentAudioSupport(audioCaps)
-    val audioProbe = audioCaps.probe?.json() ?: JSONObject()
-        .put("api", JSONObject.NULL).put("input", JSONObject.NULL).put("rawResult", JSONObject.NULL)
-        .put("state", "not_collected")
+    val audioProbe = audioCaps.diagnosticProbe()
     val meta = DiagExporter.baseMeta(context, outcome)
         .put("load", loadIdentity)
         .put("display", JSONObject().put("hdr", displayHdrDiagnostic(displayHdrTypes)?.let(::JSONArray) ?: JSONObject.NULL))
@@ -257,60 +267,6 @@ internal fun buildPlayerDiagPayload(
         .put("metrics", if (load.current) playbackDiagnostics.snapshot(android.os.SystemClock.elapsedRealtime())
             .put("droppedFrames", droppedFrames)
             .put("droppedFramesScope", "screen-session") else JSONObject().put("state", "stale"))
-    val metrics = playbackDiagnostics.snapshot(android.os.SystemClock.elapsedRealtime())
-    val metricEvents = metrics.optJSONArray("events") ?: JSONArray()
-    val loadStartedAt = (0 until metricEvents.length()).asSequence()
-        .map { metricEvents.optJSONObject(it) }
-        .firstOrNull { it?.optString("event") == "load_started" &&
-            it.optJSONObject("loadIdentity")?.optInt("generation") == load.key.generation }
-        ?.optLong("elapsedRealtimeMs")?.takeIf { it > 0L }
-    val failureAt = load.failureElapsedRealtimeMs
-    val failureTimeline = JSONObject()
-        .put("loadStartedMs", if (loadStartedAt != null) 0L else JSONObject.NULL)
-        .put("loadStartedElapsedRealtimeMs", loadStartedAt ?: JSONObject.NULL)
-        .put("failureElapsedMs", if (loadStartedAt != null && failureAt != null) (failureAt - loadStartedAt).coerceAtLeast(0L) else JSONObject.NULL)
-        .put("failureElapsedRealtimeMs", failureAt ?: JSONObject.NULL)
-        .put("stageDurationsMs", JSONObject(phases.toString()))
-        .put("events", metricEvents)
-        .put("firstFailureTrace", metrics.optJSONArray("firstFailureTrace") ?: JSONArray())
-        .put("pathExclusions", phases.optJSONArray("pathExclusions") ?: JSONArray())
-        .put("mediaPeriodId", load.mediaPeriodId ?: JSONObject.NULL)
-    val decoderMime = load.media3Failure?.let(::media3RendererMime) ?: exo?.videoFormat?.sampleMimeType
-    val decoderFallbacks = decoderFallbackHistory(load.media3Failure)
-    val decoderHardwareAccelerated = activeVideoDecoder?.let(::decoderHardwareAcceleration)
-    val playbackFailure = playbackFailureJson(PlaybackFailureInput(
-        failure = load.failureThrowable,
-        playbackException = load.media3Failure,
-        http = JSONObject(httpTrace.toString()),
-        sessionId = playbackDiagnostics.sessionId,
-        generation = load.key.generation,
-        loadIdentity = loadIdentity,
-        engine = activeEngine,
-        decoderName = activeVideoDecoder,
-        decoderMime = decoderMime,
-        hardwareAccelerated = decoderHardwareAccelerated,
-        initResult = when {
-            activeVideoDecoder != null -> "initialized"
-            load.media3Failure?.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> "init_failed"
-            load.failureThrowable != null -> "not_initialized_or_not_captured"
-            else -> null
-        },
-        fallbackHistory = decoderFallbacks,
-        audioProbe = audioProbe,
-        audioSelection = JSONObject().put("requestedMode", audioDecodeMode)
-            .put("engine", activeEngine).put("support", audioSupport)
-            .put("selectedOutput", actualOutput),
-        phaseTimeline = failureTimeline,
-        nativeVersions = JSONObject(),
-        abi = meta.getJSONObject("build").getJSONArray("supportedAbis"),
-        hdr = displayHdrTypes?.let(::JSONArray),
-        engineSelectionReason = engineSwitchTrace.lastOrNull() ?: "no engine switch recorded; preference=${AppRuntime.prefs?.playerEngine ?: "unknown"}",
-        source = if (load.current) "current" else "lastSession",
-    ))
-    val diagnosticsGap = diagnosticsGap(playbackFailure)
-    playbackFailure.put("rendererFailure", phases.optJSONObject("rendererFailure") ?: JSONObject()
-        .put("route", "UNKNOWN").put("rendererType", JSONObject.NULL).put("sampleMime", JSONObject.NULL)
-        .put("decoderName", JSONObject.NULL).put("trackIdentity", JSONObject.NULL).put("source", JSONObject.NULL))
     return DiagPayload(
         metaJson = meta.toString(2),
         playbackInfoJson = load.playbackInfoJson,
@@ -318,8 +274,7 @@ internal fun buildPlayerDiagPayload(
         tracksJson = JSONObject().put("groups", tracks).toString(2),
         errorsJson = errors.toString(2),
         appLog = "",
-        playbackFailureJson = playbackFailure.toString(2),
-        diagnosticsGapJson = diagnosticsGap.toString(2),
+        playbackFailureJson = playbackFailure,
         uiText = buildString {
             appendLine("screen=${AppRuntime.screenLabel}")
             appendLine("media=${item.name} / ${item.seriesName ?: "no series"}")
@@ -417,7 +372,6 @@ internal suspend fun exportDiagnosticBundle(context: Context, logs: DiagPayload,
                 "meta.json" to DiagExporter.withBuildIdentity(context, logs.metaJson), "playback-info.json" to logs.playbackInfoJson,
                 "streams.json" to logs.streamsJson, "tracks.json" to logs.tracksJson, "errors.json" to logs.errorsJson,
                 "playback-failure.json" to PlaybackFailureStore.forExport(context, logs.playbackFailureJson),
-                "diagnostics-gap.json" to logs.diagnosticsGapJson,
                 "app.log" to appLog,
                 "ui.txt" to logs.uiText,
                 "net.json" to NetLog.exportJson(), "pages.txt" to PageLog.tail(),
@@ -436,39 +390,27 @@ internal suspend fun exportDiagnosticBundle(context: Context, logs: DiagPayload,
         }
     }
 
-private fun media3RendererMime(error: androidx.media3.common.PlaybackException): String? =
-    (error as? androidx.media3.exoplayer.ExoPlaybackException)?.rendererFormat?.sampleMimeType
-
-private fun decoderFallbackHistory(error: Throwable?): JSONArray {
+internal fun decoderFallbackHistory(error: Throwable?): JSONArray {
     val output = JSONArray()
-    val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
-    val queue = ArrayDeque<Any>()
+    val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Throwable, Boolean>())
+    val queue = ArrayDeque<Throwable>()
     error?.let(queue::addLast)
     while (queue.isNotEmpty() && output.length() < 16 && seen.size < 32) {
         val current = queue.removeFirst()
         if (!seen.add(current)) continue
-        val fallback = reflectedValue(current, "fallbackDecoderInitializationException")
-        if (current.javaClass.simpleName.contains("DecoderInitializationException", true)) {
-            val codec = reflectedValue(current, "codecInfo")
-            val codecName = codec?.let { reflectedValue(it, "name")?.toString() }
+        current.cause?.let(queue::addLast)
+        if (current is DecoderInitializationException) {
+            val codecName = current.codecInfo?.name
             output.put(JSONObject()
                 .put("name", codecName ?: JSONObject.NULL)
-                .put("mime", reflectedValue(current, "mimeType") ?: JSONObject.NULL)
+                .put("mime", current.mimeType ?: JSONObject.NULL)
                 .put("hardwareAccelerated", codecName?.let(::decoderHardwareAcceleration) ?: JSONObject.NULL)
-            .put("reason", (current as? Throwable)?.message?.let { LogRedactor.redact(it) } ?: JSONObject.NULL))
+                .put("reason", current.message?.let { LogRedactor.redact(it) } ?: JSONObject.NULL))
+            current.fallbackDecoderInitializationException?.let(queue::addLast)
         }
-        (current as? Throwable)?.cause?.let(queue::addLast)
-        fallback?.let(queue::addLast)
     }
     return output
 }
-
-private fun reflectedValue(instance: Any, property: String): Any? = runCatching {
-    val getter = instance.javaClass.methods.firstOrNull {
-        it.name == "get${property.replaceFirstChar(Char::uppercase)}" || it.name == "is${property.replaceFirstChar(Char::uppercase)}"
-    } ?: return@runCatching null
-    getter.invoke(instance)
-}.getOrNull()
 
 internal fun decoderHardwareAcceleration(name: String): Boolean? {
     if (android.os.Build.VERSION.SDK_INT < 29) return null

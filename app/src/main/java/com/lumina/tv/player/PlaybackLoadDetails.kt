@@ -65,6 +65,10 @@ internal class PlaybackLoadDetails(key: PlaybackLoadKey) {
     }
 
     fun recordMedia3Failure(failure: PlaybackException, failedPeriodId: String?) {
+        if (media3Failure === failure) {
+            if (mediaPeriodId == null) mediaPeriodId = failedPeriodId
+            return
+        }
         failureThrowable = failure
         media3Failure = failure
         mediaPeriodId = failedPeriodId

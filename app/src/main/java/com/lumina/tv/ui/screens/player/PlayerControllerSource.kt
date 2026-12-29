@@ -200,6 +200,7 @@ internal fun PlayerController.loadSource(
     startupMonitor = monitor
     monitor.start(context)
     for (key in listOf("erikaStartup", "seekConfirmation", "seekOffsetMs", "readyPositionMs", "rendererFailure",
+        "timeline", "progress", "engineDecision", "compatMappingMs", "requestedStartMs", "playMethod", "direct", "hlsRemuxTried",
         "firstFrameRecovery", "readyKind", "firstFramePositionMs", "decoderInitMs", "stableOutputMs", "rangeProbe")) {
         phaseTimes.remove(key)
     }

@@ -20,11 +20,9 @@ import com.lumina.tv.player.shouldRetryNetworkPlayback
 import com.lumina.tv.player.playbackNetworkRetryDelayMs
 import com.lumina.tv.player.shouldRecoverAudioWithoutSelection
 import com.lumina.tv.player.classifyPlaybackError
-import com.lumina.tv.player.classifyRendererFailure
 import com.lumina.tv.player.RendererFailureRoute
 import com.lumina.tv.player.PlaybackFailureReason
 import com.lumina.tv.player.AudioFocusGuard
-import com.lumina.tv.player.AudioSupport
 import com.lumina.tv.player.AudioTrackCandidate
 import com.lumina.tv.player.TrackMappingContext
 import com.lumina.tv.player.Media3TrackKey
@@ -48,18 +46,8 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
         val listener = object : Player.Listener {
             override fun onPlayerError(err: androidx.media3.common.PlaybackException) {
                 if (currentExo !== exo || !isCurrentMedia3(exo)) return
-                loadDetails.recordMedia3Failure(err, null)
-                capturePlaybackFailure("Player.ERROR")
+                val rendererFailure = captureMedia3Failure(err, null)
                 val errorClass = classifyPlaybackError(err, client?.baseUrl.orEmpty())
-                val rendererFailure = classifyRendererFailure(err, source = currentSourceId,
-                    audioSupportUnsupported = audioSupport == AudioSupport.UNSUPPORTED)
-                val decoderReadback = playbackDiagnostics.actualDecoder("media3")
-                    .optJSONObject(if (rendererFailure.route == RendererFailureRoute.AUDIO) "audio" else "video")
-                    ?.optString("value")?.takeUnless { it == "unknown" }
-                phaseTimes.put("rendererFailure", rendererFailure.json().apply {
-                    if (rendererFailure.route in setOf(RendererFailureRoute.AUDIO, RendererFailureRoute.VIDEO) &&
-                        rendererFailure.evidence.decoderName == null) put("decoderName", decoderReadback ?: JSONObject.NULL)
-                })
                 android.util.Log.e("LuminaTV", "Media3 playback failed code=${err.errorCode}", err)
                 PageLog.add("playbackError category=${errorClass.category.name} code=${err.errorCode} action=${errorClass.action}")
                 failurePhase = when {
@@ -517,6 +505,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                 if (currentExo !== exo || !isCurrentMedia3(exo)) return
                 isPlaying = p
                 if (p) updateStalled(false)
+                if (p && firstFrameRendered) recordRecoveryResult("success", "playback_resumed")
                 if (p) AudioFocusGuard.record("playback-resumed")
             }
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

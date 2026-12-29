@@ -12,6 +12,13 @@ import android.os.Build
 import androidx.compose.runtime.key
 import androidx.compose.ui.input.key.key
 import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
+import com.lumina.tv.player.AudioSupport
+import com.lumina.tv.player.RendererFailure
+import com.lumina.tv.player.RendererFailureRoute
+import com.lumina.tv.player.classifyRendererFailure
+import com.lumina.tv.player.failureTimeline
+import com.lumina.tv.player.readDisplayHdrTypes
 import com.lumina.tv.diag.DiagExporter
 import com.lumina.tv.player.PlaybackFailureInput
 import com.lumina.tv.diag.PlaybackFailureStore
@@ -53,35 +60,116 @@ internal fun PlayerController.failureObservation(event: String, reason: String? 
 }
 
 
-internal fun PlayerController.capturePlaybackFailure(event: String, watchdogReason: String? = null) {
+private fun PlayerController.updateDiagnosticPaths() {
+    phaseTimes.put("failedPaths", failureDiagnostics()).put("recoveryAttempts", recoveryBudget.attempts)
+        .put("pathExclusions", JSONArray(pathFailures.exclusionHistory().map { exclusion ->
+            JSONObject().put("path", playbackPathJson(exclusion.observation.path))
+                .put("reason", exclusion.observation.reason.name)
+                .put("elapsedRealtimeMs", exclusion.observation.timeMs)
+                .put("attemptId", exclusion.observation.attemptId)
+                .put("remainingAvailablePaths", exclusion.remainingAvailablePaths)
+                .put("candidateScope", "known_negotiated_paths")
+                .put("manualAttempt", exclusion.manualAttempt)
+        }))
+}
+
+// Either callback can arrive first. Compute the renderer evidence before freezing either one.
+internal fun PlayerController.captureMedia3Failure(err: PlaybackException, period: String?): RendererFailure {
+    loadDetails.recordMedia3Failure(err, period)
+    val rendererFailure = classifyRendererFailure(err, source = currentSourceId,
+        audioSupportUnsupported = audioSupport == AudioSupport.UNSUPPORTED)
+    val decoderReadback = playbackDiagnostics.actualDecoder("media3")
+        .optJSONObject(if (rendererFailure.route == RendererFailureRoute.AUDIO) "audio" else "video")
+        ?.optString("value")?.takeUnless { it == "unknown" }
+    phaseTimes.put("rendererFailure", rendererFailure.json().apply {
+        if (rendererFailure.route in setOf(RendererFailureRoute.AUDIO, RendererFailureRoute.VIDEO) &&
+            rendererFailure.evidence.decoderName == null) put("decoderName", decoderReadback ?: JSONObject.NULL)
+    })
+    capturePlaybackFailure("Player.ERROR")
+    return rendererFailure
+}
+
+internal fun PlayerController.completeFailurePeriod(error: PlaybackException, period: String?) {
     runCatching {
-        val observation = failureObservation(event, watchdogReason)
-        val now = android.os.SystemClock.elapsedRealtime()
-        val input = PlaybackFailureInput(
-            failure = loadDetails.failureThrowable, playbackException = loadDetails.media3Failure,
-            http = playbackHttpTrace.snapshot(playbackDiagnostics.identityJson()),
-            sessionId = playbackDiagnostics.sessionId, generation = sessionGeneration,
-            loadIdentity = playbackDiagnostics.identityJson(), engine = activeEngine,
-            decoderName = activeVideoDecoder,
-            decoderMime = runCatching { media3Player?.videoFormat?.sampleMimeType }.getOrNull(),
-            hardwareAccelerated = activeVideoDecoder?.let(::decoderHardwareAcceleration),
-            initResult = when {
-                activeVideoDecoder != null -> "initialized"
-                loadDetails.media3Failure?.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> "init_failed"
-                else -> null
-            },
-            fallbackHistory = JSONArray(), audioProbe = JSONObject(), audioSelection = JSONObject(),
-            phaseTimeline = JSONObject().put("loadStartedMs", if (loadStartedAt > 0) 0L else JSONObject.NULL)
-                .put("failureElapsedMs", if (loadStartedAt > 0) now - loadStartedAt else JSONObject.NULL)
-                .put("mediaPeriodId", loadDetails.mediaPeriodId ?: JSONObject.NULL),
-            nativeVersions = JSONObject(),
-            abi = JSONArray(android.os.Build.SUPPORTED_ABIS), hdr = null,
-            engineSelectionReason = engineSwitchTrace.lastOrNull() ?: "preference=${AppRuntime.prefs?.playerEngine}",
-        )
-        PlaybackFailureStore.record(context, playbackDiagnostics.sessionId, observedPlaybackFailure(input, observation))
+        PlaybackFailureStore.update(context) { history ->
+            history.completePeriod(playbackDiagnostics.sessionId, sessionGeneration, error, period)
+        }
+    }.onFailure { PageLog.add("playbackFailure periodFailed=${it.javaClass.name}") }
+}
+
+internal fun PlayerController.capturePlaybackFailure(event: String, watchdogReason: String? = null) {
+    val key = loadDetails.key
+    if (key.generation != sessionGeneration || playbackDiagnostics.identity?.generation != key.generation) return
+    runCatching {
+        PlaybackFailureStore.update(context) { history ->
+            history.record(playbackDiagnostics.sessionId, key.generation, event,
+                loadDetails.media3Failure, loadDetails.mediaPeriodId) {
+                freezePlaybackFailure(key, event, watchdogReason)
+            }
+        }
+        if (event.startsWith("automatic_recovery:")) recordRecoveryResult("attempt", event)
     }.onFailure { PageLog.add("playbackFailure snapshotFailed=${it.javaClass.name}") }
 }
 
+private fun PlayerController.freezePlaybackFailure(
+    key: PlaybackLoadKey, event: String, watchdogReason: String?,
+): JSONObject {
+    val now = SystemClock.elapsedRealtime()
+    val observation = failureObservation(event, watchdogReason)
+    val identity = playbackDiagnostics.identityJson()
+    val http = playbackHttpTrace.snapshot(identity)
+    if (event == "erika_failure") {
+        phaseTimes.optJSONObject("erikaFailure")?.optInt("httpStatus")?.takeIf { it in 400..599 }?.let {
+            http.put("status", it).put("statusState", "received")
+        }
+    }
+    val media3 = loadDetails.media3Failure.takeIf { event == "Player.ERROR" }
+    val failure = if (event == "load_error") loadDetails.failureThrowable else media3
+    val renderer = phaseTimes.optJSONObject("rendererFailure")
+    val decoderMime = (renderer?.opt("sampleMime") as? String)?.takeIf { it.isNotBlank() }
+        ?: runCatching { media3Player?.takeIf { isCurrentMedia3(it) }?.videoFormat?.sampleMimeType }.getOrNull()
+    val actualOutput = observedAudioOutput(audioOutputLedger.current(), playbackDiagnostics.sessionId,
+        key, activeEngine, selectedAudioStreamIndex)
+    updateDiagnosticPaths()
+    val input = PlaybackFailureInput(
+        failure = failure, playbackException = media3, http = http,
+        sessionId = playbackDiagnostics.sessionId, generation = key.generation,
+        loadIdentity = identity.put("generation", key.generation).put("itemId", key.itemId)
+            .put("sourceId", key.sourceId ?: JSONObject.NULL),
+        engine = activeEngine, decoderName = activeVideoDecoder, decoderMime = decoderMime,
+        hardwareAccelerated = activeVideoDecoder?.let(::decoderHardwareAcceleration),
+        initResult = when {
+            media3?.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED -> "init_failed"
+            activeVideoDecoder != null -> "initialized"
+            failure != null -> "not_initialized_or_not_captured"
+            else -> null
+        },
+        fallbackHistory = decoderFallbackHistory(failure), audioProbe = audioCaps.diagnosticProbe(),
+        audioSelection = JSONObject().put("requestedMode", audioDecodeMode).put("engine", activeEngine)
+            .put("support", audioSupport.name.takeIf { phaseTimes.has("engineDecision") } ?: JSONObject.NULL)
+            .put("selectedAudioStreamIndex", selectedAudioStreamIndex ?: JSONObject.NULL)
+            .put("selectedOutput", actualOutput),
+        phaseTimeline = failureTimeline(loadStartedAt, now, phaseTimes, playbackDiagnostics.snapshot(now),
+            loadDetails.mediaPeriodId.takeIf { media3 != null }),
+        nativeVersions = JSONObject(), abi = JSONArray(Build.SUPPORTED_ABIS),
+        hdr = readDisplayHdrTypes(context)?.let(::JSONArray),
+        engineSelectionReason = engineSwitchTrace.lastOrNull() ?: "preference=${AppRuntime.prefs?.playerEngine ?: "unknown"}",
+    )
+    return observedPlaybackFailure(input, observation)
+}
+
+internal fun PlayerController.recordRecoveryResult(result: String, event: String) {
+    if (playbackDiagnostics.identity?.generation != sessionGeneration || reloadPending) return
+    runCatching {
+        PlaybackFailureStore.update(context) { history ->
+            history.recovery(playbackDiagnostics.sessionId, sessionGeneration, result) {
+                JSONObject().put("event", event).put("elapsedRealtimeMs", SystemClock.elapsedRealtime())
+                    .put("engine", activeEngine).put("loadIdentity", playbackDiagnostics.identityJson())
+                    .put("sourceId", loadDetails.key.sourceId ?: JSONObject.NULL)
+            }
+        }
+    }.onFailure { PageLog.add("playbackFailure recoveryFailed=${it.javaClass.name}") }
+}
 
 internal fun PlayerController.bindAudioOutput(
     sourceId: String?,
@@ -167,6 +255,7 @@ internal fun PlayerController.captureErikaFailure(
             surfaceWxH = probe.surfaceWxH ?: currentSurfaceSize?.let { "${it.first}x${it.second}" },
             surfaceScale = probe.surfaceScale ?: context.resources.displayMetrics.density.toDouble(),
         ), SystemClock.elapsedRealtime(), stats) ?: return null
+    capturePlaybackFailure("erika_failure")
     PageLog.add(erikaFailureLogLine(failure))
     return ErikaFallback(reason, stats, snapshot)
 }
@@ -175,16 +264,7 @@ internal fun PlayerController.buildDiagPayload(outcome: String): PlaybackDiagBun
     val exo = media3Player
     check(android.os.Looper.myLooper() == android.os.Looper.getMainLooper())
     if (exo != null) check(exo.applicationLooper == android.os.Looper.getMainLooper())
-    phaseTimes.put("failedPaths", failureDiagnostics()).put("recoveryAttempts", recoveryBudget.attempts)
-        .put("pathExclusions", JSONArray(pathFailures.exclusionHistory().map { exclusion ->
-            JSONObject().put("path", playbackPathJson(exclusion.observation.path))
-                .put("reason", exclusion.observation.reason.name)
-                .put("elapsedRealtimeMs", exclusion.observation.timeMs)
-                .put("attemptId", exclusion.observation.attemptId)
-                .put("remainingAvailablePaths", exclusion.remainingAvailablePaths)
-                .put("candidateScope", "known_negotiated_paths")
-                .put("manualAttempt", exclusion.manualAttempt)
-        }))
+    updateDiagnosticPaths()
     val load = loadDetails.snapshot(currentLoadKey())
     val source = playbackSource?.takeIf { load.current && load.urlType in setOf("static", "hls") && it.id == load.key.sourceId }
     val erika = erikaState.takeIf { activeEngine == "erika" && load.current }
@@ -200,18 +280,16 @@ internal fun PlayerController.buildDiagPayload(outcome: String): PlaybackDiagBun
         controlsVisible, isActuallyStalled, error.takeIf { load.current }, position,
         activeVideoDecoder.takeIf { load.current }, dvDecoderPath.takeIf { load.current }, playbackStatusNotice.takeIf { load.current },
         phaseTimes.takeIf { load.current } ?: JSONObject(), drops, frames, buffers, bufferMs,
-        duration, playbackDiagnostics, playbackHttpTrace.snapshot(playbackDiagnostics.identityJson()),
+        duration, playbackDiagnostics, PlaybackFailureStore.snapshot(playbackDiagnostics.sessionId),
         selectedAudioStreamIndex, audioOutputLedger.current().takeIf { load.current },
     )
-    val failure = PlaybackFailureStore.snapshot(playbackDiagnostics.sessionId)
     val stats = when {
         !load.current -> null
         erika != null && erikaBackend?.generation == load.key.generation ->
             erikaStatsSnapshot(load.key.generation, load.key.sourceId)
         else -> erikaFallbacks[load.key.sourceId]?.statsJson
     }
-    return PlaybackDiagBundle(payload.copy(playbackFailureJson = failure,
-        diagnosticsGapJson = DiagExporter.failureGap(JSONObject(failure)).toString()), stats)
+    return PlaybackDiagBundle(payload, stats)
 }
 
 // The shared DiagPayload has a fixed archive entry list. Keep the extra entry local to Erika.
@@ -228,7 +306,6 @@ internal suspend fun exportDiagnosticBundle(context: Context, bundle: PlaybackDi
             "playback-info.json" to logs.playbackInfoJson, "streams.json" to logs.streamsJson,
             "tracks.json" to logs.tracksJson, "errors.json" to logs.errorsJson,
             "playback-failure.json" to PlaybackFailureStore.forExport(context, logs.playbackFailureJson),
-            "diagnostics-gap.json" to logs.diagnosticsGapJson,
             "app.log" to DiagExporter.archiveLog(), "ui.txt" to logs.uiText,
             "net.json" to NetLog.exportJson(), "pages.txt" to PageLog.tail(),
             "anr-latest.txt" to readDiagnosticTail(File(root, "anr-latest.txt")),

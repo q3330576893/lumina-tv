@@ -81,6 +81,7 @@ internal fun PlayerController.beginManualAttempt() {
 
 
 internal fun PlayerController.reportError(msg: String) {
+    recordRecoveryResult("failed", msg)
     cancelSeekPreview("terminal-error")
     error = msg
 }

@@ -135,11 +135,15 @@ internal fun PlayerController.isCurrentMedia3(exo: ExoPlayer? = media3Player): B
 
 
 internal fun PlayerController.isCurrentMedia3Event(eventTime: AnalyticsListener.EventTime?, exo: ExoPlayer? = media3Player): Boolean {
+    return isCurrentMedia3(exo) && matchesMedia3Window(eventTime, media3LoadGeneration)
+}
+
+internal fun PlayerController.matchesMedia3Window(eventTime: AnalyticsListener.EventTime?, generation: Int): Boolean {
     val timeline = eventTime?.timeline ?: return false
-    if (!isCurrentMedia3(exo) || timeline.isEmpty) return false
+    if (timeline.isEmpty) return false
     val window = androidx.media3.common.Timeline.Window()
     if (eventTime.windowIndex !in 0 until timeline.windowCount) return false
-    return timeline.getWindow(eventTime.windowIndex, window).mediaItem.mediaId == "${item.id}:$media3LoadGeneration"
+    return timeline.getWindow(eventTime.windowIndex, window).mediaItem.mediaId == "${item.id}:$generation"
 }
 
 

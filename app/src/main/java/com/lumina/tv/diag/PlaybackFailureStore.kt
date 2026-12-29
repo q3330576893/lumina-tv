@@ -3,36 +3,95 @@ package com.lumina.tv.diag
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
+import java.lang.ref.WeakReference
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.AtomicMoveNotSupportedException
 import java.util.concurrent.Executors
+
+/** The root stays the first failure. Only a period from the very same exception may complete it. */
+internal class PlaybackFailureHistory(val sessionId: String) {
+    var frozen = "{}"
+        private set
+    private var firstGeneration: Int? = null
+    private var firstEvent: String? = null
+    private var firstError: WeakReference<Throwable>? = null
+    private var periodMissing = false
+    private var latestGeneration = Int.MIN_VALUE
+    private var awaitingRecovery = false
+
+    fun record(
+        session: String, generation: Int, event: String, error: Throwable?, period: String?,
+        build: () -> JSONObject,
+    ): Boolean {
+        if (session != sessionId || generation < latestGeneration) return false
+        if (firstGeneration == null) {
+            frozen = LogRedactor.redactJson(build().toString())
+            firstGeneration = generation
+            latestGeneration = generation
+            awaitingRecovery = true
+            firstEvent = event
+            firstError = error?.let { WeakReference(it) }
+            periodMissing = period.isNullOrBlank()
+            return true
+        }
+        if (event == "Player.ERROR" && error != null && generation == firstGeneration && firstError?.get() === error) {
+            return completePeriod(session, generation, error, period)
+        }
+        // A later failure may recover too, but cannot replace the original evidence.
+        awaitingRecovery = true
+        return false
+    }
+
+    fun completePeriod(session: String, generation: Int, error: Throwable, period: String?): Boolean {
+        if (!periodMissing || session != sessionId || generation != firstGeneration || generation < latestGeneration ||
+            firstEvent != "Player.ERROR" || firstError?.get() !== error || period.isNullOrBlank()) return false
+        val record = JSONObject(frozen)
+        val media3 = record.getJSONObject("media3")
+        if (!media3.isNull("mediaPeriodId")) return false
+        val safePeriod = LogRedactor.redact(period)
+        media3.put("mediaPeriodId", safePeriod)
+        record.getJSONObject("timeline").put("mediaPeriodId", safePeriod)
+        frozen = record.toString()
+        periodMissing = false
+        return true
+    }
+
+    fun recovery(session: String, generation: Int, result: String, evidence: () -> JSONObject): Boolean {
+        if (session != sessionId || firstGeneration == null || generation < latestGeneration) return false
+        if (result == "success" && !awaitingRecovery) return false
+        val record = JSONObject(frozen)
+        val key = if (result == "attempt") "lastRecoveryAttempt" else "lastRecovery"
+        val entry = evidence().put("generation", generation).put("sessionId", session).put("result", result)
+        record.put(key, JSONObject(LogRedactor.redactJson(entry.toString())))
+        frozen = record.toString()
+        latestGeneration = generation
+        awaitingRecovery = result != "success"
+        return true
+    }
+}
 
 /** Freeze on the player thread, serialize every write on IO, retain evidence after leaving playback. */
 internal object PlaybackFailureStore {
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread(task, "lumina-playback-failure").apply { isDaemon = true }
     }
-    private var session: String? = null
-    private var latest: String? = null
+    private var history: PlaybackFailureHistory? = null
 
     @Synchronized
     fun begin(context: Context, sessionId: String) {
-        session = sessionId
-        latest = "{}"
+        history = PlaybackFailureHistory(sessionId)
         enqueue(context.applicationContext, "{}")
     }
 
     @Synchronized
-    fun record(context: Context, sessionId: String, record: JSONObject) {
-        if (session != sessionId) return
-        val frozen = LogRedactor.redactJson(record.toString())
-        latest = frozen
-        enqueue(context.applicationContext, frozen)
+    fun update(context: Context, change: (PlaybackFailureHistory) -> Boolean) {
+        val current = history ?: return
+        if (change(current)) enqueue(context.applicationContext, current.frozen)
     }
 
     @Synchronized
-    fun snapshot(sessionId: String): String = if (session == sessionId) latest ?: "{}" else "{}"
+    fun snapshot(sessionId: String): String = history?.takeIf { it.sessionId == sessionId }?.frozen ?: "{}"
 
     private fun enqueue(context: Context, frozen: String) {
         worker.execute {
@@ -56,10 +115,10 @@ internal object PlaybackFailureStore {
         return out
     }
 
-    /** Called from export IO. Current in-memory evidence wins over a queued/previous disk write. */
-    fun forExport(context: Context, supplied: String): String {
-        if (runCatching { JSONObject(supplied).length() > 0 }.getOrDefault(false)) return supplied
-        synchronized(this) { latest?.let { return it } }
+    /** Even an empty player snapshot is authoritative. Only environment exports consult history. */
+    fun forExport(context: Context, supplied: String?): String {
+        if (supplied != null) return supplied
+        synchronized(this) { history?.let { return it.frozen } }
         val file = File(context.filesDir, "diagnostics/playback-failure.json")
         return runCatching {
             if (!file.isFile) "{}" else JSONObject(file.readText(Charsets.UTF_8)).apply {

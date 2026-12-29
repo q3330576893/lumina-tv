@@ -38,8 +38,7 @@ data class DiagPayload(
     val errorsJson: String,
     val appLog: String,
     val uiText: String,
-    val playbackFailureJson: String = "{}",
-    val diagnosticsGapJson: String = "{\"missing\":[],\"reason\":\"not checked\"}",
+    val playbackFailureJson: String? = null,
 )
 
 /** Remove the known credential before field/URL masking and before callers impose a size limit. */
@@ -174,7 +173,6 @@ object DiagExporter {
             "tracks.json" to payload.tracksJson,
             "errors.json" to payload.errorsJson,
             "playback-failure.json" to PlaybackFailureStore.forExport(context, payload.playbackFailureJson),
-            "diagnostics-gap.json" to payload.diagnosticsGapJson,
             "app.log" to archiveLog(),
             "ui.txt" to (payload.uiText + "\n视频动态范围: ${AppRuntime.currentVideoRange} / 引擎: ${AppRuntime.activePlayerEngine}"),
             "net.json" to NetLog.exportJson(),
@@ -383,9 +381,8 @@ object DiagExporter {
     }
 
     private fun addAuditEntries(files: Map<String, String>): Map<String, String> = LinkedHashMap(files).apply {
-        val failure = runCatching { JSONObject(this["playback-failure.json"] ?: "{}") }
-            .getOrElse { JSONObject() }
-        this["playback-failure.json"] = failure.toString()
+        val failure = this["playback-failure.json"]?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: JSONObject().also { this["playback-failure.json"] = "{}" }
         this["diagnostics-gap.json"] = failureGap(failure).toString()
         val sources = JSONObject().put("schemaVersion", 1).put("files", JSONObject())
         val fileSources = sources.getJSONObject("files")

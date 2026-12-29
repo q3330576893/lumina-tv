@@ -2,6 +2,7 @@ package com.lumina.tv.player
 
 import com.lumina.tv.diag.collectThrowableCauses
 import androidx.media3.common.PlaybackException
+import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.datasource.HttpDataSource
 import okhttp3.Call
 import okhttp3.EventListener
@@ -252,6 +253,19 @@ internal data class PlaybackFailureInput(
     val source: String = "current",
 )
 
+internal fun failureTimeline(
+    loadStartedAt: Long, failureAt: Long, phases: JSONObject, metrics: JSONObject, mediaPeriodId: String?,
+): JSONObject = JSONObject()
+    .put("loadStartedMs", if (loadStartedAt > 0) 0L else JSONObject.NULL)
+    .put("loadStartedElapsedRealtimeMs", loadStartedAt.takeIf { it > 0 } ?: JSONObject.NULL)
+    .put("failureElapsedMs", if (loadStartedAt > 0) (failureAt - loadStartedAt).coerceAtLeast(0L) else JSONObject.NULL)
+    .put("failureElapsedRealtimeMs", failureAt)
+    .put("stageDurationsMs", phases)
+    .put("events", metrics.optJSONArray("events") ?: JSONArray())
+    .put("firstFailureTrace", metrics.optJSONArray("firstFailureTrace") ?: JSONArray())
+    .put("pathExclusions", phases.optJSONArray("pathExclusions") ?: JSONArray())
+    .put("mediaPeriodId", mediaPeriodId ?: JSONObject.NULL)
+
 internal fun playbackFailureJson(input: PlaybackFailureInput): JSONObject {
     val error = input.playbackException ?: input.failure
     val causes = throwableChain(error)
@@ -274,9 +288,13 @@ internal fun playbackFailureJson(input: PlaybackFailureInput): JSONObject {
         .put("media3", JSONObject()
             .put("errorCode", media3?.errorCode ?: JSONObject.NULL)
             .put("errorCodeName", media3?.errorCodeName ?: JSONObject.NULL)
-            .put("rendererName", readableProperty(media3, "rendererName") ?: JSONObject.NULL)
+            .put("rendererName", (media3 as? ExoPlaybackException)?.rendererName ?: JSONObject.NULL)
             .put("mediaPeriodId", input.phaseTimeline.opt("mediaPeriodId") ?: JSONObject.NULL)
             .put("source", input.source))
+        .put("rendererFailure", timeline.optJSONObject("stageDurationsMs")?.optJSONObject("rendererFailure")
+            ?: JSONObject().put("route", "UNKNOWN").put("rendererType", JSONObject.NULL)
+                .put("sampleMime", JSONObject.NULL).put("decoderName", JSONObject.NULL)
+                .put("trackIdentity", JSONObject.NULL).put("source", JSONObject.NULL))
         .put("http", http.put("source", input.source))
         .put("decoder", JSONObject()
             .put("name", input.decoderName ?: JSONObject.NULL)
@@ -381,11 +399,5 @@ private fun causeJson(error: Throwable, source: String): JSONObject {
     }
     return (root ?: JSONObject()).apply { chain.truncation?.let { put("causeTruncation", it) } }
 }
-
-private fun readableProperty(instance: Any?, property: String): String? = runCatching {
-    val method = instance?.javaClass?.methods?.firstOrNull { it.name.equals("get${property.replaceFirstChar(Char::uppercase)}") }
-        ?: return@runCatching null
-    method.invoke(instance)?.toString()?.takeIf(String::isNotBlank)
-}.getOrNull()
 
 private const val MAX_CAUSES = 16

@@ -50,9 +50,14 @@ internal fun PlayerMedia3AnalyticsEffects(c: PlayerController) = with(c) {
         val analyticsFrame = frameObservation
         val analytics = object : AnalyticsListener {
             override fun onPlayerError(eventTime: AnalyticsListener.EventTime, error: androidx.media3.common.PlaybackException) {
-                if (currentExo !== exo || !isCurrentMedia3Event(eventTime, exo)) return
-                loadDetails.recordMedia3Failure(error, eventTime.mediaPeriodId?.toString())
-                capturePlaybackFailure("Player.ERROR")
+                if (currentExo !== exo) return
+                if (isCurrentMedia3Event(eventTime, exo)) {
+                    captureMedia3Failure(error, eventTime.mediaPeriodId?.toString())
+                } else if (reloadPending && loadDetails.media3Failure === error &&
+                    isCurrentLoad(loadDetails.key.generation) && matchesMedia3Window(eventTime, sessionGeneration)) {
+                    // The listener may already have invalidated the player. Never sample it again.
+                    completeFailurePeriod(error, eventTime.mediaPeriodId?.toString())
+                }
             }
 
             override fun onAudioDecoderInitialized(
