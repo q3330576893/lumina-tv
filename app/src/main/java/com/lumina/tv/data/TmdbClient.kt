@@ -277,7 +277,7 @@ object TmdbClient {
                     lastRequestFailure = "http_${resp.code}"
                     return@readCancellable null
                 }
-                val body = resp.body?.string() ?: return@readCancellable null
+                val body = resp.readJsonText()
                 lastRequestFailure = null
                 JSONObject(body)
             }

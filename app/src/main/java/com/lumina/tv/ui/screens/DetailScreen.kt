@@ -843,9 +843,13 @@ fun DetailScreen(
             if (!detailRequestIsCurrent(c, cacheRevision)) return@LaunchedEffect
             episodeLoading = false
             if (loaded.error == null) episodes = loaded.episodes
-            episodeLoadError = loaded.error?.message ?: if (loaded.error != null) "剧集读取失败，请重试" else null
+            episodeLoadError = when (loaded.error) {
+                null -> null
+                is com.lumina.tv.data.JsonLimitExceeded -> "剧集数据超过读取上限，请缩小查询范围"
+                else -> "剧集读取失败，请重试"
+            }
             if (loaded.error != null) {
-                android.widget.Toast.makeText(context, "剧集读取失败，请重试", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, episodeLoadError, android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -1629,7 +1633,7 @@ fun DetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact),
                     ) {
-                        Text("剧集读取失败，请重试", color = TextSub, fontSize = LuminaType.Label.fontSize)
+                        Text(episodeLoadError.orEmpty(), color = TextSub, fontSize = LuminaType.Label.fontSize)
                         FocusSurface(
                             Modifier.height(LuminaSize.CompactButtonHeight).width(LuminaSize.RetryButtonWidth), corner = LuminaRadius.Control, scaleTo = 1.04f,
                             onClick = {

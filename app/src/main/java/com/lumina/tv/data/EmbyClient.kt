@@ -300,7 +300,7 @@ class EmbyClient(
                         retryDelay = retryAfterMillis(response.header("Retry-After"), response.header("Date"))
                     }
                     if (retryDelay != null) null else {
-                        val body = response.body?.string().orEmpty()
+                        val body = response.readJsonText()
                         if (!response.isSuccessful) throw EmbyException("HTTP ${response.code}: ${safeErrorBody(body)}", response.code)
                         decode(body)
                     }
@@ -635,7 +635,7 @@ class EmbyClient(
                 .build()
             detailHttp.readCancellable(request) { response ->
                 if (!response.isSuccessful) throw EmbyException("HTTP ${response.code}")
-                val trailers = JSONArray(response.body?.string().orEmpty())
+                val trailers = JSONArray(response.readJsonText())
                 (0 until trailers.length()).mapNotNull { index ->
                     trailers.optJSONObject(index)?.let(::parseItem)
                 }
@@ -682,7 +682,7 @@ class EmbyClient(
                 .build()
             val body = http.readCancellable(request) { response ->
                 if (!response.isSuccessful) throw EmbyException("HTTP ${response.code}")
-                response.body?.string().orEmpty()
+                response.readJsonText()
             }
             val chapters = catchingRequest { JSONArray(body) }.getOrElse {
                 JSONObject(body).optJSONArray("Items") ?: JSONObject(body).optJSONArray("Chapters") ?: JSONArray()
@@ -723,32 +723,10 @@ class EmbyClient(
             val seriesId = item.seriesId ?: return@withMetadataContext NextEpisodeResult.NoNext
             // Strict, fresh directories: malformed/partial responses cannot mean "last episode".
             suspend fun directory(kind: String, seasonId: String? = null): List<MediaItem> {
-                val items = mutableListOf<MediaItem>()
-                val seen = mutableSetOf<String>()
-                var start = 0
-                repeat(100) {
-                    val page = getJson(url("/Shows/$seriesId/$kind", mapOf(
-                        "UserId" to userId, "SeasonId" to seasonId,
-                        "Fields" to "UserData,MediaSources,IsMissing,LocationType",
-                        "StartIndex" to start.toString(), "Limit" to "200",
-                    )))
-                    val rows = page.getJSONArray("Items")
-                    val parsed = parseItems(rows)
-                    if (parsed.size != rows.length() || parsed.any { it.id.isBlank() || it.type.isBlank() }) {
-                        throw JSONException("Invalid next-episode directory")
-                    }
-                    val fresh = parsed.filter { seen.add(it.id) }
-                    if (parsed.isNotEmpty() && fresh.isEmpty()) throw EmbyException("Next-episode directory did not advance")
-                    items += fresh
-                    start += parsed.size
-                    val total = page.optInt("TotalRecordCount", -1)
-                    if (parsed.isEmpty()) {
-                        if (total > start) throw EmbyException("Incomplete next-episode directory")
-                        return items
-                    }
-                    if (total >= 0 && start >= total || total < 0 && parsed.size < 200) return items
-                }
-                throw EmbyException("Next-episode directory limit exceeded")
+                return loadDirectory(seriesId, kind, mapOf(
+                    "UserId" to userId, "SeasonId" to seasonId,
+                    "Fields" to "UserData,MediaSources,IsMissing,LocationType",
+                ), strict = true)
             }
             suspend fun firstPlayable(candidates: List<MediaItem>): MediaItem? {
                 for (episode in candidates.filter { it.type == "Episode" && !it.isMissing }.distinctBy { it.id }) {
@@ -951,31 +929,50 @@ class EmbyClient(
             "Fields" to "Overview,PrimaryImageAspectRatio,UserData,MediaSources,IsMissing,LocationType",
         )
         if (seasonId != null) params["SeasonId"] = seasonId
-        val arr = getJson(url("/Shows/$seriesId/Episodes", params)).optJSONArray("Items") ?: JSONArray()
-        parseItems(arr)
+        loadDirectory(seriesId, "Episodes", params)
+    }
+
+    private suspend fun loadDirectory(
+        seriesId: String, kind: String, params: Map<String, String?>, strict: Boolean = false,
+    ): List<MediaItem> {
+        val items = mutableListOf<MediaItem>()
+        val seen = mutableSetOf<String>()
+        var start = 0
+        var limit = 100
+        var total = -1
+        while (start < 20_000) {
+            currentCoroutineContext().ensureActive()
+            val page = try {
+                getJson(url("/Shows/$seriesId/$kind", params + mapOf(
+                    "StartIndex" to start.toString(), "Limit" to limit.toString(),
+                )))
+            } catch (failure: JsonLimitExceeded) {
+                if (limit == 1) throw failure
+                limit /= 2
+                continue
+            }
+            val rows = page.getJSONArray("Items")
+            if (rows.length() > 20_000 - start) throw JsonLimitExceeded()
+            val parsed = parseItems(rows)
+            total = page.optInt("TotalRecordCount", total)
+            if (parsed.size != rows.length() || parsed.any { it.id.isBlank() || strict && it.type.isBlank() } ||
+                parsed.any { !seen.add(it.id) } || parsed.isEmpty() && total > start) {
+                throw EmbyException("单集列表未能完整加载，请重试")
+            }
+            items += parsed
+            start += parsed.size
+            if (parsed.isEmpty() || total >= 0 && start >= total || total < 0 && parsed.size < limit) return items
+        }
+        throw JsonLimitExceeded()
     }
 
     suspend fun resolvePlayableItem(item: MediaItem): PlayableItemResult = resolvePlayableItem(item,
         loadEpisodes = { seriesId ->
             withMetadataContext {
-                val episodes = mutableListOf<MediaItem>()
-                val seen = mutableSetOf<String>()
-                var start = 0
-                do {
-                    val page = getJson(url("/Shows/$seriesId/Episodes", mapOf(
-                        "UserId" to userId, "Fields" to "UserData,MediaSources,IsMissing,LocationType",
-                        "SortBy" to "ParentIndexNumber,IndexNumber", "SortOrder" to "Ascending",
-                        "StartIndex" to start.toString(), "Limit" to "200",
-                    )))
-                    val items = parseItems(page.optJSONArray("Items") ?: JSONArray())
-                    val fresh = items.filter { seen.add(it.id) }
-                    if (items.isNotEmpty() && fresh.isEmpty()) throw EmbyException("单集列表未能完整加载，请重试")
-                    episodes += fresh
-                    start += items.size
-                    val total = page.optInt("TotalRecordCount", -1)
-                    if (items.isEmpty() || total >= 0 && start >= total || total < 0 && items.size < 200) break
-                } while (true)
-                episodes
+                loadDirectory(seriesId, "Episodes", mapOf(
+                    "UserId" to userId, "Fields" to "UserData,MediaSources,IsMissing,LocationType",
+                    "SortBy" to "ParentIndexNumber,IndexNumber", "SortOrder" to "Ascending",
+                ))
             }
         },
         probeSource = { episode ->
@@ -1854,7 +1851,7 @@ class EmbyClient(
                             .build()
                         http.readCancellable(req) { r ->
                             if (!r.isSuccessful) throw EmbyException("HTTP ${r.code}", r.code)
-                            JSONObject(r.body?.string().orEmpty().ifBlank { "{}" })
+                            JSONObject(r.readJsonText().ifBlank { "{}" })
                         }
                     }
                     // Emby versions return either UserItemDataDto at the root or a wrapped UserData.
@@ -2029,7 +2026,7 @@ class EmbyClient(
                                 .header("X-Emby-Authorization", authHeader()).delete().build()
                             http.readCancellable(request) { reply ->
                                 if (!reply.isSuccessful) throw EmbyException("HTTP " + reply.code, reply.code)
-                                validateHistoryDeleteResponse(reply.body?.string().orEmpty())
+                                validateHistoryDeleteResponse(reply.readJsonText())
                             }
                             currentCoroutineContext().ensureActive()
                             pending += id

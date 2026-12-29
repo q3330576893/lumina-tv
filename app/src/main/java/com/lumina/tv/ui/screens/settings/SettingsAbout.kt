@@ -37,6 +37,7 @@ import com.lumina.tv.CrashHandler
 import com.lumina.tv.data.UpdateCheckHttp
 import com.lumina.tv.data.LuminaUserAgent
 import com.lumina.tv.data.readCancellable
+import com.lumina.tv.data.readJsonText
 import com.lumina.tv.ui.components.DiagExportDialog
 import com.lumina.tv.ui.screens.exportDiagnosticBundle
 import com.lumina.tv.ui.screens.environmentDiagnosticPayload
@@ -114,7 +115,7 @@ fun SettingsAbout(
                                     .build()
                                 UpdateCheckHttp.client.readCancellable(request) { response ->
                                     if (!response.isSuccessful) error("HTTP ${response.code}")
-                                    val json = JSONObject(response.body?.string().orEmpty())
+                                    val json = JSONObject(response.readJsonText())
                                     val tag = json.optString("tag_name")
                                     val url = json.optString("html_url")
                                     if (tag.isBlank() || url.isBlank()) error("发布信息不完整")
