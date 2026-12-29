@@ -1423,14 +1423,25 @@ class EmbyClient(
     }
 
     /** Allow a just-opened player to finish the same HTTP probe after detail leaves composition. */
-    internal suspend fun getDetailMediaSources(itemId: String, sourceId: String?): List<MediaSource> {
+    internal suspend fun getDetailMediaSources(itemId: String, sourceId: String?): List<MediaSource> =
+        getDetailMediaSourcesResult(itemId, sourceId).getOrDefault(emptyList())
+
+    internal suspend fun getDetailMediaSourcesResult(
+        itemId: String, sourceId: String?, timeoutMs: Long = 6_000L,
+    ): Result<List<MediaSource>> {
         val key = probeKey(itemId, sourceId)
-        val pending = probeScope.async { getMediaSources(itemId) }
-        probes.offer(key, pending)
+        val pending = probeScope.async {
+            catchingRequest {
+                withRequestBudget(timeoutMs) { getMediaSourcesResult(itemId, strictShape = true).getOrThrow() }
+            }
+        }
+        probes.offerResult(key, pending)
         return pending.await()
     }
 
-    internal suspend fun getMediaSourcesResult(itemId: String, requireInventory: Boolean = false): Result<List<MediaSource>> = withMetadataContext {
+    internal suspend fun getMediaSourcesResult(
+        itemId: String, requireInventory: Boolean = false, strictShape: Boolean = requireInventory,
+    ): Result<List<MediaSource>> = withMetadataContext {
         probeMediaSources {
             fun playbackInfoBody(includeDeviceProfile: Boolean) = JSONObject()
                 .put("UserId", userId)
@@ -1438,12 +1449,12 @@ class EmbyClient(
                 .put("AutoOpenLiveStream", false)
                 .apply { if (includeDeviceProfile) put("DeviceProfile", deviceProfile()) }
             fun parseSources(info: JSONObject): List<MediaSource> {
-                val sources = if (requireInventory) info.getJSONArray("MediaSources") else info.optJSONArray("MediaSources") ?: JSONArray()
+                val sources = if (strictShape) info.getJSONArray("MediaSources") else info.optJSONArray("MediaSources") ?: JSONArray()
                 val parsed = (0 until sources.length()).mapNotNull { i ->
                     sources.optJSONObject(i)?.let { parseMediaSource(it) }
                 }
-                if (requireInventory && (parsed.size != sources.length() || parsed.any { it.id.isBlank() })) {
-                    throw JSONException("Invalid next-episode source inventory")
+                if (strictShape && (parsed.size != sources.length() || parsed.any { it.id.isBlank() })) {
+                    throw JSONException("Invalid media source inventory")
                 }
                 return parsed
             }

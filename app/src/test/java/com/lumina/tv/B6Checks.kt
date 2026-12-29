@@ -162,7 +162,7 @@ object B6Checks {
         check(mainLoad.contains("loadDetailParts(it0") && detail.contains("DetailRequestParts(seasonJob.await(), sourceJob.await())"))
         check(!mainLoad.contains("TmdbClient.") && !mainLoad.contains("resolveTmdbMetadataItem"))
         check(mainLoad.contains("cacheRevision") && detail.contains("empty-season-directory"))
-        check(mainLoad.contains("freshItemJob.await()") && mainLoad.contains("parts.cacheData(refreshedItem)"))
+        check(mainLoad.contains("freshItemJob.await()") && mainLoad.contains("parts.cacheData(refreshedItem, at = fresh?.second ?: cached.at)"))
         check(detail.contains("LaunchedEffect(id, client, metadataItem, item?.rating, item?.communityRating)"))
         val rating = detail.substringAfter("LaunchedEffect(id, client, metadataItem, item?.rating, item?.communityRating)")
             .substringBefore("LaunchedEffect(id, client, metadataItem) {")

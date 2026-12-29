@@ -219,14 +219,22 @@ import com.lumina.tv.data.tmdbMediaPath
 /** Each request owns its joined values; UI recompositions are never the cache's data source. */
 internal data class DetailRequestParts(
     val directory: SeasonDirectoryLoadState<MediaItem>,
-    val sources: List<MediaSource>,
+    val sourceRefresh: DetailSourceRefresh,
 ) {
+    val sources: List<MediaSource> get() = sourceRefresh.items
+
     fun cacheData(item: MediaItem, at: Long = System.currentTimeMillis()): LibraryCache.DetailData? {
         if (item.type == "Series" && directory.status != SeasonDirectoryStatus.SUCCESS) return null
         // Episodes have a separate, season-keyed cache and must not be borrowed from another selection.
-        return LibraryCache.DetailData(item, directory.seasons, emptyList(), sources, at)
+        return LibraryCache.DetailData(item, directory.seasons, emptyList(), sources, at, sourceRefresh.fetchedAt)
     }
 }
+
+internal data class DetailSourceRefresh(
+    val items: List<MediaSource>,
+    val fetchedAt: Long,
+    val failed: Boolean = false,
+)
 
 internal fun detailRequestIsCurrent(client: com.lumina.tv.data.EmbyClient, revision: Long): Boolean =
     AppRuntime.client === client && revision == LibraryCache.userDataRevision
@@ -234,10 +242,11 @@ internal fun detailRequestIsCurrent(client: com.lumina.tv.data.EmbyClient, revis
 internal suspend fun loadDetailParts(
     main: MediaItem,
     fetchSeasons: suspend () -> List<MediaItem>,
-    fetchSources: suspend () -> List<MediaSource>,
+    fetchSources: suspend () -> Result<List<MediaSource>>,
     fallbackSources: List<MediaSource> = emptyList(),
+    fallbackSourcesAt: Long = 0L,
     onSeasons: (SeasonDirectoryLoadState<MediaItem>) -> Unit = {},
-    onSources: (List<MediaSource>) -> Unit = {},
+    onSources: (DetailSourceRefresh) -> Unit = {},
 ): DetailRequestParts = coroutineScope {
     val seasonJob = async {
         val seasonResult = if (main.type == "Series") catchingRequest { fetchSeasons() }
@@ -249,7 +258,12 @@ internal suspend fun loadDetailParts(
         directory
     }
     val sourceJob = async {
-        catchingRequest { fetchSources() }.getOrDefault(fallbackSources).also(onSources)
+        val result = catchingRequest { fetchSources().getOrThrow() }
+        currentCoroutineContext().ensureActive()
+        result.fold(
+            onSuccess = { DetailSourceRefresh(it, System.currentTimeMillis()) },
+            onFailure = { DetailSourceRefresh(fallbackSources, fallbackSourcesAt, failed = true) },
+        ).also(onSources)
     }
     DetailRequestParts(seasonJob.await(), sourceJob.await())
 }
@@ -474,6 +488,7 @@ fun DetailScreen(
     var mediaInfoExpanded by rememberSaveable(id) { mutableStateOf(false) }
     var sources by remember(id, client) { mutableStateOf<List<MediaSource>>(emptyList()) }
     var sourcesLoading by remember(id, client) { mutableStateOf(true) }
+    var sourcesFailed by remember(id, client) { mutableStateOf(false) }
     var previewMetadataReady by remember(id, client) { mutableStateOf(false) }
     var detailPreviewFailureKey by remember(id, accountScope) { mutableStateOf("") }
     var detailPreviewHlsKey by remember(id, accountScope) { mutableStateOf("") }
@@ -505,8 +520,8 @@ fun DetailScreen(
         requestedSourceId = sourceId?.takeIf { selected -> sources.any { it.id == selected } }
         AppRuntime.prefs?.rememberSource(id, requestedSourceId)
     }
-    LaunchedEffect(id, sources, sourcesLoading) {
-        if (!sourcesLoading && requestedSourceId != null && selectedSourceId == null) {
+    LaunchedEffect(id, sources, sourcesLoading, sourcesFailed) {
+        if (!sourcesLoading && !sourcesFailed && requestedSourceId != null && selectedSourceId == null) {
             selectSource(null)
         }
     }
@@ -630,6 +645,7 @@ fun DetailScreen(
 
     LaunchedEffect(id, client, accountScope, detailRevision, detailRetry) {
         seasonDirectory = beginSeasonDirectoryLoad()
+        sourcesFailed = false
         previewMetadataReady = false
         val cacheRevision = LibraryCache.userDataRevision
         synchronized(failedDetailBackgroundKeys) {
@@ -649,6 +665,7 @@ fun DetailScreen(
         if (!detailRequestIsCurrent(c, cacheRevision)) return@LaunchedEffect
         // 命中缓存：立即渲染，不再转圈
         val cached = LibraryCache.detail(id)?.takeIf { it.item != null }
+        val stale = LibraryCache.detailStale(id)
         if (cached != null) {
             val cachedItem = checkNotNull(cached.item)
             item = cachedItem
@@ -664,16 +681,18 @@ fun DetailScreen(
             val startedAt = System.currentTimeMillis()
             PageLog.add("detailLoad id=$id stage=cache-main ms=0")
             val freshItemJob = async {
-                catchingRequest { c.getItem(id) }.getOrNull().also { freshItem ->
-                    if (freshItem != null && detailRequestIsCurrent(c, cacheRevision)) {
-                        item = freshItem
-                        favoriteAction.syncFromServer(freshItem.isFavorite)
-                        playedAction.syncFromServer(freshItem.played)
-                    }
-                    PageLog.add("detailLoad id=$id stage=main-refresh ms=${System.currentTimeMillis() - startedAt}")
+                val freshItem = catchingRequest { c.getItemForDetail(id) }.getOrNull()
+                val fetchedAt = System.currentTimeMillis()
+                if (freshItem != null && detailRequestIsCurrent(c, cacheRevision)) {
+                    item = freshItem
+                    favoriteAction.syncFromServer(freshItem.isFavorite)
+                    playedAction.syncFromServer(freshItem.played)
                 }
+                PageLog.add("detailLoad id=$id stage=main-refresh ms=${fetchedAt - startedAt}")
+                freshItem?.let { it to fetchedAt }
             }
-            val parts = loadDetailParts(cachedItem, { c.getSeasons(id) }, { c.getDetailMediaSources(id, requestedSourceId) }, cached.sources,
+            val parts = loadDetailParts(cachedItem, { c.getSeasons(id) }, { c.getDetailMediaSourcesResult(id, requestedSourceId) },
+                cached.sources, cached.sourcesAt,
                 onSeasons = { directory ->
                     if (detailRequestIsCurrent(c, cacheRevision) && directory.status == SeasonDirectoryStatus.SUCCESS) {
                         seasonDirectory = directory
@@ -682,14 +701,19 @@ fun DetailScreen(
                     PageLog.add("detailLoad id=$id stage=seasons-refresh ms=${System.currentTimeMillis() - startedAt}")
                 },
                 onSources = { loaded ->
-                    if (detailRequestIsCurrent(c, cacheRevision)) { sources = loaded; sourcesLoading = false }
+                    if (detailRequestIsCurrent(c, cacheRevision)) {
+                        sources = loaded.items
+                        sourcesFailed = loaded.failed
+                        sourcesLoading = false
+                    }
                     PageLog.add("detailLoad id=$id stage=sources ms=${System.currentTimeMillis() - startedAt}")
                 })
-            val refreshedItem = freshItemJob.await() ?: cachedItem
+            val fresh = freshItemJob.await()
+            val refreshedItem = fresh?.first ?: cachedItem
             currentCoroutineContext().ensureActive()
             if (!detailRequestIsCurrent(c, cacheRevision)) return@LaunchedEffect
             previewMetadataReady = true
-            parts.cacheData(refreshedItem)?.let { LibraryCache.putDetail(id, it, cacheRevision) }
+            parts.cacheData(refreshedItem, at = fresh?.second ?: cached.at)?.let { LibraryCache.putDetail(id, it, cacheRevision) }
             PageLog.add("detailLoad id=$id stage=complete ms=${System.currentTimeMillis() - startedAt}")
             return@LaunchedEffect
         }
@@ -755,7 +779,9 @@ fun DetailScreen(
         sourcesLoading = true
         PageLog.add("detailLoad id=$id stage=main-ready ms=${System.currentTimeMillis() - loadStartedAt}")
         if (it0 != null) {
-            val parts = loadDetailParts(it0, { c.getSeasons(id) }, { c.getDetailMediaSources(id, requestedSourceId) },
+            val itemFetchedAt = System.currentTimeMillis()
+            val parts = loadDetailParts(it0, { c.getSeasons(id) }, { c.getDetailMediaSourcesResult(id, requestedSourceId) },
+                stale?.sources.orEmpty(), stale?.sourcesAt ?: 0L,
                 onSeasons = { directory ->
                     if (detailRequestIsCurrent(c, cacheRevision)) {
                         seasonDirectory = directory
@@ -764,13 +790,17 @@ fun DetailScreen(
                     PageLog.add("detailLoad id=$id stage=seasons ms=${System.currentTimeMillis() - loadStartedAt}")
                 },
                 onSources = { loaded ->
-                    if (detailRequestIsCurrent(c, cacheRevision)) { sources = loaded; sourcesLoading = false }
+                    if (detailRequestIsCurrent(c, cacheRevision)) {
+                        sources = loaded.items
+                        sourcesFailed = loaded.failed
+                        sourcesLoading = false
+                    }
                     PageLog.add("detailLoad id=$id stage=sources ms=${System.currentTimeMillis() - loadStartedAt}")
                 })
             currentCoroutineContext().ensureActive()
             if (!detailRequestIsCurrent(c, cacheRevision)) return@LaunchedEffect
             previewMetadataReady = true
-            parts.cacheData(it0)?.let { LibraryCache.putDetail(id, it, cacheRevision) }
+            parts.cacheData(it0, at = itemFetchedAt)?.let { LibraryCache.putDetail(id, it, cacheRevision) }
             PageLog.add("detailLoad id=$id stage=complete ms=${System.currentTimeMillis() - loadStartedAt}")
         }
     }
@@ -1549,6 +1579,28 @@ fun DetailScreen(
                         }
                         SeasonDirectoryStatus.EMPTY -> Text("暂无季目录", color = TextSub, fontSize = LuminaType.Label.fontSize)
                         SeasonDirectoryStatus.SUCCESS -> Unit
+                    }
+                }
+
+                if (sourcesFailed && !sourcesLoading) {
+                    Spacer(Modifier.height(LuminaSpacing.Md))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact),
+                    ) {
+                        Text(
+                            if (sources.isEmpty()) "版本读取失败" else "版本刷新失败，仍可选择上次的版本",
+                            color = TextSub, fontSize = LuminaType.Label.fontSize,
+                        )
+                        FocusSurface(
+                            Modifier.height(LuminaSize.CompactButtonHeight).width(LuminaSize.RetryButtonWidth),
+                            corner = LuminaRadius.Control, onClick = { sourcesLoading = true; detailRetry++ },
+                        ) { focused ->
+                            Box(
+                                Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised),
+                                contentAlignment = Alignment.Center,
+                            ) { Text("重试", color = TextMain, fontSize = LuminaType.Label.fontSize) }
+                        }
                     }
                 }
 

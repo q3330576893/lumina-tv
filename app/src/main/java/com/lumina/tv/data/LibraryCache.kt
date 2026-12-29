@@ -42,6 +42,7 @@ object LibraryCache {
         val episodes: List<MediaItem>,
         val sources: List<MediaSource>,
         val at: Long,
+        val sourcesAt: Long = at,
     )
 
     private const val DETAIL_TTL = 3 * 60_000L

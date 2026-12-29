@@ -39,10 +39,16 @@ internal data class PlaybackProbeKey(
 }
 
 internal class PlaybackProbes(private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
-    private data class Entry(val started: Long, val sources: Deferred<List<MediaSource>>)
+    private data class Entry(val started: Long, val sources: suspend () -> List<MediaSource>?)
     private val entries = LinkedHashMap<PlaybackProbeKey, Entry>()
 
-    @Synchronized fun offer(key: PlaybackProbeKey, sources: Deferred<List<MediaSource>>) {
+    fun offer(key: PlaybackProbeKey, sources: Deferred<List<MediaSource>>) =
+        offerLookup(key) { sources.awaitForPlayback() }
+
+    fun offerResult(key: PlaybackProbeKey, sources: Deferred<Result<List<MediaSource>>>) =
+        offerLookup(key) { sources.awaitForPlayback()?.getOrNull() }
+
+    @Synchronized private fun offerLookup(key: PlaybackProbeKey, sources: suspend () -> List<MediaSource>?) {
         entries.keys.removeAll { it.itemId == key.itemId }
         if (entries.size >= 4) entries.remove(entries.keys.first())
         entries[key] = Entry(now(), sources)
@@ -51,7 +57,7 @@ internal class PlaybackProbes(private val now: () -> Long = { System.nanoTime() 
     suspend fun take(key: PlaybackProbeKey): List<MediaSource>? {
         val entry = synchronized(this) { entries.remove(key) } ?: return null
         if (now() - entry.started !in 0 until 30_000L) return null
-        return entry.sources.awaitForPlayback()?.takeIf { now() - entry.started in 0 until 30_000L && key.accepts(it) }
+        return entry.sources()?.takeIf { now() - entry.started in 0 until 30_000L && key.accepts(it) }
     }
 }
 

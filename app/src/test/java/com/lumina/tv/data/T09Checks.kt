@@ -57,6 +57,7 @@ object T09Checks {
 
     suspend fun run() {
         detailColdWarmRequests()
+        detailSourceRefreshFailures()
         detailJoinAndOwners()
         logoLanguageOrder()
         parentImageFallbacks()
@@ -68,6 +69,54 @@ object T09Checks {
         hourlyAccountComposition()
         sourceWiring()
         println("V6-T09 PASS: request-owned cold/warm joins; account/client/revision fences; zh/en/any logos; indexed parent fallback; capability/selection hints; cropped rasters; unknown scoped counts; dp/px; seeded weighted hourly selection and drawn account-local exposure")
+    }
+
+    private suspend fun detailSourceRefreshFailures() {
+        val mode = AtomicReference("versions")
+        val versions = """{"MediaSources":[{"Id":"A","MediaStreams":[{"Type":"Video"}]},{"Id":"B","MediaStreams":[{"Type":"Video"}]}]}"""
+        Http { request ->
+            check(request.path.endsWith("/PlaybackInfo"))
+            when (mode.get()) {
+                "versions" -> 200 to versions
+                "timeout" -> { Thread.sleep(250L); 200 to versions }
+                "http" -> 503 to "{}"
+                "invalid" -> 200 to "{}"
+                else -> 200 to """{"MediaSources":[]}"""
+            }
+        }.use { server ->
+            val client = EmbyClient(server.base, userId = "a")
+            val movie = item("versions", "Movie")
+            try {
+                LibraryCache.clear()
+                val initial = loadDetailParts(movie, { error("Movie has no seasons") },
+                    { client.getDetailMediaSourcesResult(movie.id, "B") })
+                val initialCache = checkNotNull(initial.cacheData(movie, at = System.currentTimeMillis() - 1_000L))
+                    .copy(sourcesAt = System.currentTimeMillis() - 1_000L)
+                LibraryCache.putDetail(movie.id, initialCache)
+                check(initialCache.sources.map { it.id } == listOf("A", "B"))
+                for (failure in listOf("timeout", "http", "invalid", "empty")) {
+                    val cached = checkNotNull(LibraryCache.detail(movie.id))
+                    mode.set(failure)
+                    val refreshed = loadDetailParts(movie, { error("Movie has no seasons") }, {
+                        client.getDetailMediaSourcesResult(movie.id, "B", timeoutMs = if (failure == "timeout") 50L else 4_000L)
+                    }, cached.sources, cached.sourcesAt)
+                    val replacement = checkNotNull(refreshed.cacheData(movie, at = cached.at))
+                    LibraryCache.putDetail(movie.id, replacement)
+                    val reopened = checkNotNull(LibraryCache.detail(movie.id))
+                    check(reopened.at == initialCache.at)
+                    if (failure == "empty") {
+                        check(!refreshed.sourceRefresh.failed && reopened.sources.isEmpty())
+                        check(reopened.sourcesAt > initialCache.sourcesAt)
+                    } else {
+                        check(refreshed.sourceRefresh.failed && reopened.sources == initialCache.sources)
+                        check(reopened.sourcesAt == initialCache.sourcesAt)
+                    }
+                }
+            } finally {
+                client.close()
+                LibraryCache.clear()
+            }
+        }
     }
 
     private fun source(id: String) = MediaSource(id, id, "mkv", true, true, emptyList())
@@ -95,7 +144,7 @@ object T09Checks {
             AppRuntime.client = a
             val revision = LibraryCache.userDataRevision
             val main = a.getItemForDetail("shared")
-            val cold = loadDetailParts(main, { a.getSeasons(main.id) }, { a.getMediaSources(main.id) })
+            val cold = loadDetailParts(main, { a.getSeasons(main.id) }, { a.getDetailMediaSourcesResult(main.id, null) })
             check(cold.directory.seasons.single().id == "season-a")
             check(cold.sources.single().id == "source-a")
             LibraryCache.putDetail(main.id, checkNotNull(cold.cacheData(main)), revision)
@@ -104,7 +153,7 @@ object T09Checks {
             check(cached.seasons.single().id == "season-a" && calls.size == 3)
             // Warm rendering is request-free, then one independent refresh of each part.
             val fresh = async { a.getItem(main.id) }
-            val warm = loadDetailParts(checkNotNull(cached.item), { a.getSeasons(main.id) }, { a.getMediaSources(main.id) }, cached.sources)
+            val warm = loadDetailParts(checkNotNull(cached.item), { a.getSeasons(main.id) }, { a.getDetailMediaSourcesResult(main.id, null) }, cached.sources, cached.sourcesAt)
             LibraryCache.putDetail(main.id, checkNotNull(warm.cacheData(checkNotNull(fresh.await()))), revision)
             check(calls.size == 6 && calls.count { it.endsWith("/Seasons") } == 2)
             check(calls.none { it.endsWith("/Episodes") })
@@ -112,7 +161,7 @@ object T09Checks {
             LibraryCache.clear()
             check(LibraryCache.detail(main.id) == null && !detailRequestIsCurrent(a, revision))
             val other = b.getItemForDetail("shared")
-            val otherParts = loadDetailParts(other, { b.getSeasons(other.id) }, { b.getMediaSources(other.id) })
+            val otherParts = loadDetailParts(other, { b.getSeasons(other.id) }, { b.getDetailMediaSourcesResult(other.id, null) })
             LibraryCache.putDetail(other.id, checkNotNull(otherParts.cacheData(other)))
             check(calls.size == 9 && LibraryCache.detail("shared")?.seasons?.single()?.id == "season-b")
             check(LibraryCache.detail("shared")?.sources?.single()?.id == "source-b")
@@ -143,7 +192,7 @@ object T09Checks {
             val pending = async {
                 loadDetailParts(item("shared"),
                     { seasonStarted.complete(Unit); seasonRelease.await(); listOf(ownedSeason) },
-                    { sourceStarted.complete(Unit); sourceRelease.await(); listOf(source("owned-source")) },
+                    { sourceStarted.complete(Unit); sourceRelease.await(); Result.success(listOf(source("owned-source"))) },
                     onSeasons = { uiSeasons = it.seasons; seasonPublished.complete(Unit) })
             }
             withTimeout(2_000) { seasonStarted.await(); sourceStarted.await() }
@@ -168,11 +217,11 @@ object T09Checks {
             check(detailRequestIsCurrent(a, current))
 
             for (seasons in listOf<suspend () -> List<MediaItem>>({ emptyList() }, { error("offline") })) {
-                val failed = loadDetailParts(item("failed"), seasons, { emptyList() })
+                val failed = loadDetailParts(item("failed"), seasons, { Result.success(emptyList()) })
                 check(failed.directory.status == SeasonDirectoryStatus.FAILURE && failed.cacheData(item("failed")) == null)
             }
             var movieSeasonRequests = 0
-            val movie = loadDetailParts(item("movie", "Movie"), { movieSeasonRequests++; emptyList() }, { emptyList() })
+            val movie = loadDetailParts(item("movie", "Movie"), { movieSeasonRequests++; emptyList() }, { Result.success(emptyList()) })
             check(movieSeasonRequests == 0 && movie.cacheData(item("movie", "Movie")) != null)
             val entered = CompletableDeferred<Unit>()
             var completed = false
@@ -190,7 +239,7 @@ object T09Checks {
                 val enteredLate = CompletableDeferred<Unit>()
                 val releaseLate = CompletableDeferred<Unit>()
                 val late = async {
-                    val parts = loadDetailParts(item("late"), { enteredLate.complete(Unit); releaseLate.await(); listOf(ownedSeason) }, { emptyList() })
+                    val parts = loadDetailParts(item("late"), { enteredLate.complete(Unit); releaseLate.await(); listOf(ownedSeason) }, { Result.success(emptyList()) })
                     if (detailRequestIsCurrent(a, oldRevision)) LibraryCache.putDetail("late", checkNotNull(parts.cacheData(item("late"))), oldRevision)
                 }
                 enteredLate.await()
@@ -455,7 +504,7 @@ object T09Checks {
         val detail = read("ui/screens/DetailScreen.kt")
         val main = detail.substringAfter("LaunchedEffect(id, client, accountScope, detailRevision, detailRetry) {")
             .substringBefore("LaunchedEffect(id, accountScope, item?.type")
-        check(main.contains("parts.cacheData(it0)") && main.contains("parts.cacheData(refreshedItem)"))
+        check(main.contains("parts.cacheData(it0, at = itemFetchedAt)") && main.contains("parts.cacheData(refreshedItem, at = fresh?.second ?: cached.at)"))
         check(!main.contains("LibraryCache.DetailData(it0, seasons") && !main.contains("seasons = seasonDirectory.seasons"))
         check(main.split("detailRequestIsCurrent(c, cacheRevision)").size >= 6)
         check(detail.contains("mediaResolutionLabel(stream.width, stream.height)"))
@@ -489,7 +538,7 @@ object T09Checks {
                     session.parseBody(body)
                 }
                 val (status, text) = reply(RequestInfo(session.uri, session.parameters.mapValues { it.value.first() }))
-                val code = when (status) { 200 -> Response.Status.OK; 401 -> Response.Status.UNAUTHORIZED; else -> Response.Status.NOT_FOUND }
+                val code = when (status) { 200 -> Response.Status.OK; 401 -> Response.Status.UNAUTHORIZED; 503 -> Response.Status.SERVICE_UNAVAILABLE; else -> Response.Status.NOT_FOUND }
                 return newFixedLengthResponse(code, "application/json", text)
             }
         }.apply { start(NanoHTTPD.SOCKET_READ_TIMEOUT, true) }
