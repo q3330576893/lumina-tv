@@ -80,7 +80,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.github.promeg.pinyinhelper.Pinyin
+import androidx.compose.ui.platform.LocalConfiguration
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.EmbyException
 import com.lumina.tv.data.MediaItem
@@ -94,6 +94,8 @@ import com.lumina.tv.ui.theme.GlassLine
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -193,7 +195,28 @@ private fun AccountSearchScreen(
     val latestGridState = rememberLazyGridState()
     val imeVisible = WindowInsets.ime.getBottom(density) > 0
     val searchGeneration = remember { SearchRequestGeneration() }
-    val searchTicket = searchGeneration.update(listOf(client, keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow))
+    val language = LocalConfiguration.current.locales.toLanguageTags()
+    val pinyinIndex = remember(language) { SearchPinyinIndex() }
+    var visibleResults by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    val searchTicket = searchGeneration.update(listOf(client, keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow, language))
+
+    suspend fun publishSearchPage(page: List<MediaItem>, query: String, append: Boolean) {
+        searchGeneration.ensureCurrent(searchTicket)
+        val input = if (append) results + page else page
+        val (unique, ranked) = withContext(Dispatchers.Default) {
+            val unique = input.withUniqueDisplayIds(MediaItem::id)
+            val folded = unique.groupBy { if (it.type.equals("Episode", true)) it.seriesId ?: it.id else it.id }
+                .values.map { group -> group.firstOrNull { it.type.equals("Series", true) } ?: group.first() }
+            val work = currentCoroutineContext()
+            unique to rankSearchItems(folded, query) { name, needle ->
+                work.ensureActive()
+                pinyinIndex.rank(name, needle)
+            }
+        }
+        searchGeneration.ensureCurrent(searchTicket)
+        results = unique
+        visibleResults = ranked
+    }
 
     fun invalidateSearchFocus() {
         searchGeneration.invalidate()
@@ -247,11 +270,12 @@ private fun AccountSearchScreen(
         }
     }
 
-    LaunchedEffect(client, keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow) {
+    LaunchedEffect(client, keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow, language) {
         if (!searchGeneration.accepts(searchTicket)) return@LaunchedEffect
         val query = keyword.trim()
         if (query.isBlank()) {
             results = emptyList()
+            visibleResults = emptyList()
             pageStart = 0
             autoLoadedEmptyPages = 0
             hasMore = false
@@ -266,6 +290,7 @@ private fun AccountSearchScreen(
         loading = true
         loadingMore = false
         results = emptyList()
+        visibleResults = emptyList()
         pageStart = 0
         autoLoadedEmptyPages = 0
         hasMore = false
@@ -302,7 +327,7 @@ private fun AccountSearchScreen(
             )
             currentCoroutineContext().ensureActive()
             searchGeneration.ensureCurrent(searchTicket)
-            results = page.withUniqueDisplayIds(MediaItem::id)
+            publishSearchPage(page, query, append = false)
             pageStart = page.size
             hasMore = page.size == 40 && pageStart < 300
             account?.rememberSearch(query)
@@ -310,7 +335,7 @@ private fun AccountSearchScreen(
         }
     }
 
-    LaunchedEffect(gridState, results.size, hasMore, loading, keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow, client) {
+    LaunchedEffect(gridState, results.size, hasMore, loading, keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow, client, language) {
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.any { it.key == "search-load-more" } }
             .distinctUntilChanged()
             .collect { loadMoreVisible ->
@@ -343,7 +368,7 @@ private fun AccountSearchScreen(
                     )
                     currentCoroutineContext().ensureActive()
                     searchGeneration.ensureCurrent(searchTicket)
-                    results = (results + page).withUniqueDisplayIds(MediaItem::id)
+                    publishSearchPage(page, keyword.trim(), append = true)
                     appendError = null
                     pageStart += page.size
                     hasMore = page.size == 40 && pageStart < 300
@@ -351,28 +376,9 @@ private fun AccountSearchScreen(
             }
     }
 
-    val folded = remember(results) {
-        results.groupBy { if (it.type.equals("Episode", true)) it.seriesId ?: it.id else it.id }
-            .values.map { group -> group.firstOrNull { it.type.equals("Series", true) } ?: group.first() }
-    }
-    val visibleResults = remember(folded, keyword) {
-        val query = keyword.trim()
-        rankSearchItems(folded, query) { name, needle ->
-            runCatching {
-                val full = Pinyin.toPinyin(name, "").filterNot(Char::isWhitespace)
-                val initials = Pinyin.toPinyin(name, " ").split(' ').mapNotNull { it.firstOrNull() }.joinToString("")
-                when {
-                    full.equals(needle, true) || initials.equals(needle, true) -> 0
-                    full.startsWith(needle, true) || initials.startsWith(needle, true) -> 1
-                    full.contains(needle, true) || initials.contains(needle, true) -> 2
-                    else -> 3
-                }
-            }.getOrDefault(3)
-        }
-    }
     val errorPresentation = searchErrorPresentation(visibleResults.size, searchError, appendError)
     EmptySearchPageEffect(
-        searchKey = listOf(keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow) + listOfNotNull(client),
+        searchKey = listOf(keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow, language) + listOfNotNull(client),
         loadedItemCount = pageStart,
         visibleCount = visibleResults.size,
         hasMore = { hasMore },
@@ -401,7 +407,7 @@ private fun AccountSearchScreen(
             )
             currentCoroutineContext().ensureActive()
             searchGeneration.ensureCurrent(searchTicket)
-            results = (results + page).withUniqueDisplayIds(MediaItem::id)
+            publishSearchPage(page, keyword.trim(), append = true)
             appendError = null
             pageStart += page.size
             hasMore = page.size == 40 && pageStart < 300

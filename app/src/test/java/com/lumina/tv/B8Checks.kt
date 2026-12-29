@@ -46,7 +46,7 @@ object B8Checks {
 
         val root = sourceRoot()
         val search = root.resolve("src/main/java/com/lumina/tv/ui/screens/SearchScreen.kt").readText()
-        val appendFlow = search.substringAfter("LaunchedEffect(gridState,").substringBefore("val folded =")
+        val appendFlow = search.substringAfter("LaunchedEffect(gridState,").substringBefore("val errorPresentation =")
         check(appendFlow.contains("appendError = searchFailureMessage(e)"))
         check(!appendFlow.contains("searchError ="))
         check(search.contains("onClick = { retryAppend() }"))

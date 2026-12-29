@@ -548,7 +548,7 @@ object B7Checks {
         val mdblist = root.resolve("src/main/java/com/lumina/tv/data/MdblistClient.kt").readText()
         check(!search.contains("SideEffect { visibleResultCount"))
         check(!search.contains("visibleResultCount ="))
-        check(search.contains("searchKey = listOf(keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow)"))
+        check(search.contains("searchKey = listOf(keyword, typeFilter, favoritesOnly, unwatchedOnly, searchNow, language)"))
         check(search.contains("visibleCount = visibleResults.size") && search.contains("loadedItemCount = pageStart"))
         check(search.contains("LaunchedEffect(searchKey, loadedItemCount, visibleCount)"))
         check(search.contains("snapshotFlow { Triple(visibleCount, hasMore(), loading()) }"))
