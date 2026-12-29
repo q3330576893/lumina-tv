@@ -66,6 +66,7 @@ object SamplesMain {
             "R-C19 preview release outcomes" to { PreviewReleaseChecks.run() },
             "R-C21 PlaybackInfo resume position" to { ResumePositionChecks.run() },
             "R-C49 bounded JSON and episode pages" to { BoundedJsonChecks.run() },
+            "R-C51 bounded STRM download" to { StrmTextChecks.run() },
             "Erika playback" to { ErikaChecks.run() },
         )
         allSuites.forEachIndexed { index, (name, run) ->

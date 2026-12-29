@@ -1469,17 +1469,12 @@ class EmbyClient(
         }
     }
 
-    /** 读取纯文本响应：.strm 内容是文本，不能按 JSON 解析 */
-    private suspend fun getText(target: String): String? = catchingRequest {
+    private suspend fun getStrmText(target: String): String {
         val req = Request.Builder().url(target)
             .header("X-Emby-Authorization", authHeader())
             .build()
-        http.readCancellable(req) { resp ->
-            val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw EmbyException("HTTP ${resp.code}")
-            text
-        }
-    }.getOrNull()
+        return http.readCancellable(req) { it.readStrmText() }
+    }
 
     /** 从 .strm 文本里取第一条有效地址，跳过空行与 # 注释行 */
     private fun extractStrmUrl(text: String?): String? {
@@ -1697,7 +1692,7 @@ class EmbyClient(
             val serverDirectUrl = usablePlaybackUrl(first.optString("DirectStreamUrl"))
             val isStrmItem = isStrmSource(first)
             val strmText = if (isStrmItem && serverDirectUrl == null && !forceTranscode) {
-                getText(url("/Items/${item.id}/Download", mapOf("UserId" to userId)))
+                getStrmText(url("/Items/${item.id}/Download", mapOf("UserId" to userId)))
             } else null
             val directLinkUrl = serverDirectUrl ?: extractStrmUrl(strmText)?.let(::usablePlaybackUrl)
             // One selected route owns URL, mode and timeline together. No synthetic HLS fallback.
