@@ -38,6 +38,32 @@ internal class AccountContentState(private val sp: SharedPreferences, private va
         edit.putBoolean(marker, true).apply()
     }
 
+    // Device-wide search_history has no proven owner. Never import or fall back to it.
+    var recordSearches: Boolean
+        get() = sp.getBoolean(key("record_searches"), true)
+        set(value) { synchronized(sp) { sp.edit().putBoolean(key("record_searches"), value).apply() } }
+
+    fun searchHistory(): List<String> = runCatching {
+        val array = org.json.JSONArray(sp.getString(key("search_history"), "[]") ?: "[]")
+        (0 until array.length()).mapNotNull { array.optString(it).trim().takeIf(String::isNotEmpty) }
+            .distinct().take(8)
+    }.getOrDefault(emptyList())
+
+    private fun saveSearches(entries: List<String>) {
+        sp.edit().putString(key("search_history"), org.json.JSONArray(entries).toString()).apply()
+    }
+
+    fun rememberSearch(query: String) = synchronized(sp) {
+        val normalized = query.trim()
+        if (normalized.isNotEmpty() && recordSearches) {
+            saveSearches((listOf(normalized) + searchHistory().filterNot { it.equals(normalized, true) }).take(8))
+        }
+    }
+
+    fun removeSearch(query: String) = synchronized(sp) { saveSearches(searchHistory() - query) }
+
+    fun clearSearchHistory() = synchronized(sp) { sp.edit().remove(key("search_history")).apply() }
+
     var introMapJson: String
         get() = sp.getString(key("intro_map"), "{}") ?: "{}"
         set(value) { synchronized(sp) { sp.edit().putString(key("intro_map"), value).apply() } }

@@ -790,29 +790,7 @@ class Prefs internal constructor(
         get() = sp.getBoolean("auto_next", false)
         set(v) = sp.edit().putBoolean("auto_next", v).apply()
 
-    var searchHistoryJson: String
-        get() = sp.getString("search_history", "[]") ?: "[]"
-        private set(v) = sp.edit().putString("search_history", v).apply()
-
-    fun searchHistory(): List<String> = runCatching {
-        val array = org.json.JSONArray(searchHistoryJson)
-        (0 until array.length()).mapNotNull { array.optString(it).trim().takeIf(String::isNotEmpty) }.take(8)
-    }.getOrDefault(emptyList())
-
-    fun rememberSearch(query: String) {
-        val normalized = query.trim()
-        if (normalized.isBlank()) return
-        searchHistoryJson = org.json.JSONArray().apply {
-            (listOf(normalized) + searchHistory().filterNot { it.equals(normalized, ignoreCase = true) })
-                .take(8).forEach(::put)
-        }.toString()
-    }
-
-    fun removeSearch(query: String) {
-        searchHistoryJson = org.json.JSONArray().apply {
-            searchHistory().filterNot { it == query }.forEach(::put)
-        }.toString()
-    }
+    internal fun searchAccount(scope: String): AccountContentState = AccountContentState(sp, scope)
 
     /** 开机自启（TV 盒子实用） */
     var bootLaunch: Boolean

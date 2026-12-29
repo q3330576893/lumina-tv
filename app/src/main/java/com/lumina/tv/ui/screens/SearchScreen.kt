@@ -1,6 +1,9 @@
 package com.lumina.tv.ui.screens
 
 import com.lumina.tv.data.ImageSizes
+import com.lumina.tv.data.AccountContentState
+import com.lumina.tv.data.EmbyClient
+import com.lumina.tv.data.identityScope
 
 import androidx.compose.ui.text.style.TextOverflow
 
@@ -137,6 +140,21 @@ fun SearchScreen(
 ) {
     val client = AppRuntime.client
     val prefs = AppRuntime.prefs
+    val scope = remember(client?.baseUrl, client?.userId) { client?.let { identityScope(it.baseUrl, it.userId) } }
+    key(scope) {
+        val account = remember(prefs, scope) { scope?.let { prefs?.searchAccount(it) } }
+        AccountSearchScreen(client, account, initialKeyword, onOpenDetail, onBack)
+    }
+}
+
+@Composable
+private fun AccountSearchScreen(
+    client: EmbyClient?,
+    account: AccountContentState?,
+    initialKeyword: String,
+    onOpenDetail: (String) -> Unit,
+    onBack: () -> Unit,
+) {
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     val inputFocus = remember { FocusRequester() }
@@ -157,7 +175,8 @@ fun SearchScreen(
     var emptyPageContinuation by remember { mutableIntStateOf(0) }
     var searchNow by remember { mutableIntStateOf(0) }
     var handledSearchNow by remember { mutableIntStateOf(0) }
-    var history by remember { mutableStateOf(prefs?.searchHistory().orEmpty().distinct()) }
+    var recording by remember(account) { mutableStateOf(account?.recordSearches == true) }
+    var history by remember(account) { mutableStateOf(account?.searchHistory().orEmpty()) }
     val historyRequesters = remember { mutableMapOf<String, FocusRequester>() }
     history.forEach { historyRequesters.getOrPut(it) { FocusRequester() } }
     var pendingHistoryFocus by remember { mutableStateOf<String?>(null) }
@@ -286,8 +305,8 @@ fun SearchScreen(
             results = page.withUniqueDisplayIds(MediaItem::id)
             pageStart = page.size
             hasMore = page.size == 40 && pageStart < 300
-            prefs?.rememberSearch(query)
-            history = prefs?.searchHistory().orEmpty().distinct()
+            account?.rememberSearch(query)
+            history = account?.searchHistory().orEmpty()
         }
     }
 
@@ -556,9 +575,20 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    if (history.isNotEmpty()) {
+                    if (account != null) {
                         item(key = "search-history-heading", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                            Text("最近搜索", color = TextSub, fontSize = 16.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("最近搜索", color = TextSub, fontSize = 16.sp)
+                                FilterChip(if (recording) "记录搜索：开" else "记录搜索：关", recording) {
+                                    account.recordSearches = !recording
+                                    recording = account.recordSearches
+                                }
+                                if (history.isNotEmpty()) FilterChip("清空历史", false) {
+                                    account.clearSearchHistory()
+                                    history = emptyList()
+                                    pendingHistoryFocus = ""
+                                }
+                            }
                         }
                         items(history, key = { searchHistoryItemKey(it) }) { entry ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -573,8 +603,8 @@ fun SearchScreen(
                                     .semantics { contentDescription = "删除搜索历史：$entry" }, corner = 15.dp,
                                     onFocused = { searchGeneration.accept(searchTicket) { focusedLatestId = null; focusedHistoryEntry = null } },
                                     onClick = {
-                                        prefs?.removeSearch(entry)
-                                        val updated = prefs?.searchHistory().orEmpty().distinct()
+                                        account.removeSearch(entry)
+                                        val updated = account.searchHistory()
                                         pendingHistoryFocus = focusNeighborAfterRemoval(history, entry, updated) ?: ""
                                         history = updated
                                     }) { focused ->
