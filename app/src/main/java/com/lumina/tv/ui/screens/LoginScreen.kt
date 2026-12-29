@@ -177,18 +177,23 @@ fun loginRequiredField(host: String, user: String): LoginRequiredField? = when {
 }
 
 @Composable
-fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (String) -> Unit = {}) {
+fun LoginScreen(
+    onLoggedIn: () -> Unit,
+    onCancel: () -> Unit = {},
+    onNavigate: (String) -> Unit = {},
+    draft: SavedServer? = null,
+) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
     val prefs = AppRuntime.prefs
     val attempts = remember { LoginAttemptGuard() }
     var loginJob by remember { mutableStateOf<Job?>(null) }
-    val initialAddress = remember { prefs?.baseUrl?.let { parseServerAddress(it) } }
+    val initialAddress = remember { (draft?.url ?: prefs?.baseUrl)?.let { parseServerAddress(it) } }
     var scheme by remember { mutableStateOf(initialAddress?.scheme ?: "http") }
     var host by remember { mutableStateOf(initialAddress?.hostWithPath.orEmpty()) }
     var port by remember { mutableStateOf(initialAddress?.port?.toString() ?: "8096") }
-    var user by remember { mutableStateOf(prefs?.userName.orEmpty()) }
+    var user by remember { mutableStateOf((draft?.userName ?: prefs?.userName).orEmpty()) }
     var pass by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var probing by remember { mutableStateOf(false) }
@@ -197,7 +202,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: () -> Unit = {}, onNavigate: (
     var pendingLoginBase by remember { mutableStateOf<String?>(null) }
     var scanLoginRequested by remember { mutableStateOf(false) }
     var paired by remember { mutableStateOf(false) }
-    var pairingAlias by remember { mutableStateOf<String?>(null) }
+    var pairingAlias by remember { mutableStateOf(draft?.name) }
     var pairingNote by remember { mutableStateOf<String?>(null) }
     var helpOpen by remember { mutableStateOf(false) }
     var scanError by remember { mutableStateOf<String?>(null) }

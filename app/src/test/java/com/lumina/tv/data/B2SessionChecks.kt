@@ -149,10 +149,6 @@ internal object B2SessionChecks {
         prefs.removeSavedServer(invalid)
         prefs.renameSavedServer(invalid, "Must not rename")
         check(prefs.savedServersJson == before)
-        prefs.prepareServerLogin(invalid, "draft")
-        check(prefs.currentSavedServer() == null && !prefs.hasSession())
-        check(prefs.baseUrl == invalid && prefs.userName == "draft" && prefs.token.isEmpty() && prefs.userId.isEmpty())
-        check(prefs.savedServersJson == before)
     }
 
     private fun runtimeRestore() {
@@ -166,7 +162,16 @@ internal object B2SessionChecks {
             AppRuntime.client = null
             AppRuntime.applySession(a)
             check(AppRuntime.prefs?.readSession() == a)
+            val clientA = AppRuntime.client
+            val draft = SavedServer(b.serverName, b.baseUrl, b.userName, "", "", 0)
+            check(AppRuntime.prefs?.upsertServer(draft) == true)
+            check(AppRuntime.switchToServerResult(draft.url) == AppRuntime.ServerSwitchResult.MISSING_CREDENTIALS)
+            check(AppRuntime.client === clientA && AppRuntime.session == a)
+            val restarted = Prefs(B2MemoryPrefs(memory.values).sp, encrypt, decrypt, keyAliasExists = { true })
+            check(restarted.readSession() == a && restarted.userId == a.userId && restarted.baseUrl == a.baseUrl)
+            check(AppRuntime.prefs?.upsertServer(draft.copy(token = b.token, userId = b.userId)) == true)
             memory.failCommit = true
+            check(AppRuntime.switchToServerResult(draft.url) == AppRuntime.ServerSwitchResult.STORAGE_FAILED)
             check(runCatching { AppRuntime.applySession(b) }.isFailure)
             check(AppRuntime.session == a && AppRuntime.client?.baseUrl == a.baseUrl)
             memory.failCommit = false

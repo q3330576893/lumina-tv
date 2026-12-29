@@ -168,14 +168,17 @@ object AppRuntime {
         return true
     }
 
+    enum class ServerSwitchResult { SWITCHED, MISSING_CREDENTIALS, STORAGE_FAILED }
+
+    fun switchToServer(url: String): Boolean = switchToServerResult(url) == ServerSwitchResult.SWITCHED
+
     @Synchronized
-    fun switchToServer(url: String): Boolean {
-        val p = prefs ?: return false
-        val serverKey = canonicalServerKey(url) ?: return false
+    fun switchToServerResult(url: String): ServerSwitchResult {
+        val p = prefs ?: return ServerSwitchResult.STORAGE_FAILED
+        val serverKey = canonicalServerKey(url) ?: return ServerSwitchResult.MISSING_CREDENTIALS
         val saved = p.savedServerList().firstOrNull {
             canonicalServerKey(it.url) == serverKey
-        } ?: return false
-        if (saved.token.isBlank()) return false
+        } ?: return ServerSwitchResult.MISSING_CREDENTIALS
         val switched = Session(
             baseUrl = saved.url,
             token = saved.token,
@@ -183,11 +186,11 @@ object AppRuntime {
             userName = saved.userName,
             serverName = saved.name,
         )
-        if (!com.lumina.tv.data.SessionStore.complete(switched)) return false
-        if (!p.saveSession(switched)) return false
+        if (!com.lumina.tv.data.SessionStore.complete(switched)) return ServerSwitchResult.MISSING_CREDENTIALS
+        if (!p.saveSession(switched)) return ServerSwitchResult.STORAGE_FAILED
         activateSession(switched)
         p.upsertServer(saved)
-        return true
+        return ServerSwitchResult.SWITCHED
     }
 
     @Synchronized

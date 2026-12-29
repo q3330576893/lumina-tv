@@ -111,13 +111,13 @@ internal class SessionStore(
     }.onFailure { failed("write", it) }.getOrDefault(false)
 
     @Synchronized
-    fun clear(loginUrl: String = "", loginUser: String = ""): Boolean = runCatching {
+    fun clear(): Boolean = runCatching {
         val edit = sp.edit().putString(KEY, "none").remove(CHECKSUM).remove(FALLBACK)
         removeLegacy(edit)
         if (sp.contains(CREDENTIAL_FALLBACK_FLAG)) {
             edit.putBoolean(CREDENTIAL_FALLBACK_FLAG, sp.contains(SAVED_SERVERS_FALLBACK))
         }
-        edit.putString(DRAFT_URL, loginUrl).putString(DRAFT_USER, loginUser).remove(DRAFT_NAME)
+        edit.remove(DRAFT_URL).remove(DRAFT_USER).remove(DRAFT_NAME)
         val cleared = edit.commit()
         log("secret stage=clear key=$KEY result=$cleared")
         if (!cleared) {

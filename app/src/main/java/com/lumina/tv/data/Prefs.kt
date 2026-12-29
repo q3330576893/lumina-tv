@@ -906,10 +906,6 @@ class Prefs internal constructor(
 
     fun readSession(): Session? = sessionStore.read()
 
-    fun prepareServerLogin(url: String, user: String): Boolean = sessionStore.clear(url, user).also { cleared ->
-        if (!cleared) PageLog.add("prefs prepareServerLogin failed")
-    }
-
     fun clearSession(): Boolean = sessionStore.clear().also { cleared ->
         if (!cleared) PageLog.add("prefs clearSession failed")
     }

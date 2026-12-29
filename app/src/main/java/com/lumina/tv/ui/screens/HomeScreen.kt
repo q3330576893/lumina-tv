@@ -172,6 +172,7 @@ import com.lumina.tv.data.LibraryView
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.ItemsPage
+import com.lumina.tv.data.SavedServer
 import com.lumina.tv.diag.PageLog
 import com.lumina.tv.ui.components.FocusSurface
 import com.lumina.tv.ui.components.FocusScale
@@ -250,7 +251,7 @@ fun HomeScreen(
     onPlay: (MediaItem) -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
-    onSwitchServer: () -> Unit,
+    onSwitchServer: (SavedServer?) -> Unit,
     onLogout: () -> Unit,
     active: Boolean = true,
 ) {
@@ -1464,7 +1465,7 @@ private fun NavBar(
     onSelect: (HomeTab, String?) -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
-    onSwitchServer: () -> Unit,
+    onSwitchServer: (SavedServer?) -> Unit,
     onLogout: () -> Unit,
     onServerSwitched: () -> Unit,
     navFocus: FocusRequester,
@@ -1505,7 +1506,7 @@ private fun NavBar(
 @Composable
 private fun ServerCapsule(
     modifier: Modifier,
-    onSwitchServer: () -> Unit,
+    onSwitchServer: (SavedServer?) -> Unit,
     onLogout: () -> Unit,
     onServerSwitched: () -> Unit,
     navFocus: FocusRequester,
@@ -1625,18 +1626,22 @@ private fun ServerCapsule(
                                         corner = LuminaRadius.Md,
                                         scaleTo = 1f,
                                         onClick = {
-                                            if (AppRuntime.switchToServer(server.url)) {
-                                                serverMenuOpen = false
-                                                onServerSwitched()
-                                            } else {
-                                                if (AppRuntime.prefs?.prepareServerLogin(server.url, server.userName) == true) {
+                                            when (AppRuntime.switchToServerResult(server.url)) {
+                                                AppRuntime.ServerSwitchResult.SWITCHED -> {
+                                                    serverMenuOpen = false
+                                                    onServerSwitched()
+                                                }
+                                                AppRuntime.ServerSwitchResult.MISSING_CREDENTIALS -> {
                                                     serverMenuOpen = false
                                                     android.widget.Toast.makeText(
-                                                        context,
-                                                        "该服务器登录已过期，请重新登录",
-                                                        android.widget.Toast.LENGTH_SHORT,
+                                                        context, "请补充该服务器的登录信息", android.widget.Toast.LENGTH_SHORT,
                                                     ).show()
-                                                    onSwitchServer()
+                                                    onSwitchServer(server.copy(token = "", userId = ""))
+                                                }
+                                                AppRuntime.ServerSwitchResult.STORAGE_FAILED -> {
+                                                    android.widget.Toast.makeText(
+                                                        context, "无法保存登录会话，请检查设备存储后重试", android.widget.Toast.LENGTH_SHORT,
+                                                    ).show()
                                                 }
                                             }
                                         },
@@ -1673,7 +1678,7 @@ private fun ServerCapsule(
                             Spacer(Modifier.fillMaxWidth().height(LuminaStroke.Thin).background(LuminaColors.DividerMenu))
                             Spacer(Modifier.height(LuminaSpacing.Xs))
                         }
-                        MenuRowGlass("切换服务器 / 账号", "重新扫码或输入地址登录") { serverMenuOpen = false; onSwitchServer() }
+                        MenuRowGlass("切换服务器 / 账号", "重新扫码或输入地址登录") { serverMenuOpen = false; onSwitchServer(null) }
                         MenuRowGlass("退出当前服务器", "清除登录状态并返回登录页", danger = true) { serverMenuOpen = false; onLogout() }
                     }
                 }

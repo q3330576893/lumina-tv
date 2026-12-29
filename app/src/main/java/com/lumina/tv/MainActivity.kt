@@ -58,7 +58,7 @@ import com.lumina.tv.ui.screens.SplashScreen
 import com.lumina.tv.ui.theme.LuminaTheme
 
 sealed interface Screen {
-    data object Login : Screen
+    data class Login(val draft: com.lumina.tv.data.SavedServer? = null) : Screen
     data object Home : Screen
     data class Detail(val id: String, val previousId: String? = null) : Screen
     data class Play(val item: MediaItem, val sourceId: String? = null, val startIntent: PlaybackStartIntent = PlaybackStartIntent.Resume) : Screen
@@ -70,7 +70,7 @@ private data class BackStackEntry(val screen: Screen, val returnTo: Screen? = nu
 
 /** 页面层级深度，用于决定导航切换动画方向。 */
 private fun Screen.depth(): Int = when (this) {
-    Screen.Login -> 0
+    is Screen.Login -> 0
     Screen.Home -> 1
     is Screen.Detail -> 2
     is Screen.Play -> 3
@@ -226,7 +226,7 @@ private fun AppRoot(
     }
     val backStack = remember {
         androidx.compose.runtime.mutableStateListOf(
-            BackStackEntry(if (AppRuntime.session != null) Screen.Home else Screen.Login)
+            BackStackEntry(if (AppRuntime.session != null) Screen.Home else Screen.Login())
         )
     }
     val screen = backStack.last().screen
@@ -322,6 +322,7 @@ private fun AppRoot(
             is Screen.Login -> LoginScreen(
                 onLoggedIn = { replaceRoot(Screen.Home) },
                 onCancel = { goBack() },
+                draft = target.draft,
                 onNavigate = { destination ->
                     when (destination) {
                         "search" -> navigate(Screen.Search())
@@ -341,13 +342,13 @@ private fun AppRoot(
                     },
                     onSearch = { navigate(Screen.Search()) },
                     onSettings = { navigate(Screen.Settings) },
-                    onSwitchServer = {
-                        navigate(Screen.Login, Screen.Home)
+                    onSwitchServer = { draft ->
+                        navigate(Screen.Login(draft), Screen.Home)
                     },
                     onLogout = {
                         if (AppRuntime.logout()) {
                             com.lumina.tv.data.LibraryCache.clear()
-                            replaceRoot(Screen.Login)
+                            replaceRoot(Screen.Login())
                         }
                     },
                     active = target == screen,
@@ -394,7 +395,7 @@ private fun AppRoot(
                 BackHandler { goBack() }
                 com.lumina.tv.ui.screens.settings.SettingsScreen(
                     onBack = { goBack() },
-                    onLogout = { if (AppRuntime.logout()) replaceRoot(Screen.Login) },
+                    onLogout = { if (AppRuntime.logout()) replaceRoot(Screen.Login()) },
                 )
             }
         }
@@ -404,7 +405,7 @@ private fun AppRoot(
 }
 
 private fun Screen.stateKey(): String = when (this) {
-    Screen.Login -> "login"
+    is Screen.Login -> "login"
     Screen.Home -> "home"
     is Screen.Detail -> "detail:$id"
     is Screen.Play -> "play:${item.id}"
