@@ -21,3 +21,20 @@ internal fun surfaceAction(valid: Boolean, sameSurface: Boolean): SurfaceAction 
     sameSurface -> SurfaceAction.REUSE
     else -> SurfaceAction.ATTACH
 }
+
+/** Invalidate before queuing work, even when Android reuses the same Surface object. */
+internal class SurfaceGeneration {
+    private val revision = java.util.concurrent.atomic.AtomicLong()
+    fun advance() = revision.incrementAndGet()
+    fun current(ticket: Long) = ticket == revision.get()
+}
+
+internal class WorkerTiming(private val queuedAt: Long) {
+    @Volatile var startedAt: Long? = null
+    @Volatile var endedAt: Long? = null
+    fun describe(now: Long): String {
+        val start = startedAt
+        val phase = if (start == null) "queue" else "worker"
+        return "phase=$phase queueMs=${(start ?: now) - queuedAt} workerMs=${if (start == null) 0 else (endedAt ?: now) - start}"
+    }
+}

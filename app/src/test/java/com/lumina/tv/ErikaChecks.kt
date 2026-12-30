@@ -347,6 +347,18 @@ internal object ErikaChecks {
             check(timeout.beginRelease().destroyed() == timeout && timeout.timedOut() == timeout)
         }
         check(ErikaLifecycle.entries.filter { it.acceptsCommands } == listOf(fresh))
+        val generations = com.lumina.tv.player.erika.SurfaceGeneration()
+        val create = generations.advance()
+        val resize = generations.advance()
+        check(!generations.current(create) && generations.current(resize))
+        generations.advance() // synchronous detach invalidates even an unconfirmed attach
+        check(!generations.current(resize))
+        val timing = com.lumina.tv.player.erika.WorkerTiming(10)
+        check(timing.describe(810) == "phase=queue queueMs=800 workerMs=0")
+        timing.startedAt = 30
+        check(timing.describe(810) == "phase=worker queueMs=20 workerMs=780")
+        timing.endedAt = 850
+        check(timing.describe(900).endsWith("workerMs=820"))
         check(surfaceAction(valid = false, sameSurface = true) == SurfaceAction.INVALID)
         check(surfaceAction(valid = false, sameSurface = false) == SurfaceAction.INVALID)
         check(surfaceAction(valid = true, sameSurface = true) == SurfaceAction.REUSE)

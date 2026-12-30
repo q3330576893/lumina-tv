@@ -85,12 +85,15 @@ class ErikaEngine(context: Context) {
         private set
     private val stats by lazy { ErikaNative.PresenterStats() }
 
+    internal val surfaceGeneration = SurfaceGeneration()
+    private var boundGeneration = 0L
     private val submissionLock = Any()
     private val coldOpen = ErikaOpenCancellation<Pointer> { interrupt ->
         // Neither the UI nor the serial command queue should wait inside the interrupt ABI.
         com.lumina.tv.AppRuntime.appScope.launch { interrupt() }
     }
     internal val openCancelled get() = coldOpen.cancelled
+    internal fun interruptOpen() = coldOpen.interrupt()
     fun cancelOpen() = coldOpen.cancel()
     @Volatile private var lifecycle = ErikaLifecycle.ACTIVE
     internal val acceptingCommands get() = lifecycle.acceptsCommands
@@ -138,7 +141,7 @@ class ErikaEngine(context: Context) {
             framePosted = false
             if (!canPump()) return
             val mode = pump()
-            if (!mode.render) return
+            if (!mode.render || !surfaceGeneration.current(boundGeneration)) return
             guarded(Unit, "render") {
                 val handle = presenter ?: return@guarded
                 // The v0.3.9 tick can return PresenterStats. Observe frame one immediately,
@@ -476,8 +479,10 @@ class ErikaEngine(context: Context) {
     }
 
     /** Never pass an invalid Surface to the platform, including after a queued attach. */
-    fun setSurface(surface: Surface?): Boolean =
+    internal fun setSurface(surface: Surface?, ticket: Long): Boolean =
         onWorker(false, if (surface == null) "detach" else "attach") {
+            if (!surfaceGeneration.current(ticket)) return@onWorker false
+            boundGeneration = ticket
             require(surface == null || surface.isValid) { "Surface is not valid" }
             if (surface !== this.surface) {
                 detachSurface()
@@ -567,6 +572,7 @@ class ErikaEngine(context: Context) {
     }
 
     private fun refreshSurface(): Boolean {
+        if (!surfaceGeneration.current(boundGeneration)) return true
         val target = surface ?: return true
         if (!target.isValid) {
             fail("Surface became invalid", "attach")
@@ -820,20 +826,30 @@ class ErikaEngine(context: Context) {
     }
 
     private fun <T> onWorker(fallback: T, operation: String, action: () -> T): T {
+        val timing = WorkerTiming(SystemClock.elapsedRealtime())
         val task = synchronized(submissionLock) {
             if (!acceptingCommands) return fallback
-            FutureTask(Callable { if (acceptingCommands) guarded(fallback, operation, action) else fallback }).also {
+            FutureTask(Callable {
+                timing.startedAt = SystemClock.elapsedRealtime()
+                try {
+                    if (acceptingCommands) guarded(fallback, operation, action) else fallback
+                } finally {
+                    timing.endedAt = SystemClock.elapsedRealtime()
+                }
+            }).also {
                 if (Thread.currentThread() === worker) it.run()
                 else check(handler.post(it)) { "Erika worker has stopped" }
             }
         }
-        return await(task, fallback, operation)
+        return await(task, fallback, operation, timing = timing)
     }
 
-    private fun <T> await(task: FutureTask<T>, fallback: T, operation: String, cleanup: Boolean = false): T {
+    private fun <T> await(task: FutureTask<T>, fallback: T, operation: String, cleanup: Boolean = false,
+                          timing: WorkerTiming? = null): T {
         val timeoutMs = erikaTimeoutMs(operation)
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         var interrupted = false
+        var expired = false
         try {
             while (true) {
                 try {
@@ -844,6 +860,7 @@ class ErikaEngine(context: Context) {
                 }
             }
         } catch (_: TimeoutException) {
+            expired = true
             val timedOut = if (operation == "refreshTracks" && readingTracks) "tracks" else operation
             val message = "Erika native timeout operation=$timedOut timeoutMs=$timeoutMs"
             synchronized(submissionLock) {
@@ -859,6 +876,10 @@ class ErikaEngine(context: Context) {
         } catch (failure: ExecutionException) {
             throw IllegalStateException("Erika worker failed", failure.cause)
         } finally {
+            if (timing != null && (expired || operation == "attach" || operation == "detach" || operation == "open")) {
+                com.lumina.tv.diag.AppLog.debug("Erika operation=$operation timeout=$expired " +
+                    timing.describe(SystemClock.elapsedRealtime()))
+            }
             if (interrupted) Thread.currentThread().interrupt()
         }
     }

@@ -328,23 +328,35 @@ internal class ErikaPlayerController(
             return true
         }
         if (action != SurfaceAction.REUSE) matchedFps = null
-        if (action != SurfaceAction.INVALID && engine.setSurface(surface)) {
-            attachedSurface = surface
-            attachedWidth = width
-            attachedHeight = height
-            return true
+        if (action == SurfaceAction.INVALID) {
+            detachSurface()
+            publishFailure("attach", "Erika surface unavailable")
+            return false
         }
-        detachSurface()
-        publishFailure("attach", "Erika surface unavailable")
-        return false
+        val ticket = engine.surfaceGeneration.advance()
+        attachedSurface = surface
+        attachedWidth = width
+        attachedHeight = height
+        // This serial queue also submits open. A stale resize cannot reattach after detach.
+        return io.submit({
+            engine.surfaceGeneration.current(ticket) && engine.setSurface(surface, ticket)
+        }) { result ->
+            if (engine.surfaceGeneration.current(ticket) && !result.getOrDefault(false)) {
+                detachSurface()
+                publishFailure("attach", "Erika surface unavailable")
+            }
+        }
     }
     fun detachSurface() {
         if (attachedSurface == null) return
+        val ticket = engine.surfaceGeneration.advance()
         attachedSurface = null
         attachedWidth = 0
         attachedHeight = 0
         matchedFps = null
-        if (engine.acceptingCommands) engine.setSurface(null)
+        // Interrupt only an active network ticket. Permanent cancellation belongs to retirement.
+        if (opening) engine.interruptOpen()
+        if (engine.acceptingCommands) engine.setSurface(null, ticket)
     }
     fun cancelOpen() {
         if (!opened) engine.cancelOpen()
