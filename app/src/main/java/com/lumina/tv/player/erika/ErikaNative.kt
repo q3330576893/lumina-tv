@@ -338,8 +338,20 @@ internal object ErikaNative {
 
     data class JsonCapture(val status: String, val json: String? = null)
 
-    fun diagnostics(api: Api, handle: Pointer, onStatus: (Int) -> Unit): JsonCapture = readJson(api, 64 * 1024) {
-        api.erika_presenter_get_diagnostics_json(handle, it).also(onStatus)
+    fun diagnostics(api: Api, handle: Pointer, onStatus: (Int) -> Unit): ByteArray? {
+        val output = PointerByReference()
+        try {
+            val status = api.erika_presenter_get_diagnostics_json(handle, output)
+            onStatus(status)
+            if (status != OK) return null
+            val pointer = output.value ?: return null
+            // NUL-terminated UTF-8 needs at most three bytes per UTF-16 code unit.
+            val length = pointer.indexOf(0L, 0)
+            if (length !in 1L..(3L * MAX_DIAGNOSTIC_CHARS)) return null
+            return pointer.getByteArray(0L, length.toInt())
+        } finally {
+            output.value?.let(api::erika_string_free)
+        }
     }
 
     // The native ring itself is bounded to 2000 entries / 512 KiB; each entry is <= 4 KiB.

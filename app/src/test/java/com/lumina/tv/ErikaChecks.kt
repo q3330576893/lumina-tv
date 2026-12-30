@@ -5,6 +5,8 @@ import com.lumina.tv.player.PlaybackFailureReason
 import com.lumina.tv.player.PlaybackPath
 import com.lumina.tv.player.PlaybackPathFailure
 import com.lumina.tv.player.PlaybackPathFailures
+import com.lumina.tv.player.erika.DiagnosticSlot
+import com.lumina.tv.player.erika.parseDiagnostics
 import com.lumina.tv.player.erika.DrainStep
 import com.lumina.tv.player.erika.drainTrackRound
 import com.lumina.tv.player.erika.DIAGNOSTICS_INTERVAL_MS
@@ -254,12 +256,37 @@ internal object ErikaChecks {
         check(releases == 3)
     }
 
+    private fun diagnosticParsing() {
+        val json = """{"decoder":{"activeBackend":"media_codec"},"presenter":{"gpuAdapter":"OpenGL"},"lateDrops":9}"""
+        val parsed = checkNotNull(parseDiagnostics(json.toByteArray()))
+        check(parsed.decoder == "mediacodec" && parsed.renderer == "gles" && parsed.stutter.lateDrops == 9L)
+        check(parseDiagnostics("{".toByteArray()) == null)
+        check(parseDiagnostics((json + " ".repeat(65536)).toByteArray()) == null)
+        val tasks = ArrayDeque<() -> Unit>()
+        val observed = mutableListOf<String?>()
+        val slot = DiagnosticSlot({ bytes, complete -> tasks.add { complete(parseDiagnostics(bytes)) } },
+            { observed += it.decoder })
+        slot.offer(json.toByteArray())
+        repeat(10) { slot.offer(json.toByteArray()) }
+        slot.offer(json.replace("media_codec", "software").toByteArray())
+        check(tasks.size == 1)
+        tasks.removeFirst()()
+        check(tasks.size == 1 && observed.isEmpty())
+        tasks.removeFirst()()
+        check(observed == listOf("software"))
+        slot.offer(json.toByteArray())
+        slot.reset()
+        tasks.removeFirst()()
+        check(observed.size == 1)
+    }
+
     private fun startup() {
         val startup = ErikaStartup(100)
         val json = startup.json
         for (key in listOf("openStartAt", "openMs", "decodeInitMs", "firstFrameSource", "jitter", "lateDrops")) {
             check(json.has(key) && json.isNull(key))
         }
+        diagnosticParsing()
         val malformed = readErikaStutter(JSONObject("""{"jitter":"NaN","lateDrops":-3,"seekPrerollDroppedFrames":1.2}"""))
         check(malformed == readErikaStutter(null))
         startup.selected("https://secret/?token=secret")

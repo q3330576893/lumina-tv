@@ -14,7 +14,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.json.JSONObject
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
@@ -202,37 +201,38 @@ class ErikaEngine(context: Context) {
         }
     }
 
+    private val diagnosticSlot = DiagnosticSlot(dispatch = { bytes, complete ->
+        com.lumina.tv.AppRuntime.appScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            val result = parseDiagnostics(bytes)
+            handler.post { complete(result) }
+        }
+    }, publish = { result ->
+        if (canPump()) {
+            if (probe.stutter != result.stutter) probe = probe.copy(stutter = result.stutter)
+            val current = videoStats.value
+            videoStats.value = current.copy(decoder = result.decoder ?: current.decoder, renderer = result.renderer)
+        }
+    })
+
     private fun updateVideoStats(handle: Pointer) {
         val now = SystemClock.elapsedRealtime()
-        // The stats path can win the first-frame race too. Notify before optional 1 Hz JSON work.
+        // The stats path can win the first-frame race too. Notify before optional JSON capture.
         val sample = videoStats.value
         if (sample.startsVideo(stats.rendered_video_frames)) {
             publishVideoStats(sample.copy(frames = stats.rendered_video_frames), now, "stats")
         }
         val previous = videoStats.value
         var decoder = previous.decoder
-        var renderer = previous.renderer
         if (now >= nextDiagnosticsAt) {
-            nextDiagnosticsAt = now + DIAGNOSTICS_INTERVAL_MS
-            // Optional ABI. Never let a missing symbol or malformed snapshot fail playback.
-            val snapshot = runCatching {
+            nextDiagnosticsAt = now + if (pump(now) == ErikaPump.VIDEO) 3 * DIAGNOSTICS_INTERVAL_MS else DIAGNOSTICS_INTERVAL_MS
+            // Optional ABI. Capture panic on this thread before releasing the native string.
+            val bytes = runCatching {
                 ErikaNative.diagnostics(native(), handle) { status ->
                     if (status == ErikaNative.PANIC) checkStatus(status, "diagnostics")
-                }.json?.let { JSONObject(it) }
+                }
             }.getOrNull()
-            val stutter = readErikaStutter(snapshot)
-            if (probe.stutter != stutter) probe = probe.copy(stutter = stutter)
-            decoder = when (snapshot?.optJSONObject("decoder")?.optString("activeBackend")?.lowercase()) {
-                "mediacodec", "media_codec" -> "mediacodec"
-                "software" -> "software"
-                else -> null
-            }
-            val adapter = snapshot?.optJSONObject("presenter")?.optString("gpuAdapter").orEmpty().lowercase()
-            renderer = when {
-                "vulkan" in adapter -> "vulkan"
-                "gles" in adapter || "opengl" in adapter || GL_BACKEND.containsMatchIn(adapter) -> "gles"
-                else -> null
-            }
+            if (!canPump()) return
+            if (bytes != null) diagnosticSlot.offer(bytes)
         }
         // Cumulative counters only identify the decoder when the route is unambiguous.
         if (decoder == null) decoder = when {
@@ -241,7 +241,7 @@ class ErikaEngine(context: Context) {
             else -> null
         }
         publishVideoStats(VideoStats(
-            stats.rendered_video_frames, decoder, renderer,
+            stats.rendered_video_frames, decoder, previous.renderer,
             backpressureDrops = stats.video_frame_backpressure_drops,
             firstFrameAt = previous.firstFrameAt,
         ), now, "stats")
@@ -262,6 +262,8 @@ class ErikaEngine(context: Context) {
             positionObserved = false
             tracks = emptyList()
             bufferStats = BufferStats()
+            diagnosticSlot.reset()
+            nextDiagnosticsAt = 0L
             videoStats.value = VideoStats()
             lastErikaDiagnostics = diagnostics
             audioOnly = false
@@ -643,6 +645,7 @@ class ErikaEngine(context: Context) {
 
     private fun destroyPresenter(): Boolean {
         stopPumps()
+        diagnosticSlot.reset()
         // An outstanding native call can still own both resources. Quarantine them together.
         if (!lifecycle.canCallPresenter) return false
         val handle = presenter
@@ -896,7 +899,6 @@ class ErikaEngine(context: Context) {
     private companion object {
         val PROBE_OPERATIONS = setOf("attach", "open", "drainEvents", "refreshTracks", "tracks")
         const val TRACK_CONFIRMATION_MS = 1_500L
-        val GL_BACKEND = Regex("\\bgl\\b")
         const val MAX_EVENTS_PER_POLL = 64
         val HEADER_NAME = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
     }

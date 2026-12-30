@@ -65,3 +65,56 @@ internal fun freezeErikaFailure(
     phases.put("erikaFailure", snapshot)
     return snapshot.toString()
 }
+
+private val GL_BACKEND = Regex("\\bgl\\b")
+internal const val MAX_DIAGNOSTIC_CHARS = 64 * 1024
+internal data class ParsedDiagnostics(val stutter: ErikaStutter, val decoder: String?, val renderer: String?)
+
+internal fun parseDiagnostics(bytes: ByteArray): ParsedDiagnostics? = runCatching {
+    val text = bytes.toString(Charsets.UTF_8)
+    if (text.length > MAX_DIAGNOSTIC_CHARS) return null
+    val snapshot = JSONObject(text)
+    val decoder = when (snapshot.optJSONObject("decoder")?.optString("activeBackend")?.lowercase()) {
+        "mediacodec", "media_codec" -> "mediacodec"
+        "software" -> "software"
+        else -> null
+    }
+    val adapter = snapshot.optJSONObject("presenter")?.optString("gpuAdapter").orEmpty().lowercase()
+    val renderer = when {
+        "vulkan" in adapter -> "vulkan"
+        "gles" in adapter || "opengl" in adapter || GL_BACKEND.containsMatchIn(adapter) -> "gles"
+        else -> null
+    }
+    ParsedDiagnostics(readErikaStutter(snapshot), decoder, renderer)
+}.getOrNull()
+
+/** Worker-confined. Only the immutable input crosses to the parser. */
+internal class DiagnosticSlot(
+    private val dispatch: (ByteArray, (ParsedDiagnostics?) -> Unit) -> Unit,
+    private val publish: (ParsedDiagnostics) -> Unit,
+) {
+    private var generation = 0L
+    private var busy = false
+    private var pending: ByteArray? = null
+
+    fun reset() {
+        generation++
+        pending = null
+    }
+
+    fun offer(bytes: ByteArray) {
+        if (busy) {
+            pending = bytes
+            return
+        }
+        busy = true
+        val started = generation
+        dispatch(bytes) { result ->
+            busy = false
+            val next = pending
+            pending = null
+            if (next != null) offer(next)
+            else if (started == generation && result != null) publish(result)
+        }
+    }
+}
