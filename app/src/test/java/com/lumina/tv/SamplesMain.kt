@@ -71,6 +71,7 @@ object SamplesMain {
             "R-C29 playback subtitle offset" to { PlayerSubtitleOffsetChecks.run() },
             "R-C30 cache factory eligibility" to { PlaybackCacheOpeningChecks.run() },
             "R-C32 Home card focus and preferences" to { HomeCardPerformanceChecks.run() },
+            "R-C34 boot and startup work" to { StartupWorkChecks.run() },
             "R-C49 bounded JSON and episode pages" to { BoundedJsonChecks.run() },
             "R-C51 bounded STRM download" to { StrmTextChecks.run() },
             "R-C61 account search history" to { SearchHistoryChecks.run() },

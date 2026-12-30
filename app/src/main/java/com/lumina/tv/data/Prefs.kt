@@ -40,7 +40,7 @@ class Prefs internal constructor(
     private val secretLog: (String) -> Unit = PageLog::add,
     private val keyAliasExists: () -> Boolean = SecureStore::keyAliasExists,
 ) {
-    constructor(context: Context) : this(context.getSharedPreferences("lumina_prefs", Context.MODE_PRIVATE))
+    constructor(context: Context) : this(context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE))
 
     /** UI subscriptions are limited to a named preference; no credential values are exposed. */
     internal fun observePreference(key: String, changed: () -> Unit): () -> Unit {
@@ -497,6 +497,14 @@ class Prefs internal constructor(
     // All Prefs instances serialize read/migrate/invalidate/write through this lock. Account scope
     // is frozen before any editor is created. Failed writes remain fail-closed in this process.
     companion object {
+        private const val FILE_NAME = "lumina_prefs"
+        private const val BOOT_LAUNCH = "boot_launch"
+
+        internal fun bootLaunchEnabled(context: Context): Boolean =
+            readBootLaunch(context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE))
+
+        internal fun readBootLaunch(sp: SharedPreferences): Boolean = sp.getBoolean(BOOT_LAUNCH, false)
+
         private const val SHOW_HOME_HERO = "show_home_hero"
         private val trackMemoryLock = Any()
         private val failedTrackWrites = java.util.IdentityHashMap<SharedPreferences, MutableMap<String, TrackMemoryRecord>>()
@@ -807,8 +815,11 @@ class Prefs internal constructor(
 
     /** 开机自启（TV 盒子实用） */
     var bootLaunch: Boolean
-        get() = sp.getBoolean("boot_launch", false)
-        set(v) = sp.edit().putBoolean("boot_launch", v).apply()
+        get() = readBootLaunch(sp)
+        set(v) = sp.edit().putBoolean(BOOT_LAUNCH, v).apply()
+
+    internal val startupLooperTracing: Boolean
+        get() = sp.getBoolean("startup_looper_tracing", com.lumina.tv.BuildConfig.DEBUG)
 
     /** 字幕缩放：0.85 / 1.0 / 1.25 / 1.5 */
     var subtitleScale: Float

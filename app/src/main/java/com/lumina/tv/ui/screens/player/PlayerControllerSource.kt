@@ -197,9 +197,7 @@ internal fun PlayerController.loadSource(
     // the previous physical load must expire before a new callback can use them.
     startupMonitor?.close()
     val startup = ErikaStartup(playStartAt)
-    val monitor = StartupMainMonitor(startup)
-    startupMonitor = monitor
-    monitor.start(context)
+    startupMonitor = null
     for (key in listOf("erikaStartup", "seekConfirmation", "seekOffsetMs", "readyPositionMs", "rendererFailure",
         "timeline", "progress", "engineDecision", "compatMappingMs", "requestedStartMs", "playMethod", "direct", "hlsRemuxTried",
         "firstFrameRecovery", "readyKind", "firstFramePositionMs", "decoderInitMs", "stableOutputMs", "rangeProbe")) {
@@ -411,11 +409,13 @@ internal fun PlayerController.loadSource(
             }
             activeEngine = selectedEngine
             startup.selected(selectedEngine)
-            if (selectedEngine != "erika") monitor.close()
             bindAudioOutput(target.source?.id ?: sourceId, null, selectedEngine, generation)
             currentResolution = target.source?.resolution
                 ?: if (target.direct) null else "转码"
             if (activeEngine == "erika") {
+                startupMonitor = StartupMainMonitor(startup).also { monitor ->
+                    monitor.start(context, traceLooper = AppRuntime.prefs?.startupLooperTracing == true)
+                }
                 phaseTimes.put("rangeProbe", JSONObject().put("state", "deferred"))
                 PageLog.add("rangeProbe gen=$generation engine=erika deferred=firstFrame")
                 openErika(target, generation, startup)
@@ -530,7 +530,7 @@ internal fun PlayerController.loadSource(
                 exo.setPlaybackSpeed(speedState.effectiveSpeed)
             }
         } catch (e: Exception) {
-            monitor.close()
+            if (isCurrentLoad(generation)) startupMonitor?.close()
             val handled = finishPlaybackLoadFailure(e,
                 ownsLoad = { isCurrentLoad(generation) && !reloadPending },
                 updateStalled = this@loadSource::updateStalled,

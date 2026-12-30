@@ -7,6 +7,7 @@ import android.app.admin.DevicePolicyManager
 import android.os.Build
 import android.util.Log
 import com.lumina.tv.diag.PageLog
+import com.lumina.tv.data.Prefs
 
 /** Best effort only: BOOT_COMPLETED does not grant a background Activity launch exemption. */
 class BootReceiver : BroadcastReceiver() {
@@ -25,14 +26,13 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         runCatching {
-            AppRuntime.init(context)
-            val capability = capability(context)
-            PageLog.add("bootLaunch capability=${capability.status} sdk=${capability.sdkInt} target=${context.applicationInfo.targetSdkVersion}")
-            if (AppRuntime.prefs?.bootLaunch != true) {
+            if (!Prefs.bootLaunchEnabled(context)) {
                 PageLog.add("bootLaunch disabled")
                 Log.i("BootReceiver", "Boot launch disabled")
                 return
             }
+            val capability = capability(context)
+            PageLog.add("bootLaunch capability=${capability.status} sdk=${capability.sdkInt} target=${context.applicationInfo.targetSdkVersion}")
             val i = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(EXTRA_BOOT_LAUNCH, true)
             context.startActivity(i)

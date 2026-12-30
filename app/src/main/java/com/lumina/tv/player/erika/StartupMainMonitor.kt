@@ -21,8 +21,7 @@ internal class StartupMainMonitor(private val startup: ErikaStartup) : Choreogra
     private val timeout = Runnable { close() }
 
     @Suppress("DEPRECATION")
-    fun start(context: Context) {
-        val main = Looper.getMainLooper()
+    fun start(context: Context, traceLooper: Boolean) {
         runCatching {
             val hz = context.getSystemService(WindowManager::class.java).defaultDisplay.refreshRate
             if (hz.isFinite() && hz > 0) {
@@ -32,8 +31,10 @@ internal class StartupMainMonitor(private val startup: ErikaStartup) : Choreogra
                 choreographer = Choreographer.getInstance().also { it.postFrameCallback(this) }
             }
         }
+        val main = Looper.getMainLooper()
+        handler = Handler(main).also { it.postDelayed(timeout, 30_000L) }
+        if (!traceLooper) return
         runCatching {
-            handler = Handler(main).also { it.postDelayed(timeout, 30_000L) }
             // Looper exposes no public getter. If access is restricted, keep frame sampling
             // alone. Never replace a printer we cannot read and subsequently restore.
             val field = Looper::class.java.getDeclaredField("mLogging").apply { isAccessible = true }
