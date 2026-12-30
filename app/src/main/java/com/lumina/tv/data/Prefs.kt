@@ -775,14 +775,24 @@ class Prefs internal constructor(
 
     /** 自动连播下一集 */
     /** 海报上显示观看状态（已看 ✓） */
+    private val posterWatchState by lazy { mutableStateOf(sp.getBoolean("show_poster_watch_state", true)) }
     var showPosterWatchState: Boolean
-        get() = sp.getBoolean("show_poster_watch_state", true)
-        set(v) = sp.edit().putBoolean("show_poster_watch_state", v).apply()
+        get() = posterWatchState.value
+        set(v) {
+            if (posterWatchState.value == v) return
+            sp.edit().putBoolean("show_poster_watch_state", v).apply()
+            posterWatchState.value = v
+        }
 
     /** 海报上显示评分 */
+    private val posterRating by lazy { mutableStateOf(sp.getBoolean("show_poster_rating", true)) }
     var showPosterRating: Boolean
-        get() = sp.getBoolean("show_poster_rating", true)
-        set(v) = sp.edit().putBoolean("show_poster_rating", v).apply()
+        get() = posterRating.value
+        set(v) {
+            if (posterRating.value == v) return
+            sp.edit().putBoolean("show_poster_rating", v).apply()
+            posterRating.value = v
+        }
 
     /** 首页显示推荐主图区（Hero） */
     var showHomeHero: Boolean

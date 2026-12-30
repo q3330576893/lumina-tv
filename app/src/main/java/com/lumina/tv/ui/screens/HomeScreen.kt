@@ -125,6 +125,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -2513,6 +2514,15 @@ internal fun resumeDisplayTitle(item: MediaItem): String =
         ?: item.name.takeIf { it.isNotBlank() && !episodeNumberTitle.matches(it.trim()) }
         ?: "未命名剧集"
 
+internal fun homeRowNeighborStrength(index: Int, focusedIndex: Int, hasFocus: Boolean): Float =
+    if (hasFocus && focusedIndex >= 0) {
+        when (kotlin.math.abs(index - focusedIndex)) {
+            1 -> 1f
+            2 -> 0.5f
+            else -> 0f
+        }
+    } else 0f
+
 @Composable
 private fun RowSection(
     title: String,
@@ -2536,9 +2546,11 @@ private fun RowSection(
     val listState = registry.rowState(sectionKey)
     var rowHasFocus by remember(sectionKey) { mutableStateOf(false) }
     var rowFocusedIndex by remember(sectionKey, items) { mutableIntStateOf(-1) }
+    val imageAuthRevision = client?.imageRequestAuthRevision
     BoxWithConstraints(Modifier.fillMaxWidth().onFocusChanged { rowHasFocus = it.hasFocus }) {
     val width = HomeHeroSpec.forWidth(maxWidth - TvSafeArea.Horizontal * 2).rowCardWidth(baseWidth)
     val requestHeight = if (aspectRatio < 1f) ImageSizes.THUMB_HEIGHT else ImageSizes.POSTER_HEIGHT
+    val requestWidth = ImageSizes.widthForHeight(requestHeight, 1f / aspectRatio)
     Column(Modifier.padding(top = topPadding).homeRowFocusLift(onRowFocusChanged)) {
         Text(
             title,
@@ -2559,18 +2571,20 @@ private fun RowSection(
             horizontalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             itemsIndexed(items, key = { _, it -> it.id }) { index, media ->
+                val imageUrl = remember(client, imageAuthRevision, media.id, media.imageTag, requestHeight, requestWidth) {
+                    client?.imageUrl(media, maxHeight = requestHeight, maxWidth = requestWidth)
+                }
+                val neighborFocusStrength by remember(sectionKey, items, index) {
+                    derivedStateOf(structuralEqualityPolicy()) {
+                        homeRowNeighborStrength(index, rowFocusedIndex, rowHasFocus)
+                    }
+                }
                 PosterCard(
-                    item = media, imageUrl = client?.imageUrl(media, maxHeight = requestHeight, maxWidth = ImageSizes.widthForHeight(requestHeight, 1f / aspectRatio)), width = width,
+                    item = media, imageUrl = imageUrl, width = width,
                     titleOverride = displayTitle?.invoke(media),
                     aspectRatio = aspectRatio, titleOverlay = titleOverlay, titleAlwaysVisible = true,
                     focusScale = FocusScale.POSTER_MEDIUM,
-                    neighborFocusStrength = if (rowHasFocus && rowFocusedIndex >= 0) {
-                        when (kotlin.math.abs(index - rowFocusedIndex)) {
-                            1 -> 1f
-                            2 -> 0.5f
-                            else -> 0f
-                        }
-                    } else 0f,
+                    neighborFocusStrength = neighborFocusStrength,
                     modifier = Modifier.homeRowNavigation(registry, rows, sectionKey, index, selectedHero, selectedThumbnail),
                     focusRequester = registry.requester(HomeFocusTarget(sectionKey, media.id)),
                     onFocused = { rowFocusedIndex = index; onItemFocused?.invoke(media.id) },

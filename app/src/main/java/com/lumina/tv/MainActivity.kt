@@ -56,6 +56,7 @@ import com.lumina.tv.ui.screens.player.PlayerScreen
 import com.lumina.tv.ui.screens.SearchScreen
 import com.lumina.tv.ui.screens.SplashScreen
 import com.lumina.tv.ui.theme.LuminaTheme
+import com.lumina.tv.ui.theme.ProvidePosterDisplayPreferences
 
 sealed interface Screen {
     data class Login(val draft: com.lumina.tv.data.SavedServer? = null) : Screen
@@ -152,12 +153,14 @@ class MainActivity : ComponentActivity() {
                     if (!bootDone) {
                         SplashScreen(serverName = serverName, modifier = Modifier.fillMaxSize())
                     } else if (showMain) {
-                        AppRoot(
-                            phoneSearch = phoneSearch,
-                            onConsumePhoneSearch = { phoneSearch = null },
-                            crashNotice = startupCrashNotice,
-                            onConsumeCrashNotice = { startupCrashNotice = null },
-                        )
+                        ProvidePosterDisplayPreferences {
+                            AppRoot(
+                                phoneSearch = phoneSearch,
+                                onConsumePhoneSearch = { phoneSearch = null },
+                                crashNotice = startupCrashNotice,
+                                onConsumeCrashNotice = { startupCrashNotice = null },
+                            )
+                        }
                     } else {
                         com.lumina.tv.ui.components.HomeLoadingSkeleton()
                     }

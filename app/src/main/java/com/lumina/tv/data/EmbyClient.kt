@@ -1,5 +1,7 @@
 package com.lumina.tv.data
 
+import androidx.compose.runtime.mutableLongStateOf
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -130,14 +132,29 @@ private enum class PlaybackRequestFlag(
 
 /** Emby REST 客户端。所有方法都是挂起函数，网络在 IO 线程执行。 */
 class EmbyClient(
-    var baseUrl: String,
-    var token: String = "",
+    baseUrl: String,
+    token: String = "",
     var userId: String = "",
     private val deviceId: String = "lumina-tv",
     val userName: String = "",
     val serverName: String = "Emby",
     progressQueue: ProgressQueue? = null,
 ) {
+    private val imageAuthRevision = mutableLongStateOf(0L)
+    internal val imageRequestAuthRevision: Long get() = imageAuthRevision.longValue
+    var baseUrl: String = baseUrl
+        set(value) {
+            if (field == value) return
+            field = value
+            imageAuthRevision.longValue++
+        }
+    var token: String = token
+        set(value) {
+            if (field == value) return
+            field = value
+            imageAuthRevision.longValue++
+        }
+
     /** Legacy diagnostic value; UI totals must use ItemsPage.totalRecordCount. */
     @Volatile var lastTotalRecordCount: Int? = null
         private set

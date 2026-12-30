@@ -43,8 +43,8 @@ fun SettingsAppearance(
             prefs?.detailBackgroundVideo?.takeIf { it in setOf("off", "720p", "auto") } ?: "auto",
         )
     }
-    var showPosterRating by remember { mutableStateOf(AppRuntime.prefs?.showPosterRating ?: true) }
-    var showPosterWatchState by remember { mutableStateOf(AppRuntime.prefs?.showPosterWatchState ?: true) }
+    val showPosterRating = AppRuntime.prefs?.showPosterRating ?: true
+    val showPosterWatchState = AppRuntime.prefs?.showPosterWatchState ?: true
 
     val rowSpecs = remember {
         listOf(
@@ -150,7 +150,6 @@ fun SettingsAppearance(
                                 description = "在海报右上角显示 ★ 评分",
                                 checked = showPosterRating,
                                 onCheckedChange = {
-                                    showPosterRating = it
                                     AppRuntime.prefs?.showPosterRating = it
                                 },
                                 focusRequester = requester,
@@ -166,7 +165,6 @@ fun SettingsAppearance(
                                 description = "在海报左上角标记已看",
                                 checked = showPosterWatchState,
                                 onCheckedChange = {
-                                    showPosterWatchState = it
                                     AppRuntime.prefs?.showPosterWatchState = it
                                 },
                                 focusRequester = requester,

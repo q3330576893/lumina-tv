@@ -6,6 +6,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import com.lumina.tv.AppRuntime
 import androidx.compose.runtime.remember
 import com.lumina.tv.ui.theme.glass.LocalGlassBackdrop
 import dev.chrisbanes.haze.HazeState
@@ -167,6 +169,21 @@ object ThemeRuntime {
 
 val Accent: Color get() = ThemeRuntime.accent
 val Accent2: Color get() = ThemeRuntime.accent2
+
+internal data class PosterDisplayPreferences(val watchState: Boolean = true, val rating: Boolean = true)
+internal val LocalPosterDisplayPreferences = compositionLocalOf { PosterDisplayPreferences() }
+
+@Composable
+internal fun ProvidePosterDisplayPreferences(content: @Composable () -> Unit) {
+    val prefs = AppRuntime.prefs
+    CompositionLocalProvider(
+        LocalPosterDisplayPreferences provides PosterDisplayPreferences(
+            watchState = prefs?.showPosterWatchState ?: true,
+            rating = prefs?.showPosterRating ?: true,
+        ),
+        content = content,
+    )
+}
 
 @Composable
 fun LuminaTheme(content: @Composable () -> Unit) {

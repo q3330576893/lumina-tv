@@ -94,6 +94,7 @@ import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
 import com.lumina.tv.ui.theme.LocalPosterFocusEnvironment
+import com.lumina.tv.ui.theme.LocalPosterDisplayPreferences
 import com.lumina.tv.ui.theme.PosterFocusSpec
 import com.lumina.tv.ui.theme.PosterFocusVisual
 import com.lumina.tv.ui.theme.Radius
@@ -436,6 +437,7 @@ fun PosterCard(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val cardTitle = titleOverride ?: item.name
+    val displayPreferences = LocalPosterDisplayPreferences.current
     val initialFocusRequester = remember { FocusRequester() }
     var focused by remember(item.id) { mutableStateOf(false) }
     val cardShape = if (titleOverlay) RoundedCornerShape(10.dp) else ShapeScale.card
@@ -555,7 +557,7 @@ fun PosterCard(
                     },
                 )
             }
-            if (AppRuntime.prefs?.showPosterWatchState ?: true) {
+            if (displayPreferences.watchState) {
                 if (item.played) {
                     Box(
                         Modifier.align(Alignment.TopStart).padding(6.dp)
@@ -576,7 +578,7 @@ fun PosterCard(
                     }
                 }
             }
-            if (AppRuntime.prefs?.showPosterRating ?: true) {
+            if (displayPreferences.rating) {
                 val rating = item.communityRating ?: item.rating
                 if (rating != null && rating > 0) {
                     Text(
