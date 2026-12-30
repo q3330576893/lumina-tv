@@ -183,6 +183,27 @@ object B9Checks {
         check("LogRedactor.redact(payload.toString" !in handler)
     }
 
+    fun bufferedProcessLog() {
+        processLogFiles()
+        processLogBackpressure()
+        val ready = CountDownLatch(1)
+        var lines = 0
+        var flushes = 0
+        var closed = false
+        AppLogWriter(object : AppLogSink {
+            override fun initialize() { check(ready.await(5, TimeUnit.SECONDS)) }
+            override fun append(line: String) { lines++ }
+            override fun flush() { flushes++ }
+            override fun close() { closed = true }
+        }).use { writer ->
+            repeat(64) { check(writer.add("frames=$it")) }
+            ready.countDown()
+            check(writer.awaitIdle())
+            check(lines == 64 && flushes in 1..2)
+        }
+        check(closed)
+    }
+
     private fun processLogFiles() {
         val directory = Files.createTempDirectory("b9-log-files").toFile()
         val current = File(directory, "app.log")

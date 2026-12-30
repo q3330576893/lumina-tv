@@ -461,6 +461,18 @@ object LogRedactor {
     private const val SECRET_KEYS =
         "api_key|apikey|x-emby-token|x-emby-authorization|x-mediabrowser-token|access_token|accesstoken|access-token|authorization|password|passwd|pw|token|cookie|set-cookie|pass|pwd|secret|jsessionid"
     private const val BASE_URL_KEYS = "baseUrl|base_url"
+    private val logKeys = "$SECRET_KEYS|$BASE_URL_KEYS".lowercase().split('|')
+
+    /** Every rule needs a key and delimiter, except URL credentials and encoded keys.
+     * Keep non-ASCII case folding on the original regex path across JVM and Android. */
+    internal fun mayContainLogSecrets(text: String): Boolean {
+        if ('%' in text || '@' in text) return true
+        if (':' !in text && '=' !in text) return false
+        if (text.any { it.code > 127 }) return true
+        val lower = text.lowercase()
+        return logKeys.any { it in lower }
+    }
+
     private val encodedKeys = SECRET_KEYS.replace("-", "(?:-|%2d)").replace("_", "(?:_|%5f)")
     private const val QUOTED_VALUE = """"(?:\\.|[^"\\])*+"|'(?:\\.|[^'\\])*+'"""
     private val keyValue = Regex(

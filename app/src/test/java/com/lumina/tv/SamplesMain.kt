@@ -79,6 +79,7 @@ object SamplesMain {
             "R-C11 retirement permits" to { E4Checks.checkRetirementPermits() },
             "R-C26 on-demand external subtitles" to { com.lumina.tv.player.B1SubtitleChecks.run() },
             "R-S3 audio decoder cache and routes" to { com.lumina.tv.player.P4TrackChecks.audioProfiles() },
+            "R-S4 buffered AppLog" to { B9Checks.bufferedProcessLog() },
             "Erika playback" to { ErikaChecks.run() },
         )
         allSuites.forEachIndexed { index, (name, run) ->

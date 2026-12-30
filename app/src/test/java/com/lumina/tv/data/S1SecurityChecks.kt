@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.diag.DiagExporter
 import com.lumina.tv.diag.LogRedactor
+import com.lumina.tv.diag.AppLogPrivacy
 import com.lumina.tv.diag.NetLog
 import com.lumina.tv.diag.NetRecord
 import com.lumina.tv.diag.PageLog
@@ -55,6 +56,27 @@ object S1SecurityChecks {
             """{"baseUrl":"https://bad host/?token=abc123"}""" to """{"baseUrl":"***"}""",
             "ordinary log line" to "ordinary log line",
         )
+        val extra = listOf(
+            "Cookie: SID=a; session=b\r\nSet-Cookie: id=c",
+            "error=\"Cookie: SID=abc123\"", "SET-COOKIE=id=a; other=b",
+            """{"Cookie":"abc123","Set-Cookie":"abc123"}""",
+            """{"cookie":"truncated""", "Authorization: Basic dXNlcjpwdw==",
+            "https://user@example.test", "https://a:b@example.test/abc?token=abc123",
+            "X%2DEmby%2DToken%3Dabc123%26keep%3D1", "page=Home frames=20",
+            "播放器 token=abc123", "cooKie: abc123", "token=" + "x".repeat(8192),
+        )
+        val keys = listOf("api_key", "apikey", "x-emby-token", "x-emby-authorization", "x-mediabrowser-token",
+            "access_token", "accesstoken", "access-token", "authorization", "password", "passwd", "pw", "token",
+            "cookie", "set-cookie", "pass", "pwd", "secret", "jsessionid", "baseUrl", "base_url")
+        val variants = keys.flatMap { key ->
+            listOf(key, key.uppercase()).flatMap { name ->
+                listOf("$name=abc123", "$name : abc123", """{"$name":"abc123"}""", "$name%3Dabc123%26ok=1")
+            }
+        }
+        (cases.map { it.first } + extra + variants).forEachIndexed { index, input ->
+            check(AppLogPrivacy.redact(input) == AppLogPrivacy.redactFully(input)) { "AppLog redaction mismatch $index" }
+        }
+        check(!LogRedactor.mayContainLogSecrets("page=Home frames=20"))
         for ((index, case) in cases.withIndex()) {
             val (input, expected) = case
             val actual = LogRedactor.redact(input)

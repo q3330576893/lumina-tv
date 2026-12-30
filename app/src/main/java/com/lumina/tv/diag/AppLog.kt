@@ -28,12 +28,18 @@ object AppLog {
 internal interface AppLogSink {
     fun initialize()
     fun append(line: String)
+    fun flush() {}
+    fun close() {}
 }
 
 /** A full queue drops events with a visible counter, without running disk work on the producer. */
 internal class AppLogWriter(private val sink: AppLogSink, capacity: Int = 128) : AutoCloseable {
-    private val worker = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
-        ArrayBlockingQueue(capacity), { runnable -> Thread(runnable, "lumina-app-log").apply { isDaemon = true } })
+    private val worker = object : ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue(capacity), { runnable -> Thread(runnable, "lumina-app-log").apply { isDaemon = true } }) {
+        override fun terminated() {
+            runCatching { sink.close() }.onFailure { lastFailure = "close:${it.javaClass.simpleName}" }
+        }
+    }
     private val dropped = AtomicInteger()
     private val recent = ArrayDeque<String>()
     private var recentChars = 0
@@ -60,8 +66,10 @@ internal class AppLogWriter(private val sink: AppLogSink, capacity: Int = 128) :
                     recentChars += safe.length
                     while (recentChars > 32 * 1024) recentChars -= recent.removeFirst().length
                 }
-                if (ready) runCatching { sink.append(safe + "\n") }
-                    .onFailure { lastFailure = "append:${it.javaClass.simpleName}" }
+                if (ready) runCatching {
+                    sink.append(safe + "\n")
+                    if (worker.queue.isEmpty()) sink.flush()
+                }.onFailure { lastFailure = "append:${it.javaClass.simpleName}" }
             }
             true
         } catch (_: RejectedExecutionException) {
@@ -76,7 +84,10 @@ internal class AppLogWriter(private val sink: AppLogSink, capacity: Int = 128) :
     /** A bounded barrier for verification; production logging never waits for the worker. */
     fun awaitIdle(timeoutMs: Long = 2000L): Boolean = runCatching {
         val done = CompletableFuture<Unit>()
-        worker.execute { done.complete(Unit) }
+        worker.execute {
+            if (ready) runCatching { sink.flush() }.onFailure { lastFailure = "flush:${it.javaClass.simpleName}" }
+            done.complete(Unit)
+        }
         done.get(timeoutMs, TimeUnit.MILLISECONDS)
         true
     }.getOrDefault(false)
@@ -92,6 +103,9 @@ internal class RollingAppLogFile(directory: File, private val limit: Int = 120 *
     private val current = File(directory, "app.log")
     private val previous = File(directory, "app-prev.log")
 
+    private var stream: java.io.BufferedOutputStream? = null
+    private var size = 0L
+
     init { require(limit >= 8192) }
 
     override fun initialize() {
@@ -105,11 +119,35 @@ internal class RollingAppLogFile(directory: File, private val limit: Int = 120 *
     override fun append(line: String) {
         val bytes = line.toByteArray(Charsets.UTF_8)
         require(bytes.size <= limit)
-        if (current.length() + bytes.size > limit) {
+        if (stream == null) size = current.length()
+        if (size + bytes.size > limit) {
+            close()
             val retained = tail(current, minOf(limit / 2, limit - bytes.size))
             current.writeText(retained, Charsets.UTF_8)
+            size = current.length()
         }
-        FileOutputStream(current, true).use { it.write(bytes) }
+        val output = stream ?: FileOutputStream(current, true).buffered().also { stream = it }
+        writeBuffered {
+            output.write(bytes)
+            size += bytes.size
+        }
+    }
+
+    override fun flush() = writeBuffered { stream?.flush() }
+
+    override fun close() {
+        val output = stream
+        stream = null
+        output?.close()
+    }
+
+    private inline fun writeBuffered(write: () -> Unit) {
+        try {
+            write()
+        } catch (failure: java.io.IOException) {
+            runCatching { close() }
+            throw failure
+        }
     }
 
     private fun tail(file: File, bytes: Int): String = RandomAccessFile(file, "r").use {
@@ -129,7 +167,10 @@ internal object AppLogPrivacy {
     // This text-only sink can safely omit the rest of that line as well.
     private val cookieJson = Regex("""(?i)(["'](?:set-cookie|cookie)["']\s*:\s*)(["'])[^\r\n]*""")
 
-    fun redact(text: String): String = LogRedactor.redact(text)
+    fun redact(text: String): String =
+        if (LogRedactor.mayContainLogSecrets(text)) redactFully(text) else text
+
+    fun redactFully(text: String): String = LogRedactor.redact(text)
         .replace(cookieHeader, "$1***")
         .replace(cookieJson) { it.groupValues[1] + it.groupValues[2] + "***" + it.groupValues[2] }
 }
