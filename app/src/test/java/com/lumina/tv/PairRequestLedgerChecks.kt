@@ -11,6 +11,10 @@ internal object PairRequestLedgerChecks {
         val phonePage = File("src/main/java/com/lumina/tv/pair/PairingServer.kt").readText().substringAfter("<script>")
         check("var pairSubmitting=false" in phonePage && "var pairRequestId=null" in phonePage)
         check("pollPairStatus(pairRequestId)" in phonePage && "'&requestId='+encodeURIComponent(id)" in phonePage)
+        check("setInterval(" !in phonePage && "visibilitychange" in phonePage && "running=null" in phonePage)
+        check("return r.state==='pending'||r.state==='processing'" in phonePage)
+        check("s.ok===false||s.remainingMs<=0" in phonePage && "Math.pow(2,failures)" in phonePage)
+        check("await response.json()" in phonePage && "finally{" in phonePage && "controller.abort()" in phonePage)
         var now = 1_000L
         val requests = PairRequestLedger { now }
         val config = PairConfig("", "", "http", "tv", "8096", "/", "user", "password")

@@ -169,6 +169,8 @@ class PairingServer internal constructor(
     private fun stateFor(session: IHTTPSession): String {
         val token = session.parameters["token"]?.firstOrNull().orEmpty()
         val state = JSONObject(stateProvider())
+        val expiresAt = pairingExpiresAt(token) ?: 0L
+        state.put("remainingMs", (expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
         if (requests.hasLegacyBinding(token)) state.put("pairingStatus", pairMessage(requests.status(token, null)))
         return state.toString()
     }
@@ -447,15 +449,60 @@ function sendConfig(){
     }else toast(r.msg||'发送失败');
   },function(){pairSubmitting=false;});
 }
+var token=encodeURIComponent(new URLSearchParams(location.search).get('token')||'');
+var validUntil=Date.now()+${PAIRING_TOKEN_TTL_MS};
+function poller(interval,url,accept){
+  var key=null,timer=null,running=null,failures=0,revision=0;
+  function schedule(delay){
+    clearTimeout(timer);
+    if(!key||document.hidden||running)return;
+    timer=setTimeout(tick,Math.max(0,Math.min(delay,validUntil-Date.now())));
+  }
+  async function tick(){
+    if(!key||document.hidden||running)return;
+    if(Date.now()>=validUntil){expire();return;}
+    var id=key,version=revision,started=Date.now(),controller=new AbortController();
+    running=controller;
+    var timeout=setTimeout(()=>controller.abort(),12000);
+    try{
+      var response=await fetch(url(id),{signal:controller.signal,cache:'no-store'});
+      if(response.status===401||response.status===403){expire();return;}
+      if(!response.ok)throw Error();
+      var data=await response.json();
+      if(version!==revision||document.hidden)return;
+      failures=0;
+      if(!accept(data,started))key=null;
+    }catch(e){
+      if(version===revision&&!document.hidden)failures=Math.min(4,failures+1);
+    }finally{
+      clearTimeout(timeout);
+      running=null;
+      schedule(version!==revision?0:Math.min(30000,interval*Math.pow(2,failures)));
+    }
+  }
+  function pause(){
+    revision++;
+    clearTimeout(timer);
+    if(running)running.abort();
+  }
+  document.addEventListener('visibilitychange',function(){
+    if(document.hidden)pause();
+    else schedule(0);
+  });
+  return function(id){pause();key=id;failures=0;schedule(0);};
+}
+function expire(){
+  validUntil=0;
+  pairPoll(null);
+  statePoll(null);
+  document.getElementById('hint').innerText='授权已过期，请重新扫码';
+}
+var pairPoll=poller(2000,id=>'/api/pair/pending?token='+token+'&requestId='+encodeURIComponent(id),function(r){
+  document.getElementById('cfgStatus').innerText=r.msg||'';
+  return r.state==='pending'||r.state==='processing';
+});
 function pollPairStatus(id){
-  if(id!==pairRequestId)return;
-  var token=encodeURIComponent(new URLSearchParams(location.search).get('token')||'');
-  function retry(){if(id===pairRequestId)setTimeout(()=>pollPairStatus(id),2000);}
-  fetch('/api/pair/pending?token='+token+'&requestId='+encodeURIComponent(id)).then(r=>r.json()).then(function(r){
-    if(id!==pairRequestId)return;
-    document.getElementById('cfgStatus').innerText=r.msg||'';
-    if(r.state==='pending')retry();
-  }).catch(retry);
+  if(id===pairRequestId)pairPoll(id);
 }
 function k(a){
   post('/api/remote',{action:a},function(r){
@@ -466,15 +513,17 @@ function k(a){
   });
 }
 
-setInterval(function(){
-  fetch('/api/state?token='+encodeURIComponent(new URLSearchParams(location.search).get('token')||'')).then(r=>r.json()).then(function(s){
-    if(s&&s.screen)document.getElementById('hint').innerText=s.screen;
-    if(!pairRequestId&&s&&s.pairingStatus){
-      document.getElementById('cfgStatus').innerText=s.pairingStatus;
-      if(s.pairingStatus.indexOf('成功')>=0)document.getElementById('hint').innerText='登录成功，电视已连接';
-    }
-  }).catch(()=>{});
-},2500);
+var statePoll=poller(2500,()=>'/api/state?token='+token,function(s,started){
+  if(s.ok===false||s.remainingMs<=0){expire();return false;}
+  if(Number.isFinite(s.remainingMs))validUntil=Math.min(validUntil,started+s.remainingMs);
+  if(s.screen)document.getElementById('hint').innerText=s.screen;
+  if(!pairRequestId&&s.pairingStatus){
+    document.getElementById('cfgStatus').innerText=s.pairingStatus;
+    if(s.pairingStatus.indexOf('成功')>=0)document.getElementById('hint').innerText='登录成功，电视已连接';
+  }
+  return true;
+});
+statePoll(token);
 document.getElementById('host').addEventListener('paste',function(e){
   var t=(e.clipboardData||window.clipboardData).getData('text').trim();
   if(/^https?:\/\//i.test(t)){setTimeout(()=>toast('已识别服务器地址'),50);}
