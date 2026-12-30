@@ -105,6 +105,22 @@ internal object B1SubtitleChecks {
                 if (success) check(file.readBytes().contentEquals(vtt)) else check(!file.exists())
                 runBlocking { withTimeout(2_000) { io.retire {}.await() } }
             }
+            val sources = (1..10).map { it to if (it == 1) "slow" else "track-$it" }
+            val demand = SubtitleDemand()
+            check(demand.select(null, sources) == null)
+            val last = checkNotNull(demand.select(10, sources))
+            check(last.url == "track-10" && demand.select(10, sources) == null)
+            download(last.url, 5_000, true)
+            check(demand.finish(last))
+            val slow = checkNotNull(demand.select(1, sources))
+            val call = client.newCall(okhttp3.Request.Builder().url("http://127.0.0.1/slow").build())
+            demand.register(slow, call)
+            val replacement = checkNotNull(demand.select(9, sources))
+            check(call.isCanceled() && !demand.finish(slow) && demand.current(replacement))
+            check(demand.select(null, sources) == null && !demand.finish(replacement))
+            val late = call.clone()
+            demand.register(replacement, late)
+            check(late.isCanceled())
             download("fast", 5_000, true)
             download("slow", 5_000, true)
             download("never", 250, false)

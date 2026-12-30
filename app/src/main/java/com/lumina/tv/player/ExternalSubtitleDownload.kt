@@ -10,15 +10,45 @@ import java.util.concurrent.TimeUnit
 internal fun missingSubtitleTrackNotice(previous: String?): String =
     previous?.takeIf { it.contains("CERT_INVALID") } ?: "记住的字幕轨不存在，已恢复自动选择"
 
+/** One active HTTP request per load. Selection changes can precede call construction. */
+internal class SubtitleDemand {
+    class Request(val index: Int, val url: String)
+    @Volatile private var active: Request? = null
+    private var call: okhttp3.Call? = null
+
+    @Synchronized fun select(index: Int?, sources: List<Pair<Int, String>>): Request? {
+        if (active?.index == index) return null
+        call?.cancel()
+        call = null
+        active = sources.singleOrNull { it.first == index }?.let { Request(it.first, it.second) }
+        return active
+    }
+
+    fun current(request: Request) = active === request
+
+    @Synchronized fun register(request: Request, next: okhttp3.Call) {
+        if (current(request)) call = next else next.cancel()
+    }
+
+    @Synchronized fun finish(request: Request): Boolean {
+        if (!current(request)) return false
+        active = null
+        call = null
+        return true
+    }
+}
+
 /** The JNI command only sees bounded local VTT files, never an HTTP URL/unfinished response. */
 internal class ExternalSubtitleDownload(client: OkHttpClient, timeoutMs: Long = 8_000L) {
     private val http = client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
         .readTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
 
-    fun <I> fetch(url: String, headers: Map<String, String>, file: File, work: LoadScopedIo<I>): File {
+    fun <I> fetch(url: String, headers: Map<String, String>, file: File, work: LoadScopedIo<I>,
+                  onCall: (okhttp3.Call) -> Unit = {}): File {
         val call = http.newCall(Request.Builder().url(url).apply { headers.forEach { (key, value) -> header(key, value) } }.build())
         val unregister = work.cancelWith { call.cancel() }
         try {
+            onCall(call)
             work.checkCurrent()
             call.execute().use { response ->
                 if (!response.isSuccessful) throw IOException("Subtitle HTTP ${response.code}")

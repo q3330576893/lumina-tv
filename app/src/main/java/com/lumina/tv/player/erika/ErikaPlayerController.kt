@@ -150,32 +150,53 @@ internal class ErikaPlayerController(
         }
     }
 
+    private val demand = com.lumina.tv.player.SubtitleDemand()
+    private val attachingSubtitles = mutableSetOf<Int>()
+
     private fun downloadSubtitles() {
         val client = http ?: return
-        if (externalSubtitles.isEmpty() || closed.get()) return
-        val downloader = ExternalSubtitleDownload(client)
-        externalSubtitles.forEach { (index, url) ->
-            downloads.submit({
-                val file = File.createTempFile("erika-sub-", ".vtt", context.cacheDir)
-                downloadingFiles += file
-                downloader.fetch(url, emptyMap(), file, downloads)
-            }) { download ->
-                val file = download.getOrNull()
-                if (file == null) {
-                    subtitleFailed()
-                    return@submit
+        if (!opened || closed.get()) return
+        val wanted = requestedSubtitle?.takeUnless {
+            subtitlesOff || it in attachingSubtitles || it in externalIds.values
+        }
+        val request = demand.select(wanted, externalSubtitles) ?: return
+        val index = request.index
+        downloads.submit({
+            if (!demand.current(request)) return@submit null
+            val file = File.createTempFile("erika-sub-", ".vtt", context.cacheDir)
+            downloadingFiles += file
+            try {
+                ExternalSubtitleDownload(client).fetch(request.url, emptyMap(), file, downloads) {
+                    demand.register(request, it)
                 }
-                // This main-thread handoff transfers cleanup to the queue that owns the presenter.
-                downloadingFiles.remove(file)
-                subtitleFiles += file
-                io.submit({ engine.addExternalSubtitle(file.absolutePath) }) { result ->
-                    val id = result.getOrNull()
-                    if (id == null) subtitleFailed() else {
-                        externalIds = externalIds + (id to index)
-                        publish(force = true)
-                        if (requestedSubtitle == index && !subtitlesOff) setSubtitleTrack(index)
-                        else if (subtitlesOff) disableSubtitle()
-                    }
+            } catch (failure: Throwable) {
+                if (file.delete() || !file.exists()) downloadingFiles.remove(file)
+                throw failure
+            }
+        }) { download ->
+            val file = download.getOrNull()
+            if (!demand.finish(request)) {
+                if (file != null) downloads.submit({ if (file.delete()) downloadingFiles.remove(file) }) {}
+                return@submit
+            }
+            if (file == null) {
+                subtitleFailed()
+                return@submit
+            }
+            // This main-thread handoff transfers cleanup to the queue that owns the presenter.
+            downloadingFiles.remove(file)
+            subtitleFiles += file
+            attachingSubtitles += index
+            io.submit({ engine.addExternalSubtitle(file.absolutePath) }) { result ->
+                attachingSubtitles -= index
+                val id = result.getOrNull()
+                if (id == null) {
+                    if (requestedSubtitle == index && !subtitlesOff) subtitleFailed()
+                } else {
+                    externalIds = externalIds + (id to index)
+                    publish(force = true)
+                    if (requestedSubtitle == index && !subtitlesOff) setSubtitleTrack(index)
+                    else if (subtitlesOff) disableSubtitle()
                 }
             }
         }
@@ -306,9 +327,16 @@ internal class ErikaPlayerController(
     fun selectPlayerAudioTrack(id: Int) { requestedAudio = null; command(force = true) { engine.selectAudioTrack(id.toLong()) } }
     fun setSubtitleTrack(index: Int) {
         requestedSubtitle = index; subtitlesOff = false
+        subtitleNotice = null
+        downloadSubtitles()
         subtitleMapping.playerFor(index)?.let { id -> command(force = true) { engine.selectSubtitleTrack(id) } }
     }
-    fun disableSubtitle() { subtitlesOff = true; command(force = true) { engine.selectSubtitleTrack(-1) } }
+    fun disableSubtitle() {
+        subtitlesOff = true
+        subtitleNotice = null
+        demand.select(null, externalSubtitles)
+        command(force = true) { engine.selectSubtitleTrack(-1) }
+    }
     fun enableSubtitleAuto() { subtitlesOff = false; requestedSubtitle?.let(::setSubtitleTrack) }
     fun diagnosticLoadIdentity() = LoadIdentity(generation, generation.toLong(), false)
 
