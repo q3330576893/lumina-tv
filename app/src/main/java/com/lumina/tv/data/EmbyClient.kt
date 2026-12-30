@@ -213,6 +213,47 @@ class EmbyClient(
     }
     @Volatile private var lastPrewarmAttempt: PrewarmAttempt? = null
     private val chapterCache = ChapterCache()
+    private val libraryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val libraryRequests = LibraryRequests(libraryScope)
+
+    internal fun libraryPageCacheKey(key: LibraryPageRequest): String =
+        "library-page:" + stableCacheDigest(baseUrl, key.userId, key.authRevision.toString(),
+            key.viewId, key.types, key.sort, key.order, key.limit.toString())
+
+    private fun checkLibraryRequest(key: LibraryPageRequest) {
+        if (key.userId != userId || key.authRevision != imageRequestAuthRevision ||
+            key.revision != LibraryCache.userDataRevision) throw CancellationException("Stale library request")
+    }
+
+    internal suspend fun getLibraryPage(key: LibraryPageRequest): ItemsPage = libraryRequests.fetch(key) {
+        checkLibraryRequest(key)
+        val cacheKey = if (key.start == 0 && !key.countOnly) libraryPageCacheKey(key) else null
+        if (cacheKey != null) LibraryCache.browsePageOf(cacheKey)?.let { return@fetch it }
+        val page = if (key.countOnly) {
+            getItemsPage(parentId = key.viewId, types = key.types, limit = 1, fields = "", requestTimeoutSeconds = 8)
+        } else {
+            getItemsPage(parentId = key.viewId, types = key.types, sortBy = key.sort,
+                sortOrder = key.order, limit = key.limit, startIndex = key.start)
+        }
+        currentCoroutineContext().ensureActive()
+        checkLibraryRequest(key)
+        if (cacheKey != null) LibraryCache.putBrowsePage(cacheKey, page, key.revision, fixedSample = key.sort == "Random")
+        page
+    }
+
+    /** Settings can join a visible row, but must never start a full page for a hidden library. */
+    internal suspend fun libraryCount(first: LibraryPageRequest): Int? {
+        if (userId.isBlank()) return null
+        checkLibraryRequest(first)
+        val cacheKey = libraryPageCacheKey(first)
+        catchingRequest { libraryRequests.joinIfRunning(first) }.getOrNull()?.totalRecordCount?.let { return it }
+        LibraryCache.browsePageOf(cacheKey)?.totalRecordCount?.let { return it }
+        val countKey = first.copy(sort = "SortName", order = "Ascending", limit = 1, countOnly = true)
+        val count = catchingRequest { getLibraryPage(countKey) }.getOrNull()?.totalRecordCount
+        if (count != null) LibraryCache.fillBrowseTotal(cacheKey, count, first.revision)
+        return count
+    }
+
     // AppRuntime replaces the client on account switch and discards it on logout.
     private val latestEndpointCircuit = LatestEndpointCircuit()
     private fun authHeader(withToken: Boolean = true): String {
@@ -1944,6 +1985,7 @@ class EmbyClient(
     internal fun trimTrickplayMemory() = trickplayCache.clear()
 
     fun close() {
+        libraryScope.cancel()
         trickplayCache.clear(close = true)
         probeScope.cancel()
         chapterCache.close()

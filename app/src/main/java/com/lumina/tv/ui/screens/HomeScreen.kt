@@ -175,6 +175,8 @@ import coil.request.CachePolicy
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.LibraryCache
 import com.lumina.tv.data.LibraryView
+import com.lumina.tv.data.LibraryPageRequest
+import kotlinx.coroutines.sync.withPermit
 import com.lumina.tv.data.MediaItem
 import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.ItemsPage
@@ -211,7 +213,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.sync.withPermit
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -242,6 +243,14 @@ internal fun collectionTypeToItemTypes(type: String?): String = when (type?.lowe
     else -> "Movie,Series,Video"
 }
 
+internal fun EmbyClient.libraryRequest(
+    view: LibraryView, revision: Long, sort: String = "date", order: String = "Descending", start: Int = 0,
+): LibraryPageRequest {
+    val (sortBy, sortOrder) = sortParams(sort, order)
+    return LibraryPageRequest(view.id, collectionTypeToItemTypes(view.type), sortBy, sortOrder,
+        LIBRARY_PAGE_SIZE, start, revision, userId, imageRequestAuthRevision)
+}
+
 internal enum class HomeRowKind { Empty, Resume, View }
 
 internal data class HomeRowUi(
@@ -269,7 +278,7 @@ fun HomeScreen(
     val homeIdentity = AppRuntime.sessionSummary?.accountScope
     val focusMemory = rememberSaveable(homeIdentity, saver = HomeFocusMemory.Saver) { HomeFocusMemory() }
     val homeFocus = remember(homeIdentity) { HomeFocusRegistry() }
-    val prefetchSemaphore = remember { kotlinx.coroutines.sync.Semaphore(3) }
+    val prefetchSemaphore = remember(client) { kotlinx.coroutines.sync.Semaphore(3) }
     val hazeState = LocalGlassBackdrop.current
     LaunchedEffect(context) {
         ThemeRuntime.updateDeviceBlurSupported(
@@ -312,7 +321,7 @@ fun HomeScreen(
     val homeLibraries = remember(views, hiddenHomeViewIds) {
         views.filterNot { it.id in hiddenHomeViewIds }
     }
-    var libraryCounts by remember(client, homeIdentity, userDataRevision, views) { mutableStateOf<Map<String, Int?>>(emptyMap()) }
+    var libraryCounts by remember(client, homeIdentity, userDataRevision, homeLibraries) { mutableStateOf<Map<String, Int?>>(emptyMap()) }
 
     var tab by rememberSaveable { mutableStateOf(HomeTab.Recommend) }
     var selectedLibraryId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -384,12 +393,12 @@ fun HomeScreen(
         gridAppending = true
         try {
             PageLog.add("libraryQuery path=$path SortBy=$sb SortOrder=$so start=$gridNextIndex limit=$LIBRARY_PAGE_SIZE")
-            val page = c.getItems(
-                parentId = library.id, types = collectionTypeToItemTypes(library.type),
-                sortBy = sb, sortOrder = so, limit = LIBRARY_PAGE_SIZE, startIndex = gridNextIndex,
-            ).asDisplayMediaPage()
+            val page = c.getLibraryPage(c.libraryRequest(library, userDataRevision, sort, order, gridNextIndex))
+                .items.asDisplayMediaPage()
             currentCoroutineContext().ensureActive()
-            if (userDataRevision != LibraryCache.userDataRevision) throw kotlinx.coroutines.CancellationException("Stale library page")
+            if (AppRuntime.client !== c || userDataRevision != LibraryCache.userDataRevision) {
+                throw kotlinx.coroutines.CancellationException("Stale library page")
+            }
             val progress = libraryPageProgress(gridNextIndex, gridHasMore, gridItems.mapTo(HashSet()) { it.id }, page.items.map { it.id }, page.rawRowCount)
             if (!progress.failed && page.items.isNotEmpty()) gridItems = (gridItems + page.items).withUniqueDisplayIds(MediaItem::id)
             gridNextIndex = progress.nextIndex
@@ -593,25 +602,26 @@ fun HomeScreen(
         val prefetchedViews = supervisorScope {
             visibleViews.map { view ->
                 async {
-                    val cacheKey = libraryBrowseKey(view.id, "date", "Descending")
-                    val viewItems = try {
-                        LibraryCache.browseOf(cacheKey) ?: prefetchSemaphore.withPermit {
-                            c.getItems(
-                                parentId = view.id,
-                                types = collectionTypeToItemTypes(view.type),
-                                sortBy = "DateCreated",
-                                sortOrder = "Descending",
-                                limit = 50,
-                            ).also { LibraryCache.putBrowse(cacheKey, it, userDataRevision) }
-                        }
+                    val request = c.libraryRequest(view, userDataRevision)
+                    val page = try {
+                        prefetchSemaphore.withPermit { c.getLibraryPage(request) }
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         android.util.Log.w("LuminaTV", "Library row load failed: ${view.id}", e)
-                        LibraryCache.browseOf(cacheKey).orEmpty()
+                        LibraryCache.browsePageOf(c.libraryPageCacheKey(request))
                     }
-                    val displayItems = viewItems.withUniqueDisplayIds(MediaItem::id)
+                    currentCoroutineContext().ensureActive()
+                    if (AppRuntime.client !== c || userDataRevision != LibraryCache.userDataRevision) {
+                        throw kotlinx.coroutines.CancellationException("Stale library prefetch")
+                    }
+                    val displayItems = page?.items.orEmpty().withUniqueDisplayIds(MediaItem::id)
                     viewContents = viewContents + (view.id to displayItems)
+                    val count = page?.totalRecordCount ?: prefetchSemaphore.withPermit { c.libraryCount(request) }
+                    currentCoroutineContext().ensureActive()
+                    if (AppRuntime.client === c && userDataRevision == LibraryCache.userDataRevision) {
+                        libraryCounts = libraryCounts + (view.id to count)
+                    }
                     view to displayItems
                 }
             }.awaitAll()
@@ -619,20 +629,13 @@ fun HomeScreen(
         val elapsed = android.os.SystemClock.elapsedRealtime() - startedAt
         val loadedCount = prefetchedViews.count { it.second.isNotEmpty() }
         PageLog.add("prefetch views=${views.size} limit=3 ms=${elapsed} loaded=${loadedCount}/${views.size}")
+        currentCoroutineContext().ensureActive()
+        if (AppRuntime.client !== c || userDataRevision != LibraryCache.userDataRevision) return@LaunchedEffect
         viewContents = viewContents + prefetchedViews.associate { it.first.id to it.second }
     }
 
-    LaunchedEffect(views, client, reloadToken, userDataRevision) {
-        libraryCounts = emptyMap()
-        val c = client ?: return@LaunchedEffect
-        val counts = com.lumina.tv.ui.screens.settings.loadLibraryCounts(c, views)
-        currentCoroutineContext().ensureActive()
-        if (AppRuntime.client !== c || userDataRevision != LibraryCache.userDataRevision) return@LaunchedEffect
-        libraryCounts = counts
-    }
-
     // 切换标签：Movies/Series 直接复用首页已加载的数据，不再额外请求
-    LaunchedEffect(tab, selectedLibrary, gridStateKey, userDataRevision) {
+    LaunchedEffect(tab, selectedLibrary, gridStateKey, userDataRevision, client) {
         if (tab == HomeTab.Favorites) return@LaunchedEffect
         val requestTab = tab
         val requestLibrary = selectedLibrary
@@ -664,17 +667,18 @@ fun HomeScreen(
             gridRefreshing = false
             return@LaunchedEffect
         }
+        val libraryRequest = requestLibrary?.let { c.libraryRequest(it, userDataRevision, requestSort, requestOrder) }
         val key = when (requestTab) {
             HomeTab.Movies -> "movies"
             HomeTab.Series -> "series"
-            HomeTab.Media -> libraryBrowseKey(requestLibrary?.id.orEmpty(), requestSort, requestOrder)
+            HomeTab.Media -> c.libraryPageCacheKey(checkNotNull(libraryRequest))
             else -> return@LaunchedEffect
         }
-        LibraryCache.browseOf(key)?.let {
-            val page = it.asDisplayMediaPage()
+        LibraryCache.browsePageOf(key)?.let {
+            val page = it.items.asDisplayMediaPage()
             gridItems = page.items
             if (requestTab == HomeTab.Media) {
-                libraryTotalCount = requestLibrary?.let { libraryCounts[it.id] }
+                libraryTotalCount = it.totalRecordCount
                 gridNextIndex = page.rawRowCount
                 gridHasMore = requestSort != "random" && page.rawRowCount == LIBRARY_PAGE_SIZE
                 gridAppendFailed = gridHasMore && gridItems.isEmpty()
@@ -692,20 +696,18 @@ fun HomeScreen(
                     HomeTab.Movies -> c.getItemsPage(types = "Movie", sortBy = "DateCreated", sortOrder = "Descending", limit = 120)
                     HomeTab.Series -> c.getItemsPage(types = "Series", sortBy = "DateCreated", sortOrder = "Descending", limit = 120)
                     HomeTab.Media -> {
-                        val library = checkNotNull(requestLibrary)
                         val (sb, so) = sortParams(requestSort, requestOrder)
                         PageLog.add("libraryQuery path=initial SortBy=$sb SortOrder=$so start=0 limit=$LIBRARY_PAGE_SIZE")
-                        c.getItemsPage(parentId = library.id, types = collectionTypeToItemTypes(library.type),
-                            sortBy = sb, sortOrder = so, limit = LIBRARY_PAGE_SIZE, startIndex = 0)
+                        c.getLibraryPage(checkNotNull(libraryRequest))
                     }
                     else -> ItemsPage(emptyList(), null)
                 }
             }
             currentCoroutineContext().ensureActive()
-            if (userDataRevision != LibraryCache.userDataRevision) return@LaunchedEffect
+            if (AppRuntime.client !== c || userDataRevision != LibraryCache.userDataRevision) return@LaunchedEffect
             if (tab != requestTab || selectedLibrary != requestLibrary || librarySort != requestSort || librarySortOrder != requestOrder) return@LaunchedEffect
             result.onSuccess { (list, totalCount) ->
-                LibraryCache.putBrowse(key, list, userDataRevision, fixedSample = requestTab == HomeTab.Media && requestSort == "random")
+                if (requestTab != HomeTab.Media) LibraryCache.putBrowse(key, list, userDataRevision)
                 val page = list.asDisplayMediaPage()
                 gridItems = page.items
                 if (requestTab == HomeTab.Media) {
@@ -751,7 +753,9 @@ fun HomeScreen(
     LaunchedEffect(homeLibraries, reloadToken, userDataRevision) {
         val missing = homeLibraries.filter { v -> viewContents[v.id] == null }
         val cached = missing.mapNotNull { view ->
-            LibraryCache.browseOf(libraryBrowseKey(view.id, "date", "Descending"))?.let { view.id to it.withUniqueDisplayIds(MediaItem::id) }
+            val c = client ?: return@mapNotNull null
+            LibraryCache.browseOf(c.libraryPageCacheKey(c.libraryRequest(view, userDataRevision)))
+                ?.let { view.id to it.withUniqueDisplayIds(MediaItem::id) }
         }.toMap()
         if (cached.isNotEmpty()) viewContents = viewContents + cached
     }
@@ -1084,7 +1088,7 @@ fun HomeScreen(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                             )
                             Text(if (librarySort == "random") "随机固定样本 · ${gridItems.size}/最多 50 部（非全库）"
-                                else libraryTotalCount?.let { "共 $it 部" } ?: "已加载 ${gridItems.size} 部", color = TextMain.copy(alpha = 0.6f), fontSize = LuminaType.Label.fontSize)
+                                else (libraryTotalCount ?: libraryCounts[selectedLibraryId])?.let { "共 $it 部" } ?: "已加载 ${gridItems.size} 部", color = TextMain.copy(alpha = 0.6f), fontSize = LuminaType.Label.fontSize)
                         }
                         Spacer(Modifier.weight(1f))
                         Box {
@@ -1145,7 +1149,10 @@ fun HomeScreen(
                                                         indication = null,
                                                     ) {
                                                         if (librarySort == key) { closeSortMenu(); return@clickable }
-                                                        if (librarySort == "random") LibraryCache.removeBrowse(gridStateKey)
+                                                        if (librarySort == "random") client?.let { c ->
+                                                            val sample = c.libraryRequest(selectedLibrary, userDataRevision, librarySort, librarySortOrder)
+                                                            LibraryCache.removeBrowse(c.libraryPageCacheKey(sample))
+                                                        }
                                                         val nextKey = libraryBrowseKey(selectedLibraryId.orEmpty(), key, librarySortOrder)
                                                         LibraryCache.clearGridPosition(nextKey)
                                                         gridStates.remove(nextKey)

@@ -302,7 +302,7 @@ object M23Checks {
         check(Regex("\\bdetails\\s*=").findAll(heroLoad).count() == 1)
         check("loadHomeHeroDetails" in heroLoad && "snapshotFlow { selection.intValue }" in heroLoad)
         check(!Regex("semaphore\\.withPermit[\\s\\S]{0,100}getItem\\(media.id\\)").containsMatchIn(home))
-        check("LaunchedEffect(tab, selectedLibrary, gridStateKey, userDataRevision)" in home)
+        check("LaunchedEffect(tab, selectedLibrary, gridStateKey, userDataRevision, client)" in home)
         check("LaunchedEffect(selectedLibrary, gridStateKey, userDataRevision, gridRetryRequested)" in home)
         check("else -> \"tab:${'$'}{tab.name}\"" in home) // Paging also cancels when its owning category changes.
         check("movies = it; loading = false" in home && "series = it; loading = false" in home)

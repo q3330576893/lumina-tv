@@ -218,24 +218,36 @@ object LibraryCache {
     }
 
     // ---- 浏览页（电影/剧集/收藏/类型）短期缓存 ----
-    private data class BrowseEntry(val items: List<MediaItem>, val at: Long, val ttlMs: Long, val fixedSample: Boolean)
+    private data class BrowseEntry(val page: ItemsPage, val at: Long, val ttlMs: Long, val fixedSample: Boolean)
     private val browse = LinkedHashMap<String, BrowseEntry>()
 
-    fun browseOf(key: String, ttl: Long = 3 * 60_000L): List<MediaItem>? {
+    fun browseOf(key: String, ttl: Long = 3 * 60_000L): List<MediaItem>? = browsePageOf(key, ttl)?.items
+
+    internal fun browsePageOf(key: String, ttl: Long = 3 * 60_000L): ItemsPage? {
         val e = synchronized(this) { browse[key] } ?: return null
         val age = System.currentTimeMillis() - e.at
         return if ((e.fixedSample && age < 10 * 60_000L) ||
-            (!e.fixedSample && age < minOf(ttl, e.ttlMs))) e.items else null
+            (!e.fixedSample && age < minOf(ttl, e.ttlMs))) e.page else null
     }
 
-    fun putBrowse(key: String, list: List<MediaItem>, revision: Long = userDataRevision, fixedSample: Boolean = false) {
+    fun putBrowse(key: String, list: List<MediaItem>, revision: Long = userDataRevision, fixedSample: Boolean = false) =
+        putBrowsePage(key, ItemsPage(list, null), revision, fixedSample)
+
+    internal fun putBrowsePage(key: String, page: ItemsPage, revision: Long, fixedSample: Boolean = false) {
         // 空结果只缓存 30 秒，避免一次超时导致长时间显示“无内容”
-        val ttlMs = if (list.isEmpty()) 30_000L else 3 * 60_000L
+        val ttlMs = if (page.items.isEmpty()) 30_000L else 3 * 60_000L
         synchronized(this) {
             if (revision != userDataRevision) return
             if (fixedSample) browse.entries.removeAll { it.key != key && it.value.fixedSample }
-            browse[key] = BrowseEntry(list, System.currentTimeMillis(), ttlMs, fixedSample)
+            browse[key] = BrowseEntry(page, System.currentTimeMillis(), ttlMs, fixedSample)
             if (browse.size > 40) browse.entries.firstOrNull { !it.value.fixedSample }?.key?.let { browse.remove(it) }
+        }
+    }
+
+    @Synchronized internal fun fillBrowseTotal(key: String, count: Int, revision: Long) {
+        val entry = browse[key] ?: return
+        if (revision == userDataRevision && entry.page.totalRecordCount == null) {
+            browse[key] = entry.copy(page = entry.page.copy(totalRecordCount = count))
         }
     }
 
@@ -259,10 +271,10 @@ object LibraryCache {
             seasonEpisodes.clear()
             // Preserve the membership/order of an active random sample while updating its flags.
             val samples = browse.filterValues { it.fixedSample }.mapValues { (_, entry) ->
-                entry.copy(items = entry.items.map { item ->
+                entry.copy(page = entry.page.copy(items = entry.page.items.map { item ->
                     if (item.id == itemId) item.copy(isFavorite = favorite ?: item.isFavorite, played = played ?: item.played)
                     else item
-                })
+                }))
             }
             browse.clear()
             browse.putAll(samples)

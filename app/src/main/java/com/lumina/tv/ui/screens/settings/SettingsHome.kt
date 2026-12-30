@@ -26,12 +26,11 @@ import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.LibraryCache
 import com.lumina.tv.data.LibraryView
 import com.lumina.tv.data.EmbyClient
-import com.lumina.tv.data.catchingRequest
-import com.lumina.tv.ui.screens.collectionTypeToItemTypes
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import com.lumina.tv.ui.screens.libraryRequest
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
 import kotlinx.coroutines.async
@@ -39,17 +38,12 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 /** Count precisely the same user's parent/type scope used by library browsing. */
-internal suspend fun loadLibraryCounts(client: EmbyClient, views: List<LibraryView>): Map<String, Int?> = coroutineScope {
+internal suspend fun loadLibraryCounts(
+    client: EmbyClient, views: List<LibraryView>, revision: Long = LibraryCache.userDataRevision,
+): Map<String, Int?> = coroutineScope {
     val permits = Semaphore(4)
     views.map { view ->
-        async {
-            view.id to if (client.userId.isBlank()) null else catchingRequest {
-                permits.withPermit {
-                    client.getItemsPage(parentId = view.id, types = collectionTypeToItemTypes(view.type),
-                        limit = 1, fields = "", requestTimeoutSeconds = 8).totalRecordCount
-                }
-            }.getOrNull()
-        }
+        async { view.id to permits.withPermit { client.libraryCount(client.libraryRequest(view, revision)) } }
     }.awaitAll().toMap()
 }
 
@@ -88,7 +82,7 @@ fun SettingsHome(
         itemCounts = emptyMap()
         countLoadComplete = false
         val c = client ?: run { countLoadComplete = true; return@LaunchedEffect }
-        val counts = loadLibraryCounts(c, views)
+        val counts = loadLibraryCounts(c, views, revision)
         currentCoroutineContext().ensureActive()
         if (AppRuntime.client !== c || revision != LibraryCache.userDataRevision) return@LaunchedEffect
         itemCounts = counts

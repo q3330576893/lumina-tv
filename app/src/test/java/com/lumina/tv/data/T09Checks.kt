@@ -28,6 +28,9 @@ import com.lumina.tv.ui.screens.pickHeroItems
 import com.lumina.tv.ui.screens.rememberScopedHomeHeroItems
 import com.lumina.tv.ui.screens.settings.libraryItemCountDescription
 import com.lumina.tv.ui.screens.settings.loadLibraryCounts
+import com.lumina.tv.ui.screens.libraryRequest
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitAll
 import com.lumina.tv.ui.screens.splashShimmerOffsetPx
 import fi.iki.elonen.NanoHTTPD
 import java.io.File
@@ -337,6 +340,62 @@ object T09Checks {
         println("T09 display PASS: DS capability versus selected route; item/source cropped/portrait/exact/partial rasters; no invented 1080 lines")
     }
 
+    fun libraryPages() = runBlocking {
+        val calls = CopyOnWriteArrayList<RequestInfo>()
+        val release = CountDownLatch(1)
+        val entered = CompletableDeferred<Unit>()
+        val server = Http { req ->
+            calls += req
+            val id = req.query.getValue("ParentId").toInt()
+            val full = req.query["Limit"] == "50"
+            if (id == 0 && full) {
+                entered.complete(Unit)
+                check(release.await(5, TimeUnit.SECONDS))
+            }
+            val json = JSONObject().put("Items", JSONArray())
+            if (!full || id !in listOf(4, 11)) {
+                json.put("TotalRecordCount", if ("/Users/b/" in req.path) 555 else id * 10)
+            }
+            200 to json.toString()
+        }
+        val a = EmbyClient(server.base, userId = "a")
+        val b = EmbyClient(server.base, userId = "b")
+        val views = List(20) { LibraryView("$it", "Library $it", "movies") }
+        val revision = LibraryCache.userDataRevision
+        try {
+            val first = a.libraryRequest(views.first(), revision)
+            val prefetch = async { a.getLibraryPage(first) }
+            withTimeout(3_000) { entered.await() }
+            val click = async(start = CoroutineStart.UNDISPATCHED) { a.getLibraryPage(first) }
+            val settings = async(start = CoroutineStart.UNDISPATCHED) { a.libraryCount(first) }
+            prefetch.cancelAndJoin()
+            release.countDown()
+            check(click.await().totalRecordCount == 0 && settings.await() == 0 && calls.size == 1)
+            val visible = views.take(18)
+            val totals = visible.map { view -> async {
+                val key = a.libraryRequest(view, revision)
+                a.getLibraryPage(key).totalRecordCount ?: a.libraryCount(key)
+            } }.awaitAll()
+            check(totals == List(18) { it * 10 })
+            check(calls.count { it.query["Limit"] == "50" } == 18)
+            check(calls.filter { it.query["Limit"] == "1" }.map { it.query["ParentId"] }.sortedBy { it } == listOf("11", "4"))
+            check(loadLibraryCounts(a, views) == views.associate { it.id to it.id.toInt() * 10 })
+            check(calls.size == 22 && calls.takeLast(2).all { it.query["Limit"] == "1" && it.query["ParentId"] in listOf("18", "19") })
+            check(b.getLibraryPage(b.libraryRequest(views.first(), revision)).totalRecordCount == 555)
+            for (other in listOf(first.copy(sort = "SortName"), first.copy(order = "Ascending"),
+                first.copy(limit = 25), first.copy(start = 50))) a.getLibraryPage(other)
+            check(calls.size == 27)
+            LibraryCache.clear()
+            check(runCatching { a.getLibraryPage(first) }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+            check(calls.size == 27)
+        } finally {
+            release.countDown()
+            closeT07Client(a)
+            closeT07Client(b)
+            server.close()
+        }
+    }
+
     private suspend fun countScopeAndFailures() = coroutineScope {
         val calls = CopyOnWriteArrayList<RequestInfo>()
         val mode = AtomicReference("success")
@@ -519,7 +578,9 @@ object T09Checks {
         check(home.contains("heroHour = heroHourContext(now)") && home.contains("Math.floorMod(now, 3_600_000L)"))
         check(home.contains(".onGloballyPositioned") && home.contains("boundsInWindow()"))
         check(home.contains("drawContent()\n                exposureTracker.onDraw("))
-        check(home.contains("loadedHeroImages = loadedHeroImages + image") && home.contains("account == homeIdentity"))
+        check(home.contains("loadedHeroImages = setOf(loaded.imageUrl)\n                frame = loaded"))
+        check(home.contains("displayLayer?.imageUrl in loadedHeroImages") &&
+            home.contains("AppRuntime.client === client && account == homeIdentity"))
         check(!home.contains("recentlyShownHeroIds"))
         check(read("ui/screens/SplashScreen.kt").contains("splashShimmerOffsetPx(shimmerX, this)"))
         val logoRequest = read("data/TmdbClient.kt").substringAfter("private suspend fun fetchLogo(")
