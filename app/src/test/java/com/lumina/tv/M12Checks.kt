@@ -23,6 +23,7 @@ object M12Checks {
         }
         check(resumeDisplayTitle(episode.copy(name = "第 1 集 初遇", seriesName = null)) == "第 1 集 初遇")
         check(resumeDisplayTitle(MediaItem("movie", "1917", "Movie")) == "1917")
+        imageMemory()
         homeWiring()
         println("M12 PASS: up to 24 tagged backdrops; 152/85.5/16 and 5.5 visible; independent resume; selection; 8000ms/30000ms; indexed Backdrop fallback; local 120ms Crossfade")
     }
@@ -242,6 +243,20 @@ object M12Checks {
         check(shown == listOf(2, 0, 2, 1))
     }
 
+    private fun imageMemory() {
+        val size = com.lumina.tv.ui.components.MediaImageSize(2560, 1440)
+        var heap = 150L * 1024 * 1024
+        val bitmap = Any()
+        val displayed = listOf(HeroAllocation(bitmap, 12L * 1024 * 1024))
+        val memory = HeroPrefetchMemory(size, false, { heap }, { displayed }) { it }
+        val alias = HeroAllocation(bitmap, displayed.single().bytes)
+        check(memory.canPrefetch(listOf(alias), 1))
+        check(!memory.canPrefetch(listOf(HeroAllocation(Any(), alias.bytes)), 1))
+        check(memory.requestSize() == size)
+        heap = 12L * 1024 * 1024
+        check(!memory.canPrefetch(emptyList(), 0) && memory.requestSize().width < size.width)
+    }
+
     private fun homeWiring() {
         val root = if (File("src/main").isDirectory) File(".") else File("app")
         val home = root.resolve("src/main/java/com/lumina/tv/ui/screens/HomeScreen.kt").readText()
@@ -271,7 +286,7 @@ object M12Checks {
         check(".collect { prefetch.select(it) }" in artwork && ".crossfade(false)" in artwork)
         check("drawable.bitmap.asImageBitmap()" in hero && "if (removeAnimations || lowMemory) 0" in hero)
         check("ContentScale.Crop" in hero && "0.45f to Ink.copy(alpha = 0f)" in hero && "1.00f to Ink.copy(alpha = 0.92f)" in hero)
-        check(".hazeSource(hazeState)" in hero && "!ThemeRuntime.deviceBlurSupported" in hero)
+        check(".hazeSource(hazeState)" in hero && "LocalPosterFocusEnvironment.current.lowEnd" in hero)
         check("registerContentObserver(" in home && "unregisterContentObserver(observer)" in home)
         check("key(currentIndex)" !in hero && "positionTicks" !in hero)
     }

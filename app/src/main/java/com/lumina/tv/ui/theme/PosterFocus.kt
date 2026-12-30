@@ -1,8 +1,7 @@
 package com.lumina.tv.ui.theme
 
 import android.animation.ValueAnimator
-import android.app.ActivityManager
-import android.content.Context
+import com.lumina.tv.data.isLowMemoryDevice
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -45,7 +44,6 @@ internal object PosterFocusSpec {
     val GLOW_EXTENT = 10.dp
     const val GLOW_STEPS = 10
     const val GLOW_ALPHA = 0.12f
-    const val LOW_MEMORY_CLASS_MB = 192
     val GUTTER_SAFETY = 2.dp
 
     const val LEGACY_SCALE_LARGE = 1.08f
@@ -78,9 +76,6 @@ internal data class PosterFocusEnvironment(val lowEnd: Boolean, val animationsEn
         if (lowEnd || !animationsEnabled) PosterFocusVisual.Legacy else requested
 }
 
-internal fun posterFocusLowEnd(isLowRamDevice: Boolean, memoryClassMb: Int): Boolean =
-    isLowRamDevice || memoryClassMb < PosterFocusSpec.LOW_MEMORY_CLASS_MB
-
 // Outside LuminaTheme, fail safely until a host supplies actual device capabilities.
 internal val LocalPosterFocusEnvironment = staticCompositionLocalOf {
     PosterFocusEnvironment(lowEnd = true, animationsEnabled = false)
@@ -91,10 +86,7 @@ internal val LocalPosterFocusEnvironment = staticCompositionLocalOf {
 internal fun rememberPosterFocusEnvironment(): PosterFocusEnvironment {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val lowEnd = remember(context) {
-        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        posterFocusLowEnd(manager?.isLowRamDevice ?: true, manager?.memoryClass ?: 0)
-    }
+    val lowEnd = remember(context) { context.isLowMemoryDevice() }
     val resolver = context.contentResolver
     fun animationsEnabled(): Boolean = runCatching {
         Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f &&

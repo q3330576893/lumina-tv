@@ -117,6 +117,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -196,6 +197,7 @@ import com.lumina.tv.ui.theme.Ink
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
+import com.lumina.tv.ui.theme.LocalPosterFocusEnvironment
 import com.lumina.tv.ui.theme.Space
 import com.lumina.tv.ui.theme.ShapeScale
 import dev.chrisbanes.haze.HazeState
@@ -2134,8 +2136,20 @@ internal fun pickHeroItems(pool: List<MediaItem>, recentIds: Set<String>, size: 
     return picked
 }
 
-private data class HomeHeroTarget(val itemId: String, val candidates: List<WideImageCandidate>)
-private data class HomeHeroFrame(val itemId: String, val imageUrl: String, val drawable: android.graphics.drawable.Drawable)
+private data class HomeHeroTarget(val item: MediaItem, val version: List<WideImageCandidate>) {
+    val itemId get() = item.id
+    override fun equals(other: Any?) = other is HomeHeroTarget && itemId == other.itemId && version == other.version
+    override fun hashCode() = 31 * itemId.hashCode() + version.hashCode()
+}
+private data class HomeHeroFrame(val itemId: String, val imageUrl: String, val drawable: android.graphics.drawable.Drawable) {
+    val allocation: HeroAllocation
+        get() {
+            val bitmap = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            // allocationByteCount also reports the allocation of a hardware bitmap.
+            if (bitmap != null) return HeroAllocation(bitmap, bitmap.allocationByteCount.toLong())
+            return HeroAllocation(drawable, 4L * drawable.intrinsicWidth.coerceAtLeast(1) * drawable.intrinsicHeight.coerceAtLeast(1))
+        }
+}
 
 @Composable
 private fun rememberHomeHeroRemoveAnimations(): Boolean {
@@ -2203,7 +2217,7 @@ private fun Hero(
     val bottomInset = TvSafeArea.vertical(if (compact) LuminaSpacing.Xl else LuminaSpacing.Section)
     val titleWidth = if (compact) heroWidth - horizontalInset * 2 else heroWidth * 0.36f
     val removeAnimations = rememberHomeHeroRemoveAnimations()
-    val lowMemory = !ThemeRuntime.deviceBlurSupported
+    val lowMemory = LocalPosterFocusEnvironment.current.lowEnd
     val autoAllowed = homeHeroAutoAllowed(removeAnimations, lowMemory, items.size)
     val fadeMs = if (removeAnimations || lowMemory) 0 else HomeHeroSpec.CROSSFADE_MS
     var timing by rememberSaveable(client?.baseUrl, client?.userId,
@@ -2238,24 +2252,32 @@ private fun Hero(
     }
 
     val heroImageSize = homeHeroImageSize(rememberMediaImageSize(heroWidth, heroHeight))
-    var frame by remember(client, heroImageSize) { mutableStateOf<HomeHeroFrame?>(null) }
+    var frame by remember(client) { mutableStateOf<HomeHeroFrame?>(null) }
+    val transitioning = remember(client) { mutableStateListOf<HomeHeroFrame>() }
     var loadedHeroImages by remember(client, heroImageSize) { mutableStateOf<Set<String>>(emptySet()) }
     val latestEnrichedItems by rememberUpdatedState(enrichedItems)
-    suspend fun loadFrame(target: HomeHeroTarget): HomeHeroFrame? {
-        val loaded = loadHomeHeroImage(target.candidates) { candidate ->
-            val result = context.imageLoader.execute(
-                ImageRequest.Builder(context).data(candidate.url)
-                    .size(heroImageSize.width, heroImageSize.height)
-                    .scale(coil.size.Scale.FILL)
-                    .crossfade(false).build(),
-            ) as? coil.request.SuccessResult
-            result?.drawable
-        } ?: return null
-        return HomeHeroFrame(target.itemId, loaded.first.url, loaded.second)
+    val memory = remember(client, heroImageSize, lowMemory) {
+        val runtime = Runtime.getRuntime()
+        HeroPrefetchMemory(heroImageSize, lowMemory,
+            heapHeadroom = { runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory()) },
+            displayed = { transitioning.toList() + listOfNotNull(frame) }, allocation = HomeHeroFrame::allocation)
     }
     LaunchedEffect(client, active, lifecycle, lowMemory, heroImageSize) {
         if (!active || client == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            suspend fun loadFrame(target: HomeHeroTarget): HomeHeroFrame? {
+                val size = memory.requestSize()
+                val candidates = homeHeroImageCandidates(client, target.item, size.width, size.height)
+                val loaded = loadHomeHeroImage(candidates) { candidate ->
+                    val result = context.imageLoader.execute(
+                        ImageRequest.Builder(context).data(candidate.url)
+                            .size(size.width, size.height).scale(coil.size.Scale.FILL)
+                            .crossfade(false).build(),
+                    ) as? coil.request.SuccessResult
+                    result?.drawable
+                } ?: return null
+                return HomeHeroFrame(target.itemId, loaded.first.url, loaded.second)
+            }
             val prefetch = HomeHeroPrefetch(this, lowMemory, ::loadFrame, distance = { first, second ->
                 val list = latestEnrichedItems
                 val a = list.indexOfFirst { it.id == first.itemId }
@@ -2264,15 +2286,17 @@ private fun Hero(
                     val distance = kotlin.math.abs(a - b)
                     minOf(distance, list.size - distance)
                 }
-            }) { loaded ->
-                val image = loaded.imageUrl
-                loadedHeroImages = loadedHeroImages + image
+            }, memory = memory) { loaded ->
+                loadedHeroImages = setOf(loaded.imageUrl)
                 frame = loaded
+            }
+            launch {
+                snapshotFlow { transitioning.toList() }.collect { prefetch.memoryChanged() }
             }
             // Metadata-only changes yield identical URL keys. Only the selected frame is published.
             snapshotFlow {
                 prefetch.window(latestEnrichedItems, selection.intValue) { media ->
-                    HomeHeroTarget(media.id, homeHeroImageCandidates(client, media,
+                    HomeHeroTarget(media, homeHeroImageCandidates(client, media,
                         maxWidth = heroImageSize.width, maxHeight = heroImageSize.height))
                 }
             }.collect { prefetch.select(it) }
@@ -2325,7 +2349,13 @@ private fun Hero(
         androidx.compose.animation.Crossfade(
             targetState = frame, animationSpec = tween(fadeMs), label = "home-hero-backdrop",
         ) { loaded ->
-            loaded?.let { HeroBackdropImage(it.drawable) }
+            loaded?.let {
+                DisposableEffect(it) {
+                    transitioning.add(it)
+                    onDispose { transitioning.remove(it) }
+                }
+                HeroBackdropImage(it.drawable)
+            }
         }
         // Shade the floating navigation and keep the existing bottom fade behind the controls.
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(

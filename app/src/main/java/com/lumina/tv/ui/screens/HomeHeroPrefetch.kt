@@ -16,6 +16,7 @@ internal class HomeHeroPrefetch<Key : Any, Frame : Any>(
     private val lowMemory: Boolean,
     private val load: suspend (Key) -> Frame?,
     private val distance: (Key, Key) -> Int = { _, _ -> 0 },
+    private val memory: HeroPrefetchMemory<Frame>? = null,
     private val publish: (Frame) -> Unit,
 ) {
     private val limit = if (lowMemory) 1 else 3
@@ -39,7 +40,7 @@ internal class HomeHeroPrefetch<Key : Any, Frame : Any>(
         val disjoint = wanted.isNotEmpty() && window.none { it in wanted }
         wanted = window
         // Keep at most three window frames plus the last displayed one for a quick step back.
-        ready.keys.removeAll { it !in wanted && (lowMemory || it != displayed) }
+        ready.keys.removeAll { it !in wanted && (memory != null || lowMemory || it != displayed) }
         window.firstOrNull()?.let { key -> ready[key]?.let { show(key, it) } }
         queued.clear()
         window.filterTo(queued) { it !in ready && it !in running }
@@ -56,7 +57,9 @@ internal class HomeHeroPrefetch<Key : Any, Frame : Any>(
 
     private fun startQueued() {
         while (scope.isActive && running.size < limit && queued.isNotEmpty()) {
-            val key = queued.removeFirst()
+            val key = queued.first()
+            if (memory != null && key != wanted.firstOrNull() && !memory.canPrefetch(ready.values, running.size)) return
+            queued.removeFirst()
             if (key in running) continue
             val request = Request()
             running[key] = request
@@ -65,8 +68,8 @@ internal class HomeHeroPrefetch<Key : Any, Frame : Any>(
                     val frame = load(key)
                     ensureActive()
                     if (frame != null && key in wanted) {
-                        ready[key] = frame
                         if (key == wanted.firstOrNull()) show(key, frame)
+                        if (memory == null || memory.canRetain(ready.values, frame)) ready[key] = frame
                     }
                 } finally {
                     // A cancelled request must not permanently occupy a slot in a live screen.
@@ -77,6 +80,8 @@ internal class HomeHeroPrefetch<Key : Any, Frame : Any>(
             request.job.start()
         }
     }
+
+    fun memoryChanged() = startQueued()
 
     private fun show(key: Key, frame: Frame) {
         displayed = key
