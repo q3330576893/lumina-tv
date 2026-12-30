@@ -29,6 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,8 +69,6 @@ sealed interface Screen {
     data class Search(val keyword: String = "") : Screen
     data object Settings : Screen
 }
-
-private data class BackStackEntry(val screen: Screen, val returnTo: Screen? = null)
 
 /** 页面层级深度，用于决定导航切换动画方向。 */
 private fun Screen.depth(): Int = when (this) {
@@ -225,45 +226,6 @@ private fun AppRoot(
             runCatching { CrashHandler.diagnosticReport(context) }.getOrDefault("无法读取崩溃日志")
         }
     }
-    val backStack = remember {
-        androidx.compose.runtime.mutableStateListOf(
-            BackStackEntry(if (AppRuntime.session != null) Screen.Home else Screen.Login())
-        )
-    }
-    val screen = backStack.last().screen
-    val stateHolder = rememberSaveableStateHolder()
-    val accountScope = rememberCoroutineScope()
-    var loggingOut by remember { mutableStateOf(false) }
-    fun navigate(destination: Screen, returnTo: Screen? = screen) {
-        backStack.add(BackStackEntry(destination, returnTo))
-    }
-    fun replaceRoot(destination: Screen) {
-        backStack.clear()
-        backStack.add(BackStackEntry(destination))
-    }
-    fun logout(target: Screen) {
-        if (loggingOut) return
-        loggingOut = true
-        val owner = AppRuntime.session
-        accountScope.launch {
-            try {
-                if (AppRuntime.logoutOnIo(owner) { backStack.lastOrNull()?.screen == target }) {
-                    replaceRoot(Screen.Login())
-                }
-            } finally {
-                loggingOut = false
-            }
-        }
-    }
-    fun replaceCurrent(destination: Screen) {
-        val returnTo = backStack.lastOrNull()?.returnTo
-        backStack[backStack.lastIndex] = BackStackEntry(destination, returnTo)
-    }
-    fun goBack(fallback: Screen = Screen.Home) {
-        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-        else replaceRoot(fallback)
-    }
-
     // 启动渐入：整体从轻微缩小 + 透明淡入，避免进 App 生硬
     var started by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { started = true }
@@ -272,14 +234,6 @@ private fun AppRoot(
 
     LaunchedEffect(Unit) {
         if (AppRuntime.pairing == null) AppRuntime.startPairing(context)
-    }
-
-    LaunchedEffect(phoneSearch) {
-        val kw = phoneSearch
-        if (!kw.isNullOrBlank()) {
-            navigate(Screen.Search(kw))
-            onConsumePhoneSearch()
-        }
     }
 
     LaunchedEffect(crashNotice) {
@@ -320,107 +274,155 @@ private fun AppRoot(
                 confirmButton = { TextButton(onClick = { showCrashLog = false }) { Text("关闭") } },
             )
         }
-        AnimatedContent(
-            targetState = screen,
-            transitionSpec = {
-                // 进入更深页面：从下方轻微上滑淡入；返回：向上滑出
-                if (targetState.depth() >= initialState.depth()) {
-                    (fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 14 }) togetherWith
-                        fadeOut(tween(200))
-                } else {
-                    fadeIn(tween(300)) togetherWith
-                        (fadeOut(tween(240)) + slideOutVertically(tween(240)) { it / 14 })
-                }
-            },
-            label = "nav",
-        ) { target ->
-        stateHolder.SaveableStateProvider(target.stateKey()) {
-        when (target) {
-            is Screen.Login -> LoginScreen(
-                onLoggedIn = { replaceRoot(Screen.Home) },
-                onCancel = { goBack() },
-                draft = target.draft,
-                onNavigate = { destination ->
-                    when (destination) {
-                        "search" -> navigate(Screen.Search())
-                        "home" -> if (AppRuntime.session != null) replaceRoot(Screen.Home)
-                        "play" -> if (AppRuntime.session != null) replaceRoot(Screen.Home)
-                        "settings" -> if (AppRuntime.session != null) navigate(Screen.Settings)
-                    }
-                },
-            )
-
-            is Screen.Home -> {
-                HomeScreen(
-                    onOpenDetail = { id -> navigate(Screen.Detail(id), Screen.Home) },
-                    onPlay = { item ->
-                        if (backStack.last().screen == Screen.Home && item.type in setOf("Movie", "Episode"))
-                            navigate(Screen.Play(item), Screen.Home)
-                    },
-                    onSearch = { navigate(Screen.Search()) },
-                    onSettings = { navigate(Screen.Settings) },
-                    onSwitchServer = { draft ->
-                        navigate(Screen.Login(draft), Screen.Home)
-                    },
-                    onLogout = { logout(target) },
-                    active = target == screen,
-                )
-            }
-
-            is Screen.Detail -> {
-                BackHandler(enabled = target == screen) { goBack() }
-                DetailScreen(
-                    id = target.id,
-                    previewActive = target == screen,
-                    onPlay = { item -> if (backStack.last().screen == target) navigate(Screen.Play(item), target) },
-                    onPlayWithSource = { item, sid -> if (backStack.last().screen == target) navigate(Screen.Play(item, sid), target) },
-                    onPlayFromStart = { item, sid -> if (backStack.last().screen == target) navigate(Screen.Play(item, sid, PlaybackStartIntent.FromStart), target) },
-                    onOpenDetail = { nextId -> navigate(Screen.Detail(nextId), target) },
-                    onBack = { goBack() },
-                )
-            }
-
-            is Screen.Play -> {
-                // AnimatedContent retains the outgoing page. Release its player in this frame,
-                // before the next page's LaunchedEffect can prepare another video decoder.
-                if (target == screen) {
-                    PlayerScreen(
-                        item = target.item,
-                        initialSourceId = target.sourceId,
-                        startIntent = target.startIntent,
-                        onBack = { goBack() },
-                        onPlayNext = { next -> replaceCurrent(Screen.Play(next)) },
-                    )
-                }
-            }
-
-            is Screen.Search -> {
-                BackHandler { goBack() }
-                SearchScreen(
-                    initialKeyword = target.keyword,
-                    onOpenDetail = { id -> navigate(Screen.Detail(id), target) },
-                    onBack = { goBack() },
-                )
-            }
-
-            is Screen.Settings -> {
-                BackHandler { goBack() }
-                com.lumina.tv.ui.screens.settings.SettingsScreen(
-                    onBack = { goBack() },
-                    onLogout = { logout(target) },
-                )
-            }
-        }
-        }
+        // Client identity changes on login, server switch and logout, but stays on a metadata rename.
+        key(AppRuntime.client) {
+            AccountNavigation(phoneSearch, onConsumePhoneSearch)
         }
     }
 }
 
-private fun Screen.stateKey(): String = when (this) {
-    is Screen.Login -> "login"
-    Screen.Home -> "home"
-    is Screen.Detail -> "detail:$id"
-    is Screen.Play -> "play:${item.id}"
-    is Screen.Search -> "search:$keyword"
-    Screen.Settings -> "settings"
+@Composable
+private fun AccountNavigation(phoneSearch: String?, onConsumePhoneSearch: () -> Unit) {
+    val stateHolder = rememberSaveableStateHolder()
+    val navigation = remember {
+        NavigationStack<Screen>(
+            if (AppRuntime.session != null) Screen.Home else Screen.Login(),
+            mutableStateListOf(),
+        )
+    }
+    val currentEntry = navigation.current
+    val accountClient = AppRuntime.client
+    val accountScope = rememberCoroutineScope()
+    var loggingOut by remember { mutableStateOf(false) }
+
+    LaunchedEffect(phoneSearch) {
+        if (!phoneSearch.isNullOrBlank()) {
+            navigation.push(Screen.Search(phoneSearch))
+            onConsumePhoneSearch()
+        }
+    }
+
+    fun replaceRoot(destination: Screen) {
+        navigation.replaceRoot(destination).forEach(stateHolder::removeState)
+    }
+
+    AnimatedContent(
+        targetState = currentEntry,
+        transitionSpec = {
+            // 进入更深页面：从下方轻微上滑淡入；返回：向上滑出
+            if (targetState.destination.depth() >= initialState.destination.depth()) {
+                (fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 14 }) togetherWith
+                    fadeOut(tween(200))
+            } else {
+                fadeIn(tween(300)) togetherWith
+                    (fadeOut(tween(240)) + slideOutVertically(tween(240)) { it / 14 })
+            }
+        },
+        label = "nav",
+    ) { entry ->
+        val target = entry.destination
+        val active = entry == currentEntry
+        fun isCurrent() = navigation.current == entry && AppRuntime.client === accountClient
+        fun navigate(destination: Screen) {
+            if (isCurrent()) navigation.push(destination)
+        }
+        fun goBack() {
+            if (isCurrent()) stateHolder.removeState(navigation.pop(Screen.Home))
+        }
+        fun logout() {
+            if (!isCurrent() || loggingOut) return
+            loggingOut = true
+            val owner = AppRuntime.session
+            accountScope.launch {
+                try {
+                    if (AppRuntime.logoutOnIo(owner, ::isCurrent)) replaceRoot(Screen.Login())
+                } finally {
+                    loggingOut = false
+                }
+            }
+        }
+
+        stateHolder.SaveableStateProvider(entry.id) {
+            // Disarm saving even if an interrupted transition composes this entry after pop.
+            val retained = navigation.contains(entry)
+            SideEffect { if (!retained) stateHolder.removeState(entry.id) }
+            when (target) {
+                is Screen.Login -> LoginScreen(
+                    onLoggedIn = { replaceRoot(Screen.Home) },
+                    onCancel = { goBack() },
+                    draft = target.draft,
+                    onNavigate = { destination ->
+                        when (destination) {
+                            "search" -> navigate(Screen.Search())
+                            "home" -> if (AppRuntime.session != null) replaceRoot(Screen.Home)
+                            "play" -> if (AppRuntime.session != null) replaceRoot(Screen.Home)
+                            "settings" -> if (AppRuntime.session != null) navigate(Screen.Settings)
+                        }
+                    },
+                )
+
+                is Screen.Home -> {
+                    HomeScreen(
+                        onOpenDetail = { id -> navigate(Screen.Detail(id)) },
+                        onPlay = { item ->
+                            if (item.type in setOf("Movie", "Episode")) navigate(Screen.Play(item))
+                        },
+                        onSearch = { navigate(Screen.Search()) },
+                        onSettings = { navigate(Screen.Settings) },
+                        onSwitchServer = { draft ->
+                            navigate(Screen.Login(draft))
+                        },
+                        onLogout = { logout() },
+                        active = active,
+                    )
+                }
+
+                is Screen.Detail -> {
+                    BackHandler(enabled = active) { goBack() }
+                    DetailScreen(
+                        id = target.id,
+                        previewActive = active,
+                        onPlay = { item -> navigate(Screen.Play(item)) },
+                        onPlayWithSource = { item, sid -> navigate(Screen.Play(item, sid)) },
+                        onPlayFromStart = { item, sid -> navigate(Screen.Play(item, sid, PlaybackStartIntent.FromStart)) },
+                        onOpenDetail = { nextId -> navigate(Screen.Detail(nextId)) },
+                        onBack = { goBack() },
+                    )
+                }
+
+                is Screen.Play -> {
+                    // AnimatedContent retains the outgoing page. Release its player in this frame,
+                    // before the next page's LaunchedEffect can prepare another video decoder.
+                    if (active) {
+                        PlayerScreen(
+                            item = target.item,
+                            initialSourceId = target.sourceId,
+                            startIntent = target.startIntent,
+                            onBack = { goBack() },
+                            onPlayNext = { next ->
+                            if (isCurrent()) stateHolder.removeState(navigation.replaceCurrent(Screen.Play(next)))
+                        },
+                        )
+                    }
+                }
+
+                is Screen.Search -> {
+                    BackHandler(enabled = active) { goBack() }
+                    SearchScreen(
+                        initialKeyword = target.keyword,
+                        onOpenDetail = { id -> navigate(Screen.Detail(id)) },
+                        onBack = { goBack() },
+                    )
+                }
+
+                is Screen.Settings -> {
+                    BackHandler(enabled = active) { goBack() }
+                    com.lumina.tv.ui.screens.settings.SettingsScreen(
+                        onBack = { goBack() },
+                        onLogout = { logout() },
+                    )
+                }
+            }
+        }
+    }
 }

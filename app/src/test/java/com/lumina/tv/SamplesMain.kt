@@ -80,6 +80,7 @@ object SamplesMain {
             "R-C26 on-demand external subtitles" to { com.lumina.tv.player.B1SubtitleChecks.run() },
             "R-S3 audio decoder cache and routes" to { com.lumina.tv.player.P4TrackChecks.audioProfiles() },
             "R-S4 buffered AppLog" to { B9Checks.bufferedProcessLog() },
+            "R-C07 navigation entry lifetime" to { NavigationStackChecks.run() },
             "Erika playback" to { ErikaChecks.run() },
         )
         allSuites.forEachIndexed { index, (name, run) ->

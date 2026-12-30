@@ -40,15 +40,15 @@ object B9Checks {
 
     private fun crashOverlay() {
         val root = source("MainActivity.kt").substringAfter("private fun AppRoot(")
-        val snackbar = root.substringAfter("Snackbar(").substringBefore("AnimatedContent(")
+        val snackbar = root.substringAfter("Snackbar(").substringBefore("AccountNavigation(")
         check(".zIndex(1f)" in snackbar)
         check("showCrashLog = true; onConsumeCrashNotice()" in snackbar)
         check("dismissAction = { TextButton(onClick = onConsumeCrashNotice)" in snackbar)
         check("AlertDialog(" in snackbar && "crashLogText" in snackbar)
         check("withContext(Dispatchers.IO)" in root && "CrashHandler.diagnosticReport(context)" in root)
         // The tested modifier belongs to the root Snackbar; pages remain in the lower sibling.
-        check(root.indexOf("Snackbar(") < root.indexOf("AnimatedContent("))
-        check("targetState = screen" in root.substringAfter("AnimatedContent("))
+        check(root.indexOf("Snackbar(") < root.indexOf("AccountNavigation("))
+        check("targetState = currentEntry" in root.substringAfter("AnimatedContent("))
     }
 
     private fun processHandler() {
