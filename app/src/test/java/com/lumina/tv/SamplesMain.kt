@@ -76,6 +76,7 @@ object SamplesMain {
             "R-C51 bounded STRM download" to { StrmTextChecks.run() },
             "R-C61 account search history" to { SearchHistoryChecks.run() },
             "R-C83 frozen playback failures" to { PlaybackFailureSnapshotChecks.run() },
+            "R-C11 retirement permits" to { E4Checks.checkRetirementPermits() },
             "Erika playback" to { ErikaChecks.run() },
         )
         allSuites.forEachIndexed { index, (name, run) ->

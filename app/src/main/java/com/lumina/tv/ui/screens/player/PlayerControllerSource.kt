@@ -218,13 +218,16 @@ internal fun PlayerController.loadSource(
         updateStalled(true)
         bufferingTimedOut = false
         try {
-            PlaybackRetirementFence.awaitPermit()
+            suspend fun waitForRetirement(stage: String) = PlaybackRetirementFence.awaitLoadPermit { status ->
+                PageLog.add("retirement $status stage=$stage gen=$generation pendingDecoders=${Media3DecoderRetirements.pendingDecoders()}")
+            }
+            waitForRetirement("stop")
             if (!isCurrentLoad(generation) || reloadPending) return@launch
             retireMedia3Player(retiringPlayer, "load-replaced")
             media3Player = null
             activeTrackSelector = null
             // release is also fenced; never reuse the authority from before that retirement.
-            val retirementPermit = PlaybackRetirementFence.awaitPermit()
+            val retirementPermit = waitForRetirement("release")
             val loadPermit = loadCoordinator.grantPermit(generation, retirementPermit) ?: return@launch
             if (!isCurrentLoad(generation) || reloadPending) return@launch
             playbackLoadPermit = loadPermit

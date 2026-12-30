@@ -1,6 +1,7 @@
 package com.lumina.tv.player
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -141,6 +142,19 @@ internal open class LoadRetirementFence {
         }
     }
 
+    /** Only bound the caller's wait. The shared retirement survives both deadlines. */
+    suspend fun awaitLoadPermit(
+        warningMs: Long = 1_000L,
+        graceMs: Long = 4_000L,
+        report: (String) -> Unit,
+    ): RetirementPermit {
+        withTimeoutOrNull(warningMs) { awaitPermit() }?.let { return it }
+        report("waiting")
+        withTimeoutOrNull(graceMs) { awaitPermit() }?.let { return it }
+        report("blocked")
+        throw RetirementBlockedException(java.util.concurrent.TimeoutException("Decoder retirement unconfirmed"))
+    }
+
     suspend fun await() { awaitPermit() }
 
     @Synchronized internal fun accepts(permit: RetirementPermit): Boolean =
@@ -157,6 +171,9 @@ internal object Media3DecoderRetirements {
     )
 
     private val players = WeakHashMap<Any, Entry>()
+
+    @Synchronized fun pendingDecoders(): List<String> =
+        players.values.filter { it.retirements.isNotEmpty() }.flatMap { it.decoders }
 
     @Synchronized fun decoderInitialized(player: Any, name: String) {
         players.getOrPut(player, ::Entry).decoders += name

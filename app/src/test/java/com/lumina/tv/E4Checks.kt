@@ -182,6 +182,8 @@ object E4Checks {
         check(lifecycle.liveVideoDecoders == 0 && logs.none { it.startsWith("decoder: overlap") })
     }
 
+    fun checkRetirementPermits() = runBlocking { retirementPermits() }
+
     private suspend fun CoroutineScope.retirementPermits() {
         val delayedFence = LoadRetirementFence()
         val delayedRetirement = LoadRetirement()
@@ -245,8 +247,21 @@ object E4Checks {
         decoderFence.track(decoderRetirement)
         Media3DecoderRetirements.finish(exo, decoderRetirement)
         check(withTimeoutOrNull(50L) { decoderFence.awaitPermit() } == null)
+        val warnings = mutableListOf<String>()
+        val blocked = runCatching {
+            decoderFence.awaitLoadPermit(20, 30) { warnings += it }
+        }.exceptionOrNull()
+        check(blocked is RetirementBlockedException && warnings == listOf("waiting", "blocked"))
+        check("hevc" in Media3DecoderRetirements.pendingDecoders())
+        var visibleError = ""
+        check(com.lumina.tv.ui.screens.finishPlaybackLoadFailure(blocked, { true }, {}, {}) { visibleError = it })
+        check(visibleError.contains("未能确认释放") && !decoderRetirement.isCompleted)
+        Media3DecoderRetirements.decoderReleased(exo, "other")
+        check(!decoderRetirement.isCompleted)
         lifecycle.decoderReleased(exo, "hevc")
         Media3DecoderRetirements.decoderReleased(exo, "hevc")
+        Media3DecoderRetirements.decoderReleased(exo, "hevc")
+        check(decoderFence.awaitLoadPermit { error("already retired") }.isValid())
         check(decoderFence.awaitPermit().isValid())
     }
 
