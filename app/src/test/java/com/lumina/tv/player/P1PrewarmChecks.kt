@@ -181,6 +181,20 @@ object P1PrewarmChecks {
             check(lookup("B", 1) == null && lookup("A", 2) == null)
             check(lookup("A", 1) === cached && lookup("A", 1) == null)
 
+            val dts = com.lumina.tv.data.PlaybackCapabilities(declareDtsDirectPlay = true)
+            fun audioCodecs() = calls.last().getJSONObject("DeviceProfile").getJSONArray("DirectPlayProfiles")
+                .getJSONObject(0).getString("AudioCodec").split(',')
+            client.prewarmPlayback(item, sourceId = "A", capabilities = dts)
+            check("dts" in audioCodecs())
+            val fresh = prepare()
+            check(fresh.awaitTarget() == null)
+            check(client.cachedPlaybackTarget("ep", false, "A", 1, false, startIntent = request.startIntent,
+                requestedPositionMs = 0, trackIntent = fresh.tracks.intent) == null)
+            resolve(fresh)
+            check("dts" !in audioCodecs())
+            check(request.probeKey() != request.copy(capabilities = dts).probeKey())
+
+
             val next = item.copy(positionTicks = 91_239_999L)
             val resume = request.copy(sourceId = null, requestedPositionMs = 9_123L)
             val resolvedKey = resume.forTracks(first.tracks.intent)

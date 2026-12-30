@@ -749,10 +749,11 @@ class EmbyClient(
                 for (episode in candidates.filter { it.type == "Episode" && !it.isMissing }.distinctBy { it.id }) {
                     // Even a cached SourceCount is only a hint. A failed probe is never Found,
                     // and must not silently skip an episode whose availability is still unknown.
-                    val sources = getMediaSourcesResult(episode.id, requireInventory = true).getOrThrow()
+                    val key = probeKey(episode.id, null)
+                    val sources = getMediaSourcesResult(episode.id, requireInventory = true, capabilities = key.capabilities).getOrThrow()
                     currentCoroutineContext().ensureActive()
                     if (sources.isNotEmpty()) {
-                        probes.offer(probeKey(episode.id, null), CompletableDeferred(sources))
+                        probes.offer(key, CompletableDeferred(sources))
                         return episode
                     }
                 }
@@ -788,16 +789,16 @@ class EmbyClient(
                                   startIntent: PlaybackStartIntent, requestedPositionMs: Long,
                                   manualAudioSelection: Boolean = false, removeSubtitleParams: Boolean = false,
                                   preferDirectStreamUrl: Boolean = false,
-                                  trackIntent: PlaybackTrackIntent) = PlaybackRequestKey(itemId, forceTranscode,
+                                  trackIntent: PlaybackTrackIntent, capabilities: PlaybackCapabilities) = PlaybackRequestKey(itemId, forceTranscode,
         sourceId, audioStreamIndex, forceDirect, maxStreamingBitrate, strategy, startIntent, requestedPositionMs,
-        manualAudioSelection, removeSubtitleParams, preferDirectStreamUrl).forTracks(trackIntent)
+        manualAudioSelection, removeSubtitleParams, preferDirectStreamUrl, capabilities).forTracks(trackIntent)
 
     fun cachedPlaybackTarget(itemId: String, forceTranscode: Boolean, sourceId: String?, audioStreamIndex: Int?,
                              forceDirect: Boolean, maxStreamingBitrate: Long = 120_000_000L, strategy: SourceStrategy = SourceStrategy(),
                              startIntent: PlaybackStartIntent, requestedPositionMs: Long, manualAudioSelection: Boolean = false,
-                             trackIntent: PlaybackTrackIntent): PlaybackTarget? {
+                             trackIntent: PlaybackTrackIntent, capabilities: PlaybackCapabilities = playbackCapabilities()): PlaybackTarget? {
         val key = playbackTargetKey(itemId, forceTranscode, sourceId, audioStreamIndex, forceDirect, maxStreamingBitrate,
-            strategy, startIntent, requestedPositionMs, manualAudioSelection, trackIntent = trackIntent)
+            strategy, startIntent, requestedPositionMs, manualAudioSelection, trackIntent = trackIntent, capabilities = capabilities)
         val consistent = (sourceId == null || sourceId == trackIntent.sourceId) && audioStreamIndex == trackIntent.audioIndex
         val cached = if (consistent) playbackTargetCache.remove(key) else null
         val now = System.currentTimeMillis()
@@ -827,12 +828,13 @@ class EmbyClient(
     }
 
     suspend fun prewarmPlayback(item: MediaItem, sourceId: String? = null, audioStreamIndex: Int? = null,
-                                strategy: SourceStrategy = SourceStrategy(), isCurrent: () -> Boolean = { true }) {
+                                strategy: SourceStrategy = SourceStrategy(), capabilities: PlaybackCapabilities = playbackCapabilities(),
+                                isCurrent: () -> Boolean = { true }) {
         val forceTranscode = com.lumina.tv.AppRuntime.prefs?.forceTranscode ?: false
         val maxBitrate = com.lumina.tv.AppRuntime.prefs?.maxStreamingBitrate ?: 120_000_000L
         val start = PlaybackStartIntent.Resume
         val request = PlaybackRequestKey(item.id, forceTranscode, sourceId, audioStreamIndex, false,
-            maxBitrate, strategy, start, start.positionMs(item.positionTicks / 10_000L), false, false, false)
+            maxBitrate, strategy, start, start.positionMs(item.positionTicks / 10_000L), false, false, false, capabilities)
         val flight = PlaybackPrewarm()
         if (prewarms.putIfAbsent(request, flight) != null) return
         var attempt: PrewarmAttempt? = null
@@ -845,7 +847,7 @@ class EmbyClient(
             val target = resolvePlayback(item, forceTranscode = forceTranscode, maxStreamingBitrate = maxBitrate,
                 mediaSourceId = sourceId, startIntent = start,
                 audioStreamIndex = prepared.intent.audioIndex, cacheResult = false, strategy = strategy,
-                preparedTracks = prepared)
+                preparedTracks = prepared, capabilities = capabilities)
             // Return to the owner's context before publishing; retired permits cannot populate cache.
             com.lumina.tv.player.commitPrewarmResult(isCurrent) {
                 // A live consumer owns this session exclusively. Never also leave it in cache.
@@ -1433,7 +1435,7 @@ class EmbyClient(
     private fun probeKey(itemId: String, sourceId: String?): PlaybackProbeKey {
         val prefs = com.lumina.tv.AppRuntime.prefs
         return PlaybackProbeKey(itemId, sourceId, null, prefs?.forceTranscode ?: false,
-            prefs?.maxStreamingBitrate ?: 120_000_000L, prefs?.sourceStrategy ?: SourceStrategy())
+            prefs?.maxStreamingBitrate ?: 120_000_000L, prefs?.sourceStrategy ?: SourceStrategy(), playbackCapabilities())
     }
 
     /** Allow a just-opened player to finish the same HTTP probe after detail leaves composition. */
@@ -1446,7 +1448,7 @@ class EmbyClient(
         val key = probeKey(itemId, sourceId)
         val pending = probeScope.async {
             catchingRequest {
-                withRequestBudget(timeoutMs) { getMediaSourcesResult(itemId, strictShape = true).getOrThrow() }
+                withRequestBudget(timeoutMs) { getMediaSourcesResult(itemId, strictShape = true, capabilities = key.capabilities).getOrThrow() }
             }
         }
         probes.offerResult(key, pending)
@@ -1455,13 +1457,14 @@ class EmbyClient(
 
     internal suspend fun getMediaSourcesResult(
         itemId: String, requireInventory: Boolean = false, strictShape: Boolean = requireInventory,
+        capabilities: PlaybackCapabilities = playbackCapabilities(),
     ): Result<List<MediaSource>> = withMetadataContext {
         probeMediaSources {
             fun playbackInfoBody(includeDeviceProfile: Boolean) = JSONObject()
                 .put("UserId", userId)
                 .put("IsPlayback", false)
                 .put("AutoOpenLiveStream", false)
-                .apply { if (includeDeviceProfile) put("DeviceProfile", deviceProfile()) }
+                .apply { if (includeDeviceProfile) put("DeviceProfile", deviceProfile(capabilities)) }
             fun parseSources(info: JSONObject): List<MediaSource> {
                 val sources = if (strictShape) info.getJSONArray("MediaSources") else info.optJSONArray("MediaSources") ?: JSONArray()
                 val parsed = (0 until sources.length()).mapNotNull { i ->
@@ -1569,7 +1572,7 @@ class EmbyClient(
             // A later next-episode lookup can veto a completed warmup. Never give its new
             // inventory the nonce of the old preparation.
             val newer = if (flight == null) {
-                probes.take(request.probeKey()) ?: getMediaSourcesResult(request.itemId).getOrThrow()
+                probes.take(request.probeKey()) ?: getMediaSourcesResult(request.itemId, capabilities = request.capabilities).getOrThrow()
             } else null
             if (newer != null && newer != active.availableSources) {
                 return@withContext PlaybackPreparation(selectTracks(request.itemId, request.sourceId,
@@ -1584,17 +1587,18 @@ class EmbyClient(
             if (newer != null) return@withContext PlaybackPreparation(current.copy(reusedProbe = true))
         }
         PlaybackPreparation(preparePlaybackTracks(request.itemId, request.sourceId, request.audioStreamIndex,
-            request.strategy, manualAudio, manualSubtitle, request.probeKey().takeIf { reusable }))
+            request.strategy, manualAudio, manualSubtitle, request.probeKey().takeIf { reusable }, request.capabilities))
     }
 
     internal suspend fun preparePlaybackTracks(itemId: String, sourceId: String?, audioIndex: Int?,
         strategy: SourceStrategy = SourceStrategy(), manualAudio: com.lumina.tv.player.ManualTrackSelection? = null,
         manualSubtitle: com.lumina.tv.player.ManualTrackSelection? = null,
-        probeKey: PlaybackProbeKey? = null): PreparedPlaybackTracks = withContext(Dispatchers.IO) {
+        probeKey: PlaybackProbeKey? = null,
+        capabilities: PlaybackCapabilities = probeKey?.capabilities ?: playbackCapabilities()): PreparedPlaybackTracks = withContext(Dispatchers.IO) {
         val reused = probeKey?.takeIf { manualAudio == null && manualSubtitle == null &&
             it.itemId == itemId && it.sourceId == sourceId && it.audioIndex == audioIndex && it.strategy == strategy
         }?.let { probes.take(it) }
-        val sources = reused ?: getMediaSourcesResult(itemId).getOrThrow()
+        val sources = reused ?: getMediaSourcesResult(itemId, capabilities = capabilities).getOrThrow()
         selectTracks(itemId, sourceId, audioIndex, strategy, manualAudio, manualSubtitle, sources, reused != null)
     }
 
@@ -1630,10 +1634,11 @@ class EmbyClient(
         manualAudio: com.lumina.tv.player.ManualTrackSelection? = null,
         manualSubtitle: com.lumina.tv.player.ManualTrackSelection? = null,
         playbackInfoCapture: PlaybackInfoCapture? = null,
+        capabilities: PlaybackCapabilities = playbackCapabilities(),
     ): PlaybackTarget =
         withMetadataContext {
             val startPositionMs = startIntent.positionMs(item.positionTicks / 10_000L)
-            val prepared = preparedTracks ?: preparePlaybackTracks(item.id, mediaSourceId, audioStreamIndex, strategy, manualAudio, manualSubtitle)
+            val prepared = preparedTracks ?: preparePlaybackTracks(item.id, mediaSourceId, audioStreamIndex, strategy, manualAudio, manualSubtitle, capabilities = capabilities)
             var negotiationSource = prepared.source
             var trackIntent = prepared.intent
             val infoBody = JSONObject()
@@ -1642,7 +1647,7 @@ class EmbyClient(
                 .put("IsPlayback", true)
                 .put("AutoOpenLiveStream", false)
                 .put("MaxStreamingBitrate", maxStreamingBitrate.coerceIn(20_000_000L, 120_000_000L))
-                .put("DeviceProfile", deviceProfile())
+                .put("DeviceProfile", deviceProfile(capabilities))
                 .apply {
                     PlaybackRequestFlag.values().filter { it.send }.forEach { flag ->
                         put(flag.key, flag.value)
@@ -1676,7 +1681,7 @@ class EmbyClient(
                     ?: throw EmbyException("PlaybackInfo source is missing its identity")
                 if (returnedId == negotiationSource.id) break
                 // A source change invalidates numeric choices; re-resolve from that source's inventory.
-                negotiationSource = getMediaSourcesResult(item.id).getOrThrow().firstOrNull { it.id == returnedId }
+                negotiationSource = getMediaSourcesResult(item.id, capabilities = capabilities).getOrThrow().firstOrNull { it.id == returnedId }
                     ?: throw EmbyException("服务器返回的新版本已不可用")
                 trackIntent = trackIntentFor(item.id, negotiationSource)
                 PageLog.add("trackNegotiation action=source-changed retry=${negotiatedSources.size}")
@@ -1801,17 +1806,18 @@ class EmbyClient(
                 if (cacheResult && first != null && target.url.isNotBlank()) {
                     playbackTargetCache.keys.removeAll { it.request.itemId == item.id }
                     playbackTargetCache[playbackTargetKey(item.id, forceTranscode, mediaSourceId, audioStreamIndex, forceDirect, maxStreamingBitrate,
-                            strategy, startIntent, startPositionMs, manualAudioStreamSelection, removeSubtitleParams, preferDirectStreamUrl, trackIntent)] =
+                            strategy, startIntent, startPositionMs, manualAudioStreamSelection, removeSubtitleParams, preferDirectStreamUrl, trackIntent, capabilities)] =
                         System.currentTimeMillis() to target
                 }
             }
         }
 
-    private fun deviceProfile(): JSONObject {
+    internal fun playbackCapabilities() = PlaybackCapabilities(com.lumina.tv.AppRuntime.prefs?.declareDtsDirectPlay == true)
+
+    private fun deviceProfile(capabilities: PlaybackCapabilities): JSONObject {
         val directVideoProfile = JSONObject()
             .put("Type", "Video").put("Container", "mkv,mp4,m4v,ts,mov")
-            .put("VideoCodec", "h264,hevc").put("AudioCodec", if (com.lumina.tv.AppRuntime.prefs?.declareDtsDirectPlay == true)
-                "aac,ac3,eac3,mp3,opus,flac,vorbis,dts,truehd" else "aac,ac3,eac3,mp3,opus,flac,vorbis")
+            .put("VideoCodec", "h264,hevc").put("AudioCodec", capabilities.audioCodecs)
         return JSONObject()
             .put("DirectPlayProfiles", JSONArray()
                 .put(directVideoProfile)

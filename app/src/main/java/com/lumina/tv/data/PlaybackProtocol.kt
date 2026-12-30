@@ -1,5 +1,11 @@
 package com.lumina.tv.data
 
+/** All variable device capabilities sent in DeviceProfile. Record the value once per request. */
+data class PlaybackCapabilities(val declareDtsDirectPlay: Boolean = false) {
+    internal val audioCodecs: String
+        get() = "aac,ac3,eac3,mp3,opus,flac,vorbis" + if (declareDtsDirectPlay) ",dts,truehd" else ""
+}
+
 enum class PlaybackMode { DirectPlay, DirectStream, Transcode }
 
 /** CONTENT is only used for the explicit static original-file route. */
@@ -28,4 +34,5 @@ internal data class PlaybackRequestKey(
     val manualAudioSelection: Boolean,
     val removeSubtitleParams: Boolean,
     val preferDirectStreamUrl: Boolean,
+    val capabilities: PlaybackCapabilities = PlaybackCapabilities(),
 )

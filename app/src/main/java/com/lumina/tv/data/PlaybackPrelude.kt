@@ -6,7 +6,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 internal fun PlaybackRequestKey.probeKey() =
-    PlaybackProbeKey(itemId, sourceId, audioStreamIndex, forceTranscode, maxStreamingBitrate, strategy)
+    PlaybackProbeKey(itemId, sourceId, audioStreamIndex, forceTranscode, maxStreamingBitrate, strategy, capabilities)
 
 internal fun PlaybackRequestKey.forTracks(intent: PlaybackTrackIntent) =
     TrackAwarePlaybackKey(copy(sourceId = intent.sourceId, audioStreamIndex = intent.audioIndex), intent)
@@ -21,6 +21,7 @@ internal data class PlaybackProbeKey(
     val forceTranscode: Boolean,
     val maxStreamingBitrate: Long,
     val strategy: SourceStrategy,
+    val capabilities: PlaybackCapabilities = PlaybackCapabilities(),
 ) {
     fun accepts(sources: List<MediaSource>): Boolean {
         if (sources.isEmpty() || sources.any { it.id.isBlank() } || sources.distinctBy { it.id }.size != sources.size) return false

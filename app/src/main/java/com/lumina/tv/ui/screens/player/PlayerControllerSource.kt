@@ -237,7 +237,7 @@ internal fun PlayerController.loadSource(
             val initialVariant = loadCoordinator.requestVariant
             val request = PlaybackRequestKey(item.id, forceTranscode, sourceId, audioStreamIndex,
                 forceDirectNext, maxStreamingBitrate, strategy, loadIntent, resumePosition, manualAudioStreamSelection,
-                initialVariant.removeSubtitleParams, initialVariant.preferDirectStreamUrl)
+                initialVariant.removeSubtitleParams, initialVariant.preferDirectStreamUrl, c.playbackCapabilities())
             val preparation = c.preparePlaybackStart(request, audioForPreparation, subtitleForPreparation,
                 initialLoad = previousGeneration == 0)
             val preparedTracks = preparation.tracks
@@ -253,7 +253,7 @@ internal fun PlayerController.loadSource(
             val cachedTarget = if (requestVariant.stage == 0) withContext(Dispatchers.IO) {
                 c.cachedPlaybackTarget(request.itemId, forceTranscode, sourceId, preparedTracks.intent.audioIndex,
                     request.forceDirect, maxStreamingBitrate, strategy, loadIntent, resumePosition,
-                    request.manualAudioSelection, trackIntent = preparedTracks.intent)
+                    request.manualAudioSelection, trackIntent = preparedTracks.intent, capabilities = request.capabilities)
             } else null
             if (!isCurrentLoad(generation) || reloadPending) return@launch
             if (requestVariant.stage != 0) PageLog.add("prewarm miss nextId=${item.id} reason=fallback_request")
@@ -273,6 +273,7 @@ internal fun PlayerController.loadSource(
                     strategy = strategy,
                     preparedTracks = preparedTracks,
                     playbackInfoCapture = details.playbackInfoCapture,
+                    capabilities = request.capabilities,
                 )
             startup.resolved(SystemClock.elapsedRealtime() - resolveStart)
             startup.json.put("probeReused", preparedTracks.reusedProbe).put("negotiationJoined", joined != null)
