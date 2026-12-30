@@ -82,6 +82,7 @@ object SamplesMain {
             "R-S4 buffered AppLog" to { B9Checks.bufferedProcessLog() },
             "R-C07 navigation entry lifetime" to { NavigationStackChecks.run() },
             "R-C31 preview prefix reuse" to { PreviewPrefixChecks.run() },
+            "R-C38 playback cache span trimming" to { PlaybackCacheTrimChecks.run() },
             "Erika playback" to { ErikaChecks.run() },
         )
         allSuites.forEachIndexed { index, (name, run) ->

@@ -20,7 +20,8 @@ object PlaybackCache {
     private const val DEFAULT_LIMIT = 512L * 1024L * 1024L
     private const val DAY_MS = 24L * 60L * 60L * 1000L
     private val sensitiveParams = setOf("api_key", "apikey", "token", "access_token", "authorization", "auth", "x-emby-token")
-    @Volatile private var instance: SimpleCache? = null
+    private data class OpenCache(val cache: SimpleCache, val database: StandaloneDatabaseProvider)
+    private var instance: OpenCache? = null
     @Volatile private var limitBytes = DEFAULT_LIMIT
     private var configured = false
 
@@ -60,15 +61,30 @@ object PlaybackCache {
     private fun cacheDirectory(context: Context) = File(context.applicationContext.filesDir, "playback_cache")
 
     /** Callers hold this object's lock, including maintenance while normal cache use is disabled. */
-    private fun openCacheLocked(context: Context): SimpleCache = instance ?: SimpleCache(
-        cacheDirectory(context),
-        if (enabled()) LeastRecentlyUsedCacheEvictor(limitBytes) else NoOpCacheEvictor(),
-        StandaloneDatabaseProvider(context.applicationContext),
-    ).also { instance = it }
+    private fun openCacheLocked(context: Context): SimpleCache {
+        instance?.let { return it.cache }
+        val database = StandaloneDatabaseProvider(context.applicationContext)
+        try {
+            val cache = SimpleCache(
+                cacheDirectory(context),
+                if (enabled()) LeastRecentlyUsedCacheEvictor(limitBytes) else NoOpCacheEvictor(),
+                database,
+            )
+            instance = OpenCache(cache, database)
+            return cache
+        } catch (failure: Exception) {
+            runCatching { database.close() }.onFailure { failure.addSuppressed(it) }
+            throw failure
+        }
+    }
 
     private fun releaseLocked() {
-        val cache = instance ?: return
-        try { cache.release() } finally { instance = null }
+        val open = instance ?: return
+        // Media3 1.7.1 holds the cache monitor during initialization. Synchronized release
+        // waits for it, flushes the index and unlocks the folder without closing the provider.
+        open.cache.release()
+        instance = null
+        open.database.close()
     }
 
     fun dataSourceFactory(context: Context, upstream: androidx.media3.datasource.DataSource.Factory): CacheDataSource.Factory? =
@@ -100,20 +116,11 @@ object PlaybackCache {
                 if (cacheDirectory(context).exists()) {
                     val cache = openCacheLocked(context)
                     try {
-                        val spans = cache.keys.flatMap { key ->
-                            cache.getCachedSpans(key).mapNotNull { span -> span.file?.let { file -> span to file } }
-                        }
-                        spans.filter { (_, file) -> now - file.lastModified() >= DAY_MS }
-                            .forEach { (span, _) -> cache.removeSpan(span) }
-
-                        val limit = limitBytes
-                        if (limit > 0L && cache.cacheSpace > limit * 0.9) {
-                            val oldestFirst = spans.sortedBy { (_, file) -> file.lastModified() }
-                            for ((span, _) in oldestFirst) {
-                                if (cache.cacheSpace <= limit * 0.7) break
-                                cache.removeSpan(span)
-                            }
-                        }
+                        trimPlaybackSpans(
+                            cache.keys.asSequence().flatMap { cache.getCachedSpans(it).asSequence() },
+                            now, DAY_MS, limitBytes, space = { cache.cacheSpace },
+                            modified = { it.file?.lastModified() }, remove = cache::removeSpan,
+                        )
                     } finally {
                         if (!enabled()) releaseLocked()
                     }
@@ -175,6 +182,31 @@ internal class PlaybackCacheStorage(private val directory: File, private val loc
                 delete(directory)
                 check(!directory.exists()) { "Playback cache was only partially cleared" }
             }
+        }
+    }
+}
+
+internal fun <T> trimPlaybackSpans(
+    spans: Sequence<T>,
+    now: Long,
+    maxAge: Long,
+    limit: Long,
+    space: () -> Long,
+    modified: (T) -> Long?,
+    remove: (T) -> Unit,
+) {
+    val candidates = ArrayList<Pair<T, Long>>()
+    val mayTrimBySize = limit > 0
+    for (span in spans) {
+        val timestamp = modified(span) ?: continue
+        if (now - timestamp >= maxAge) remove(span)
+        else if (mayTrimBySize) candidates.add(span to timestamp)
+    }
+    if (mayTrimBySize && space() > limit * 0.9) {
+        candidates.sortBy { it.second }
+        for ((span, _) in candidates) {
+            if (space() <= limit * 0.7) break
+            remove(span)
         }
     }
 }
