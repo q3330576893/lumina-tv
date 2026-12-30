@@ -438,11 +438,12 @@ class ErikaEngine(context: Context) {
 
     private fun trackChanged() {
         selectionUntil = SystemClock.elapsedRealtime() + TRACK_CONFIRMATION_MS
-        refreshTracks()
+        drainEvents(forceRefresh = true)
         wakePumps()
     }
 
     private fun refreshTracks() {
+        if (!acceptingCommands || lastError != null) return
         val handle = presenter ?: return
         com.sun.jna.Memory(com.sun.jna.Native.POINTER_SIZE.toLong()).use { count ->
             if (!checkStatus(native().erika_presenter_tracks(handle, null, ErikaNative.UIntPtr(), count), "refreshTracks")) return
@@ -450,6 +451,7 @@ class ErikaEngine(context: Context) {
             if (size == 0L) { tracks = emptyList(); audioOnly = false; return }
             require(size in 1..1024) { "Invalid track count" }
             val array = ErikaNative.TrackInfo().toArray(size.toInt())
+            if (!acceptingCommands || lastError != null) return
             val library = native()
             readingTracks = true
             val success = try {
@@ -715,15 +717,16 @@ class ErikaEngine(context: Context) {
         }
     }
 
-    private fun drainEvents(refreshOnChange: Boolean = true) {
+    private fun drainEvents(refreshOnChange: Boolean = true, forceRefresh: Boolean = false) {
         val handle = presenter ?: return
         val output = event ?: ErikaNative.Event().also { event = it }
-        repeat(MAX_EVENTS_PER_POLL) {
-            if (!acceptingCommands || lastError != null) return
+        drainTrackRound(MAX_EVENTS_PER_POLL, forceRefresh, { acceptingCommands && lastError == null }, poll = {
             val status = native().erika_presenter_poll_event(handle, output)
             // Terminal errors stay sticky. Never let a late event restart rendering.
-            if (!acceptingCommands || mutableState.value is ErikaState.Error) return
-            if (!checkStatus(status, "drainEvents") || status == ErikaNative.NO_EVENT) return
+            if (!checkStatus(status, "drainEvents") || !acceptingCommands || lastError != null) {
+                return@drainTrackRound DrainStep.STOP
+            }
+            if (status == ErikaNative.NO_EVENT) return@drainTrackRound DrainStep.EMPTY
             when (output.kind) {
                 ErikaNative.EVENT_VIDEO_DECODER -> if (probe.decoderAtMs == null) {
                     probe = probe.copy(decoderAtMs = SystemClock.elapsedRealtime())
@@ -736,7 +739,7 @@ class ErikaEngine(context: Context) {
                 ErikaNative.EVENT_BUFFERING -> recordBuffering(output.buffering.toInt() != 0)
                 ErikaNative.EVENT_TRACKS, ErikaNative.EVENT_SELECTION -> {
                     if (output.kind == ErikaNative.EVENT_SELECTION) selectionUntil = 0L
-                    if (refreshOnChange) refreshTracks()
+                    return@drainTrackRound DrainStep.TRACK_CHANGE
                 }
                 ErikaNative.EVENT_ENDED -> {
                     resuming = false
@@ -763,7 +766,8 @@ class ErikaEngine(context: Context) {
                     }
                 }
             }
-        }
+            DrainStep.EVENT
+        }) { if (refreshOnChange) refreshTracks() }
     }
 
     /** Optional telemetry. Never call a poisoned presenter, even when reporting its failure. */

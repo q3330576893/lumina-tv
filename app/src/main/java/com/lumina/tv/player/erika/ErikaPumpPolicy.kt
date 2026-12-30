@@ -32,3 +32,22 @@ internal fun erikaPump(
     awaitingFrame || seeking || selecting || buffering || resuming || state == ErikaState.Opening -> ErikaPump.FAST_VIDEO
     else -> ErikaPump.VIDEO
 }
+
+internal enum class DrainStep { EVENT, TRACK_CHANGE, EMPTY, STOP }
+
+/** Commit one enumeration at a clean boundary, including a full poll budget. */
+internal inline fun drainTrackRound(
+    limit: Int, force: Boolean, active: () -> Boolean, poll: () -> DrainStep, refresh: () -> Unit,
+) {
+    var dirty = force
+    for (i in 0 until limit) {
+        if (!active()) return
+        when (poll()) {
+            DrainStep.STOP -> return
+            DrainStep.EMPTY -> break
+            DrainStep.TRACK_CHANGE -> dirty = true
+            DrainStep.EVENT -> Unit
+        }
+    }
+    if (dirty && active()) refresh()
+}

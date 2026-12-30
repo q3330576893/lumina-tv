@@ -5,6 +5,8 @@ import com.lumina.tv.player.PlaybackFailureReason
 import com.lumina.tv.player.PlaybackPath
 import com.lumina.tv.player.PlaybackPathFailure
 import com.lumina.tv.player.PlaybackPathFailures
+import com.lumina.tv.player.erika.DrainStep
+import com.lumina.tv.player.erika.drainTrackRound
 import com.lumina.tv.player.erika.DIAGNOSTICS_INTERVAL_MS
 import com.lumina.tv.player.erika.ERIKA_FIRST_FRAME_TIMEOUT_MS
 import com.lumina.tv.player.erika.ErikaFailure
@@ -306,6 +308,22 @@ internal object ErikaChecks {
     }
 
     private fun pumps() {
+        fun rounds(vararg steps: DrainStep, force: Boolean = false, releaseAt: Int = -1): Int {
+            var polls = 0
+            var reads = 0
+            drainTrackRound(64, force, { polls != releaseAt }, {
+                steps.getOrNull(polls++) ?: DrainStep.EMPTY
+            }) { reads++ }
+            check(polls <= 64)
+            return reads
+        }
+        check(rounds() == 0 && rounds(force = true) == 1)
+        check(rounds(DrainStep.TRACK_CHANGE, DrainStep.EVENT, DrainStep.TRACK_CHANGE, force = true) == 1)
+        check(rounds(*Array(64) { DrainStep.TRACK_CHANGE }) == 1)
+        check(rounds(DrainStep.TRACK_CHANGE, DrainStep.STOP, DrainStep.EVENT, force = true) == 0)
+        check(rounds(DrainStep.TRACK_CHANGE, releaseAt = 1) == 0)
+        check(rounds(DrainStep.TRACK_CHANGE, DrainStep.EMPTY, releaseAt = 2) == 0)
+
         fun mode(
             state: ErikaState = ErikaState.Playing, foreground: Boolean = true, drawable: Boolean = true,
             audio: Boolean = false, first: Boolean = false, seek: Boolean = false, tracks: Boolean = false,
