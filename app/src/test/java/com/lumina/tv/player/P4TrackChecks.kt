@@ -101,7 +101,7 @@ object P4TrackChecks {
             .entries.all { it.confidence == TrackConfidence.UNCERTAIN })
     }
 
-    private fun audioProfiles() {
+    internal fun audioProfiles() {
         val stereo = AudioCapabilities(
             mapOf(14 to listOf(AudioProfileInfo(2, setOf(12), setOf(192_000))))
         )
@@ -112,6 +112,23 @@ object P4TrackChecks {
             AudioProfileInfo(2, setOf(12), setOf(192_000)),
             AudioProfileInfo(6, setOf(252), setOf(48_000)),
         )))
+        var queries = 0
+        val cache = AudioDecoderCache {
+            if (++queries == 1) error("transient platform failure")
+            setOf("AUDIO/TRUE-HD")
+        }
+        fun route(caps: AudioCaps) = AudioCodecMatrix.support(14, 6, 48_000, caps, null, cache)
+        check(route(surround) == AudioSupport.PASSTHROUGH)
+        check(AudioCodecMatrix.support(0, 2, 48_000, stereo, "audio/raw", cache) == AudioSupport.DECODE_ONLY)
+        check(queries == 0)
+        check(route(stereo) == AudioSupport.UNSUPPORTED)
+        repeat(5) {
+            check(route(stereo) == AudioSupport.DECODE_ONLY)
+            check(route(surround) == AudioSupport.PASSTHROUGH)
+            check(!cache.supports(14, 6, 48_000, "audio/missing"))
+        }
+        repeat(150) { check(cache.supports(14, 2, it, "audio/true-hd")) }
+        check(queries == 2)
         check(AudioCodecMatrix.canPassthrough(14, 2, 192_000, stereo))
         check(!AudioCodecMatrix.canPassthrough(14, 6, 192_000, stereo))
         check(AudioCodecMatrix.canPassthrough(14, 6, 48_000, surround))

@@ -165,7 +165,7 @@ import com.lumina.tv.data.PlayableItemRequestGate
 import com.lumina.tv.data.bucketOf
 import com.lumina.tv.data.sameRegionBonus
 import com.lumina.tv.player.AudioCapabilities
-import com.lumina.tv.player.AudioCaps
+import com.lumina.tv.player.AudioRouteMonitor
 import com.lumina.tv.player.detect
 import com.lumina.tv.player.sourceHint
 import com.lumina.tv.data.TmdbClient
@@ -451,7 +451,6 @@ fun DetailScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val sourceAudioCaps = remember { catchingRequest { detect(context) }.getOrDefault(AudioCapabilities(emptyMap())) }
     val client = AppRuntime.client
     val accountScope = client?.let { identityScope(it.baseUrl, it.userId) }
     val hlsUnsupportedItems = remember(id, client) { DetailHlsFailureCache() }
@@ -1864,7 +1863,6 @@ fun DetailScreen(
                 sourcesLoading = episodeSourcesLoading,
                 currentSourceId = AppRuntime.prefs?.lastSourceFor(ep.id)?.takeIf { selected -> episodeSources.any { it.id == selected } },
                 engine = AppRuntime.prefs?.playerEngine ?: "media3",
-                audioCaps = sourceAudioCaps,
                 title = "选择版本 · ${ep.name}",
                 onPick = { sid ->
                     if (episodeSourceGate.accepts(ticket) && pageActive.get() && AppRuntime.client === client && episodeTarget?.id == ep.id) {
@@ -1885,7 +1883,6 @@ fun DetailScreen(
                 sourcesLoading = sourcesLoading,
                 currentSourceId = selectedSourceId,
                 engine = AppRuntime.prefs?.playerEngine ?: "media3",
-                audioCaps = sourceAudioCaps,
                 onPick = { sid ->
                     selectSource(sid)
                     showSourceMenu = false
@@ -1946,12 +1943,20 @@ private fun SourceMenu(
     sourcesLoading: Boolean,
     currentSourceId: String?,
     engine: String,
-    audioCaps: AudioCaps,
     onPick: (String) -> Unit,
     onClose: () -> Unit,
     title: String = "选择版本",
     onUpFromFirst: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    var audioCaps by remember(context) {
+        mutableStateOf(catchingRequest { detect(context) }.getOrDefault(AudioCapabilities(emptyMap())))
+    }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val monitor = AudioRouteMonitor(context) { audioCaps = it }
+        monitor.register()
+        onDispose { monitor.unregister() }
+    }
     val options = sources.withIndex()
         .sortedWith(compareBy<IndexedValue<MediaSource>> { sourceHint(it.value, engine, audioCaps).priority }.thenBy { it.index })
         .map { (_, source) ->

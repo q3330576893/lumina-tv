@@ -78,6 +78,7 @@ object SamplesMain {
             "R-C83 frozen playback failures" to { PlaybackFailureSnapshotChecks.run() },
             "R-C11 retirement permits" to { E4Checks.checkRetirementPermits() },
             "R-C26 on-demand external subtitles" to { com.lumina.tv.player.B1SubtitleChecks.run() },
+            "R-S3 audio decoder cache and routes" to { com.lumina.tv.player.P4TrackChecks.audioProfiles() },
             "Erika playback" to { ErikaChecks.run() },
         )
         allSuites.forEachIndexed { index, (name, run) ->

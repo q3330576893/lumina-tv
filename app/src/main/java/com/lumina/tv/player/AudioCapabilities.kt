@@ -36,7 +36,29 @@ data class AudioCapabilitySummary(
     val maxChannels: Int,
 )
 
+/** Platform decoder availability is process-wide. Route profiles must never enter this cache. */
+internal class AudioDecoderCache(private val enumerate: () -> Set<String>) {
+    private data class Key(val enc: Int, val channels: Int, val rate: Int, val mime: String)
+    private val answers = LinkedHashMap<Key, Boolean>()
+    private val types by lazy { enumerate().mapTo(hashSetOf()) { it.lowercase() } }
+
+    @Synchronized fun supports(enc: Int, channels: Int, rate: Int, mime: String): Boolean {
+        val key = Key(enc, channels, rate, mime.lowercase())
+        answers[key]?.let { return it }
+        // A failed platform query is retryable, unlike a known unsupported MIME.
+        val supported = runCatching { key.mime in types }.getOrElse { return false }
+        if (answers.size >= 128) answers.remove(answers.keys.first())
+        answers[key] = supported
+        return supported
+    }
+}
+
 object AudioCodecMatrix {
+    private val decoders = AudioDecoderCache {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.asSequence()
+            .filterNot { it.isEncoder }.flatMap { it.supportedTypes.asSequence() }.toSet()
+    }
+
     val PASSTHROUGH_ENCODINGS: Set<Int> = setOf(5, 6, 7, 8, 14, 17, 18, 30)
 
     fun currentAudioSupport(caps: AudioCaps): AudioCapabilitySummary {
@@ -112,15 +134,15 @@ object AudioCodecMatrix {
     fun support(context: Context, enc: Int, channels: Int, sampleRate: Int, caps: AudioCaps, mime: String?): AudioSupport =
         support(enc, channels, sampleRate, caps, mime)
 
-    fun support(enc: Int, channels: Int, sampleRate: Int, caps: AudioCaps, mime: String?): AudioSupport {
+    fun support(enc: Int, channels: Int, sampleRate: Int, caps: AudioCaps, mime: String?): AudioSupport =
+        support(enc, channels, sampleRate, caps, mime, decoders)
+
+    internal fun support(enc: Int, channels: Int, sampleRate: Int, caps: AudioCaps, mime: String?,
+                         cache: AudioDecoderCache): AudioSupport {
         if (canPassthrough(enc, channels, sampleRate, caps)) return AudioSupport.PASSTHROUGH
         if (enc == 0 && mime == "audio/raw") return AudioSupport.DECODE_ONLY
         val audioMime = mime ?: mimeForEncoding(enc)
-        val decodable = audioMime != null && runCatching {
-            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
-                !info.isEncoder && info.supportedTypes.any { it.equals(audioMime, true) }
-            }
-        }.getOrDefault(false)
+        val decodable = audioMime != null && cache.supports(enc, channels, sampleRate, audioMime)
         return if (decodable) AudioSupport.DECODE_ONLY else AudioSupport.UNSUPPORTED
     }
 
