@@ -116,6 +116,7 @@ data class DetailPreviewResolution(
     val stage: String?,
     val failures: List<String>,
     val requiredHttpHeaders: Map<String, String> = emptyMap(),
+    val prefixObservation: PreviewPrefixObservation? = null,
 )
 
 private enum class PlaybackRequestFlag(
@@ -1201,6 +1202,7 @@ class EmbyClient(
         mediaSourceId: String,
         mode: String = "auto",
         fromStage: String = "hls",
+        resolvedSource: MediaSource? = null,
     ): DetailPreviewResolution =
         withMetadataContext {
             if (mode == "off") {
@@ -1208,7 +1210,6 @@ class EmbyClient(
             }
             val startAt = listOf("hls", "direct", "static", "done").indexOf(fromStage).takeIf { it >= 0 } ?: 0
             val failures = mutableListOf<String>()
-            val source = catchingRequest { getMediaSources(itemId).firstOrNull { it.id == mediaSourceId } }.getOrNull()
             val hls = url("/Videos/$itemId/master.m3u8", mapOf(
                 "MediaSourceId" to mediaSourceId,
                 "DeviceId" to deviceId,
@@ -1225,22 +1226,24 @@ class EmbyClient(
             ))
             if (startAt <= 0) {
                 val hlsResult = probeDetailPreview("hls", hls)
-                if (hlsResult.valid) return@withMetadataContext DetailPreviewResolution(hls, "hls", failures)
+                if (hlsResult.valid) return@withMetadataContext DetailPreviewResolution(hls, "hls", failures, prefixObservation = hlsResult.observation)
                 failures += "hls:${hlsResult.verdict}"
             }
             if (mode == "720p" || startAt >= 3) {
                 return@withMetadataContext DetailPreviewResolution(null, null, failures)
             }
 
-            val direct = absUrl(source?.directStreamUrl)
             if (startAt <= 1) {
+                val source = resolvedSource?.takeIf { it.id == mediaSourceId }
+                    ?: catchingRequest { getMediaSources(itemId).firstOrNull { it.id == mediaSourceId } }.getOrNull()
+                val direct = absUrl(source?.directStreamUrl)
                 if (direct == null) {
                     logDetailPreview("direct", "0", "none", "missing-url", null)
                     failures += "direct:missing-url"
                 } else {
                     val headers = source?.requiredHttpHeaders.orEmpty()
                     val directResult = probeDetailPreview("direct", direct, headers)
-                    if (directResult.valid) return@withMetadataContext DetailPreviewResolution(direct, "direct", failures, headers)
+                    if (directResult.valid) return@withMetadataContext DetailPreviewResolution(direct, "direct", failures, headers, directResult.observation)
                     failures += "direct:${directResult.verdict}"
                 }
             }
@@ -1248,39 +1251,31 @@ class EmbyClient(
             if (startAt <= 2 && mode == "auto") {
                 val staticUrl = url("/Videos/$itemId/stream", mapOf("static" to "true", "MediaSourceId" to mediaSourceId))
                 val staticResult = probeDetailPreview("static", staticUrl)
-                if (staticResult.valid) return@withMetadataContext DetailPreviewResolution(staticUrl, "static", failures)
+                if (staticResult.valid) return@withMetadataContext DetailPreviewResolution(staticUrl, "static", failures, prefixObservation = staticResult.observation)
                 failures += "static:${staticResult.verdict}"
             }
             DetailPreviewResolution(null, null, failures)
         }
 
-    private data class DetailPreviewProbe(val valid: Boolean, val verdict: String)
+    private data class DetailPreviewProbe(val valid: Boolean, val verdict: String, val observation: PreviewPrefixObservation? = null)
 
     private suspend fun probeDetailPreview(stage: String, target: String, requiredHttpHeaders: Map<String, String> = emptyMap()): DetailPreviewProbe = try {
-        val request = Request.Builder().url(target).header("Range", "bytes=0-511").apply {
-            previewHeaders(target, requiredHttpHeaders).forEach { (name, value) -> header(name, value) }
-        }.get().build()
+        val request = previewPrefixRequest(target, previewHeaders(target, requiredHttpHeaders), ranged = true)
         // The network interceptor rechecks scheme/host/port on EVERY redirect.
         previewHttpClient.readCancellable(request) { response ->
             PageLog.add("detailPreviewAuth stage=$stage sameOrigin=${isSameOrigin(baseUrl, response.request.url.toString())} credential=${response.request.header("X-Emby-Authorization") != null}")
-            val contentType = response.header("Content-Type").orEmpty().substringBefore(';').trim().lowercase().ifBlank { "none" }
-            val prefix = response.body?.source()?.let { source ->
-                val buffer = okio.Buffer()
-                while (buffer.size < 512L) {
-                    val count = source.read(buffer, 512L - buffer.size)
-                    if (count == -1L) break
-                }
-                buffer.readByteArray().toString(Charsets.ISO_8859_1).removePrefix("\uFEFF").trimStart()
-            }.orEmpty()
-            val isHls = catchingRequest { Uri.parse(target).path.orEmpty().endsWith(".m3u8", true) }.getOrDefault(false)
+            val probe = response.readVideoPrefix()
+            val contentType = probe.contentType.orEmpty().substringBefore(';').trim().lowercase().ifBlank { "none" }
+            val isHls = request.url.encodedPath.endsWith(".m3u8", true)
             val verdict = when {
                 !response.isSuccessful -> "http-${response.code}"
-                isHls && !prefix.contains("#EXTM3U", true) -> "not-m3u8"
+                isHls && !probe.isManifest -> "not-m3u8"
                 !isHls && !(contentType.startsWith("video/") || contentType == "application/octet-stream") -> "not-video"
+                probe.valid != true -> probe.reason
                 else -> "ok"
             }
             logDetailPreview(stage, response.code.toString(), contentType, verdict, target)
-            DetailPreviewProbe(verdict == "ok", verdict)
+            DetailPreviewProbe(verdict == "ok", verdict, PreviewPrefixObservation(request, previewHttpClient, probe))
         }
     } catch (cancelled: CancellationException) {
         throw cancelled

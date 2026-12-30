@@ -50,12 +50,14 @@ import com.lumina.tv.data.catchingRequest
 import com.lumina.tv.data.readCancellable
 import com.lumina.tv.data.stableCacheDigest
 import com.lumina.tv.data.withRequestBudget
+import com.lumina.tv.data.PreviewPrefixObservation
+import com.lumina.tv.data.VideoSourceProbeResult
+import com.lumina.tv.data.previewPrefixRequest
+import com.lumina.tv.data.readVideoPrefix
 import com.lumina.tv.diag.PageLog
 import com.lumina.tv.player.detailPreviewShouldPlay
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okio.Buffer
 import java.lang.ref.WeakReference
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -69,6 +71,7 @@ fun DetailVideoBackground(
     previewStage: String? = null,
     requestHeaders: Map<String, String> = emptyMap(),
     requestClient: OkHttpClient? = null,
+    prefixObservation: PreviewPrefixObservation? = null,
     playing: Boolean,
     onStatus: (String) -> Unit,
     startAtMs: Long? = null,
@@ -82,7 +85,7 @@ fun DetailVideoBackground(
     var contentIsManifest by remember(url, mediaKey, probeIdentity) { mutableStateOf(false) }
     var hlsMalformedFallbackTried by remember(url, mediaKey, previewStage, probeIdentity) { mutableStateOf(false) }
 
-    LaunchedEffect(url, mediaKey, probeIdentity) {
+    LaunchedEffect(url, mediaKey, probeIdentity, prefixObservation) {
         probeResult = null
         probeAllowsCache = false
         contentIsManifest = false
@@ -96,8 +99,10 @@ fun DetailVideoBackground(
         val scheme = Uri.parse(url).scheme?.lowercase()
         probeResult = when {
             scheme == "file" || scheme == "content" -> "valid"
-            scheme == "http" || scheme == "https" -> VideoSourceProbe.probe(url, mediaKey, requestHeaders, requestClient).let { probe ->
-                contentIsManifest = probe.prefix.removePrefix("\uFEFF").trimStart().startsWith("#EXTM3U", true)
+            scheme == "http" || scheme == "https" -> {
+                val probe = prefixObservation?.matching(url, requestHeaders, requestClient)
+                    ?: VideoSourceProbe.probe(url, mediaKey, requestHeaders, requestClient)
+                contentIsManifest = probe.isManifest
                 val probeStage = previewStage ?: when {
                     url.contains(".m3u8", true) -> "hls"
                     Uri.parse(url).getQueryParameter("static") == "true" -> "static"
@@ -106,7 +111,7 @@ fun DetailVideoBackground(
                 val effectiveProbeStage = if (probeStage == "hls" && !contentIsManifest) "direct" else probeStage
                 probeAllowsCache = probe.valid == true &&
                     probe.contentType.orEmpty().let { type -> type.startsWith("video/", true) || type.startsWith("application/octet-stream", true) } &&
-                    effectiveProbeStage != "hls" && !probe.prefix.trimStart().startsWith("#EXTM3U", true) && !url.contains(".m3u8", true)
+                    effectiveProbeStage != "hls" && !probe.isManifest && !url.contains(".m3u8", true)
                 resourceKey = previewResourceKey(mediaKey, probe.etag, probe.lastModified, probe.length)
                 if (probe.valid == true) "valid" else if (probe.reason == "html") "skip=html" else "skip=err"
             }
@@ -336,17 +341,6 @@ private fun DetailVideoPlayback(
     }
 }
 
-data class VideoSourceProbeResult(
-    val valid: Boolean?,
-    val statusCode: Int? = null,
-    val contentType: String? = null,
-    val prefix: String = "",
-    val reason: String = "unknown",
-    val etag: String? = null,
-    val lastModified: String? = null,
-    val length: String? = null,
-)
-
 /** Only digests enter the process cache; weak client identity neither pins credentials nor aliases hash collisions. */
 internal class PreviewProbeRequestIdentity(private val headersDigest: String, client: OkHttpClient?) {
     private val clientReference = client?.let { WeakReference(it) }
@@ -400,53 +394,10 @@ object VideoSourceProbe {
             val key = previewProbeCacheKey(url, mediaKey, headerSnapshot, requestClient ?: client)
             cache[key]?.takeIf { now - it.atMs < CACHE_TTL_MS }?.let { return it.result }
             val result = catchingRequest {
-                val builder = Request.Builder().url(url)
-                    .header("User-Agent", LuminaUserAgent.VALUE)
-                if (!url.contains(".m3u8", true)) builder.header("Range", "bytes=0-511")
-                headerSnapshot.forEach { (name, value) -> builder.header(name, value) }
+                val request = previewPrefixRequest(url, headerSnapshot)
                 withRequestBudget(PROBE_TIMEOUT_SECONDS * 1000L) {
-                    (requestClient ?: client).readCancellable(builder.build()) { response ->
-                    val contentType = response.header("Content-Type").orEmpty()
-                    val source = response.body?.source()
-                    val buffer = Buffer()
-                    if (source != null) {
-                        while (buffer.size < PROBE_BYTES) {
-                            val count = source.read(buffer, PROBE_BYTES - buffer.size)
-                            if (count == -1L) break
-                        }
-                    }
-                    val bytes = buffer.readByteArray()
-                    val snippet = bytes.toString(Charsets.ISO_8859_1).take(60)
-                    val prefix = bytes.toString(Charsets.ISO_8859_1).removePrefix("\uFEFF").trimStart().lowercase()
-                    val htmlOrJsonType = contentType.contains("text/html", true) ||
-                        contentType.contains("application/json", true)
-                    val textInvalid = prefix.startsWith("<!doctype") || prefix.startsWith("<html") ||
-                        prefix.startsWith("<a href") || prefix.startsWith("{")
-                    val hls = prefix.startsWith("#extm3u")
-                    val mp4 = bytes.indices.any { i -> i + 4 <= bytes.size &&
-                        bytes[i] == 'f'.code.toByte() && bytes[i + 1] == 't'.code.toByte() &&
-                        bytes[i + 2] == 'y'.code.toByte() && bytes[i + 3] == 'p'.code.toByte() }
-                    val mkv = bytes.indices.any { i -> i + 4 <= bytes.size &&
-                        bytes[i] == 0x1A.toByte() && bytes[i + 1] == 0x45.toByte() &&
-                        bytes[i + 2] == 0xDF.toByte() && bytes[i + 3] == 0xA3.toByte() }
-                    val videoContentType = contentType.startsWith("video/", true) ||
-                        contentType.startsWith("application/octet-stream", true)
-                    val valid = response.isSuccessful && !htmlOrJsonType && !textInvalid && (hls || mp4 || mkv || videoContentType)
-                    VideoSourceProbeResult(
-                        valid = valid,
-                        statusCode = response.code,
-                        contentType = contentType,
-                        prefix = snippet,
-                        etag = response.header("ETag"),
-                        lastModified = response.header("Last-Modified"),
-                        length = response.header("Content-Range")?.substringAfterLast('/') ?: response.header("Content-Length"),
-                        reason = when {
-                            !response.isSuccessful -> "http"
-                            htmlOrJsonType || textInvalid -> "html"
-                            valid -> "valid"
-                            else -> "format"
-                        },
-                    )
+                    (requestClient ?: client).readCancellable(request) { response ->
+                        response.readVideoPrefix()
                     }
                 }
             }.getOrElse { VideoSourceProbeResult(valid = null, reason = "unknown") }
@@ -461,6 +412,5 @@ object VideoSourceProbe {
 }
 
 private const val PROBE_TIMEOUT_SECONDS = 3L
-private const val PROBE_BYTES = 512L
 private const val CACHE_TTL_MS = 120_000L
 private const val HLS_FIRST_FRAME_TIMEOUT_MS = 5_000L

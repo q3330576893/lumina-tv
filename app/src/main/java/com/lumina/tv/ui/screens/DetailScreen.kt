@@ -494,6 +494,7 @@ fun DetailScreen(
     var detailPreviewHlsKey by remember(id, accountScope) { mutableStateOf("") }
     val previewStages = remember(id, accountScope) { mutableMapOf<String, String?>() }
     var detailPreviewUrl by remember(id, accountScope) { mutableStateOf<String?>(null) }
+    var detailPreviewPrefix by remember(id, client) { mutableStateOf<com.lumina.tv.data.PreviewPrefixObservation?>(null) }
     var detailPreviewHeaders by remember(id, accountScope) { mutableStateOf<Map<String, String>>(emptyMap()) }
     var detailPreviewKey by remember(id, accountScope) { mutableStateOf("") }
     var detailPreviewIsTrailer by remember(id, accountScope) { mutableStateOf(false) }
@@ -914,6 +915,7 @@ fun DetailScreen(
     LaunchedEffect(previewActive, id, accountScope, item?.contentVersion, item?.runtimeTicks, previewMetadataReady, seasonKey, episodeKey, sourceKey, detailPreviewRetry, backgroundMode) {
         // Gate before cache reuse and every preview-only request (Episodes/trailers/sources/URL).
         if (backgroundMode == "off") {
+            detailPreviewPrefix = null
             detailPreviewUrl = null
             detailPreviewHeaders = emptyMap()
             detailPreviewKey = ""
@@ -936,6 +938,7 @@ fun DetailScreen(
             return@LaunchedEffect
         }
         if (!previewActive) {
+            detailPreviewPrefix = null
             detailVideoPlaying = false
             return@LaunchedEffect
         }
@@ -949,6 +952,8 @@ fun DetailScreen(
             detailPreviewFailures = emptyList()
             detailPreviewStage = null
         }
+        // Cached routes still revalidate the content on each activation.
+        detailPreviewPrefix = null
         if (detailPreviewRetry == 0) previewResults[requestKey]?.takeIf { !it.first.isNullOrBlank() }?.let { cached ->
             detailPreviewUrl = cached.first
             detailPreviewHeaders = previewHeaderResults[requestKey].orEmpty()
@@ -1023,6 +1028,7 @@ fun DetailScreen(
                     resolvedPreviewSource.id,
                     backgroundMode,
                     fromStage = detailPreviewFromStage,
+                    resolvedSource = resolvedPreviewSource,
                 )
             }
         }.getOrNull()
@@ -1032,6 +1038,7 @@ fun DetailScreen(
         }
         detailPreviewUrl = resolution?.url
         detailPreviewHeaders = resolution?.requiredHttpHeaders.orEmpty()
+        detailPreviewPrefix = resolution?.prefixObservation
         if (detailPreviewUrl.isNullOrBlank()) {
             detailVideoPlaying = false
             if (detailPreviewFailures.isEmpty()) {
@@ -1159,6 +1166,7 @@ fun DetailScreen(
                 previewStage = detailPreviewStage,
                 requestHeaders = client?.previewHeaders(detailPreviewUrl, detailPreviewHeaders).orEmpty(),
                 requestClient = client?.previewHttpClient,
+                prefixObservation = detailPreviewPrefix,
                 playing = !loading,
                 onStatus = { status ->
                     detailVideoPlaying = status == "play"

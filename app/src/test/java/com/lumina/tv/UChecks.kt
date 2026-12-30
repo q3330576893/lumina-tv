@@ -76,7 +76,7 @@ object UChecks {
         check("key(url, mediaKey, bypassCache, startAtMs, loopWholeItem)" in background)
         check("onDispose { controller.close() }" in background && ".setLooper(looper)" in background)
         check("if (firstFrame && previewShouldPlay) 1f else 0f" in background)
-        check("readCancellable(builder.build())" in background)
+        check("readCancellable(request)" in background)
         val preview = source("ui/components/DetailPreviewPlayer.kt")
         val release = preview.substringAfter("fun close()").substringBefore("override fun onSurfaceTextureAvailable")
         check(release.indexOf("worker.post") in 0 until release.indexOf("oldPlayer.release()"))

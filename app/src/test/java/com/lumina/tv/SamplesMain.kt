@@ -81,6 +81,7 @@ object SamplesMain {
             "R-S3 audio decoder cache and routes" to { com.lumina.tv.player.P4TrackChecks.audioProfiles() },
             "R-S4 buffered AppLog" to { B9Checks.bufferedProcessLog() },
             "R-C07 navigation entry lifetime" to { NavigationStackChecks.run() },
+            "R-C31 preview prefix reuse" to { PreviewPrefixChecks.run() },
             "Erika playback" to { ErikaChecks.run() },
         )
         allSuites.forEachIndexed { index, (name, run) ->
