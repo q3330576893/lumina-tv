@@ -1,7 +1,13 @@
 package com.lumina.tv.data
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -39,26 +45,109 @@ internal data class PlaybackProbeKey(
     }
 }
 
-internal class PlaybackProbes(private val now: () -> Long = { System.nanoTime() / 1_000_000 }) {
-    private data class Entry(val started: Long, val sources: suspend () -> List<MediaSource>?)
-    private val entries = LinkedHashMap<PlaybackProbeKey, Entry>()
+internal class PlaybackProbes(
+    private val scope: CoroutineScope,
+    private val graceMs: Long = 350L,
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
+) {
+    private class Entry(val started: Long, val result: Deferred<Result<List<MediaSource>>>) {
+        var pages = 0
+        var player = false
+        var cleanup: Job? = null
+        val unused get() = pages == 0 && !player
+        fun retain() {
+            cleanup?.cancel()
+            cleanup = null
+        }
+    }
 
-    fun offer(key: PlaybackProbeKey, sources: Deferred<List<MediaSource>>) =
-        offerLookup(key) { sources.awaitForPlayback() }
+    // A probe can still have readers after its one-shot playback offer was consumed or displaced.
+    private val running = mutableMapOf<PlaybackProbeKey, Entry>()
+    private val offers = LinkedHashMap<PlaybackProbeKey, Entry>()
 
-    fun offerResult(key: PlaybackProbeKey, sources: Deferred<Result<List<MediaSource>>>) =
-        offerLookup(key) { sources.awaitForPlayback()?.getOrNull() }
+    suspend fun detail(key: PlaybackProbeKey, load: suspend () -> Result<List<MediaSource>>): Result<List<MediaSource>> {
+        currentCoroutineContext().ensureActive()
+        val entry = synchronized(this) {
+            val shared = running[key]?.takeUnless { it.result.isCompleted || it.result.isCancelled }
+            val probe = shared ?: Entry(now(), scope.async(start = CoroutineStart.LAZY) { load() }).also {
+                running[key] = it
+                publish(key, it)
+            }
+            probe.retain()
+            probe.pages++
+            probe
+        }
+        return try {
+            entry.result.await()
+        } finally {
+            synchronized(this) {
+                entry.pages--
+                release(key, entry)
+            }
+        }
+    }
 
-    @Synchronized private fun offerLookup(key: PlaybackProbeKey, sources: suspend () -> List<MediaSource>?) {
-        entries.keys.removeAll { it.itemId == key.itemId }
-        if (entries.size >= 4) entries.remove(entries.keys.first())
-        entries[key] = Entry(now(), sources)
+    @Synchronized fun offer(key: PlaybackProbeKey, sources: List<MediaSource>) {
+        publish(key, Entry(now(), CompletableDeferred(Result.success(sources))))
+    }
+
+    private fun publish(key: PlaybackProbeKey, entry: Entry) {
+        val previous = offers.keys.firstOrNull { it.itemId == key.itemId }
+        val displaced = previous ?: offers.keys.firstOrNull()?.takeIf { offers.size >= 4 }
+        if (displaced != null) {
+            val old = checkNotNull(offers.remove(displaced))
+            if (old.unused) discard(displaced, old)
+        }
+        offers[key] = entry
     }
 
     suspend fun take(key: PlaybackProbeKey): List<MediaSource>? {
-        val entry = synchronized(this) { entries.remove(key) } ?: return null
-        if (now() - entry.started !in 0 until 30_000L) return null
-        return entry.sources()?.takeIf { now() - entry.started in 0 until 30_000L && key.accepts(it) }
+        currentCoroutineContext().ensureActive()
+        val entry = synchronized(this) {
+            val probe = offers.remove(key) ?: return null
+            probe.retain()
+            probe.player = true
+            probe
+        }
+        return try {
+            if (now() - entry.started !in 0 until 30_000L) return null
+            entry.result.awaitForPlayback()?.getOrNull()?.takeIf {
+                now() - entry.started in 0 until 30_000L && key.accepts(it)
+            }
+        } finally {
+            synchronized(this) {
+                entry.player = false
+                release(key, entry)
+            }
+        }
+    }
+
+    private fun release(key: PlaybackProbeKey, entry: Entry) {
+        if (!entry.unused) return
+        if (entry.result.isCompleted) {
+            running.remove(key, entry)
+        } else if (offers[key] !== entry) {
+            // No possible handoff after eviction or a cancelled player.
+            discard(key, entry)
+        } else {
+            // Detail may leave composition just before the player claims the inventory.
+            entry.cleanup = scope.launch {
+                delay(graceMs)
+                val timer = currentCoroutineContext()[Job]
+                synchronized(this@PlaybackProbes) {
+                    if (entry.cleanup !== timer || !entry.unused) return@synchronized
+                    entry.cleanup = null
+                    if (entry.result.isCompleted) running.remove(key, entry) else discard(key, entry)
+                }
+            }
+        }
+    }
+
+    private fun discard(key: PlaybackProbeKey, entry: Entry) {
+        running.remove(key, entry)
+        offers.remove(key, entry)
+        entry.cleanup?.cancel()
+        entry.result.cancel()
     }
 }
 

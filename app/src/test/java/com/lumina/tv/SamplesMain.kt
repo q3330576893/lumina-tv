@@ -84,6 +84,7 @@ object SamplesMain {
             "R-C31 preview prefix reuse" to { PreviewPrefixChecks.run() },
             "R-C38 playback cache span trimming" to { PlaybackCacheTrimChecks.run() },
             "R-C41 library page totals and concurrent requests" to { com.lumina.tv.data.T09Checks.libraryPages() },
+            "R-C42 detail probe lifetime" to { com.lumina.tv.player.P1PrewarmChecks.detailProbeLifetime() },
             "Erika playback" to { ErikaChecks.run() },
         )
         allSuites.forEachIndexed { index, (name, run) ->

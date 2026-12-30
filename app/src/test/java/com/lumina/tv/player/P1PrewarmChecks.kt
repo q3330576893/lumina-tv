@@ -108,6 +108,84 @@ object P1PrewarmChecks {
         println("P1PrewarmChecks PASS: initial+3 backoffs; resume; pause/background/source/generation/permit cancellation; lookup/warm cleanup; stale writes; NoNext tombstone")
     }
 
+    fun detailProbeLifetime() = runBlocking {
+        withTimeout(5_000) {
+            val probes = PlaybackProbes(this, graceMs = 150)
+            val key = PlaybackProbeKey("last", "A", null, false, 120_000_000L, SourceStrategy())
+            val video = MediaStream(0, "Video", "h264", null, null, false, false, null)
+            val sources = listOf(MediaSource("A", "A", "mkv", true, true, listOf(video)))
+            val release = CompletableDeferred<Unit>()
+            val started = mutableListOf<String>()
+            val cancelled = mutableListOf<String>()
+            val live = mutableSetOf<String>()
+            var peak = 0
+            fun page(k: PlaybackProbeKey) = async(start = CoroutineStart.UNDISPATCHED) {
+                probes.detail(k) {
+                    started += k.itemId
+                    check(live.add(k.itemId))
+                    peak = maxOf(peak, live.size)
+                    try {
+                        release.await()
+                        Result.success(sources)
+                    } catch (e: CancellationException) {
+                        cancelled += k.itemId
+                        throw e
+                    } finally {
+                        live.remove(k.itemId)
+                    }
+                }
+            }
+            repeat(9) { i ->
+                val opened = page(key.copy(itemId = "old$i"))
+                yield()
+                check("old$i" in live)
+                opened.cancelAndJoin()
+            }
+            val last = page(key)
+            val duplicate = page(key)
+            yield()
+            last.cancelAndJoin()
+            delay(200)
+            check(live == setOf("last") && started.size == 10 && cancelled.size == 9 && peak <= 4)
+            duplicate.cancelAndJoin()
+            val player = async(start = CoroutineStart.UNDISPATCHED) { probes.take(key) }
+            check(probes.take(key) == null)
+            delay(200)
+            check(player.isActive && live == setOf("last"))
+            release.complete(Unit)
+            check(player.await() == sources && live.isEmpty() && probes.take(key) == null)
+            println("R-C42 PASS starts=${started.size} cancelled=${cancelled.size} peak=$peak duplicate=0 playback=1")
+
+            // Losing an offer must not orphan a live page or a player. Reopening in grace joins it.
+            val blocked = CompletableDeferred<Unit>()
+            val pending = async(start = CoroutineStart.UNDISPATCHED) {
+                probes.detail(key) { blocked.await(); Result.success(sources) }
+            }
+            yield()
+            pending.cancelAndJoin()
+            val reopened = async(start = CoroutineStart.UNDISPATCHED) {
+                probes.detail(key) { error("second request during grace") }
+            }
+            probes.offer(key.copy(sourceId = null), sources)
+            delay(200)
+            check(reopened.isActive)
+            blocked.complete(Unit)
+            check(reopened.await().getOrThrow() == sources)
+            check(probes.take(key) == null && probes.take(key.copy(sourceId = null)) == sources)
+
+            val retired = CompletableDeferred<Unit>()
+            val detail = async(start = CoroutineStart.UNDISPATCHED) {
+                probes.detail(key) { try { awaitCancellation() } finally { retired.complete(Unit) } }
+            }
+            yield()
+            val cancelledPlayer = async(start = CoroutineStart.UNDISPATCHED) { probes.take(key) }
+            detail.cancelAndJoin()
+            check(!retired.isCompleted)
+            cancelledPlayer.cancelAndJoin()
+            retired.await()
+        }
+    }
+
     private suspend fun playbackInfoReuse() = coroutineScope {
         val calls = CopyOnWriteArrayList<JSONObject>()
         val index = java.util.concurrent.atomic.AtomicInteger(1)
@@ -158,9 +236,9 @@ object P1PrewarmChecks {
 
             val key = request.probeKey()
             var time = 0L
-            val probes = PlaybackProbes { time }
+            val probes = PlaybackProbes(this) { time }
             val sources = first.tracks.availableSources
-            probes.offer(key, CompletableDeferred(sources))
+            probes.offer(key, sources)
             for (other in listOf(key.copy(itemId = "other"), key.copy(sourceId = "B"), key.copy(audioIndex = 2),
                 key.copy(forceTranscode = true), key.copy(maxStreamingBitrate = 40_000_000),
                 key.copy(strategy = SourceStrategy(bitrate = NumericPref.HIGH)))) check(probes.take(other) == null)
@@ -235,6 +313,16 @@ object P1PrewarmChecks {
             val player = async { prepare() }
             pending.release.countDown()
             check(player.await().tracks.availableSources == detail.await() && requests() == listOf(false))
+
+            calls.clear()
+            val handoff = Gate(false).also(gate::set)
+            val leaving = async { client.getDetailMediaSources("ep", "A") }
+            withTimeout(5_000) { handoff.started.await() }
+            leaving.cancelAndJoin()
+            val playback = async { prepare() }
+            delay(450)
+            handoff.release.countDown()
+            check(playback.await().tracks.reusedProbe && requests() == listOf(false))
 
             calls.clear()
             client.getDetailMediaSources("ep", "A")

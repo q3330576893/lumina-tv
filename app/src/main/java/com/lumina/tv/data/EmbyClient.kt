@@ -5,8 +5,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -201,7 +199,7 @@ class EmbyClient(
     private val trickplayCache = BifMemoryCache(bifBudget.cacheBytes)
     private val playbackTargetCache = ConcurrentHashMap<TrackAwarePlaybackKey, Pair<Long, PlaybackTarget>>()
     private val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val probes = PlaybackProbes()
+    private val probes = PlaybackProbes(probeScope)
     private val prewarms = ConcurrentHashMap<PlaybackRequestKey, PlaybackPrewarm>()
     // Only the latest prewarm may transfer its original preparation across a screen replacement.
     private class PrewarmAttempt(
@@ -790,7 +788,7 @@ class EmbyClient(
                     val sources = getMediaSourcesResult(episode.id, requireInventory = true, capabilities = key.capabilities).getOrThrow()
                     currentCoroutineContext().ensureActive()
                     if (sources.isNotEmpty()) {
-                        probes.offer(key, CompletableDeferred(sources))
+                        probes.offer(key, sources)
                         return episode
                     }
                 }
@@ -1457,13 +1455,11 @@ class EmbyClient(
         itemId: String, sourceId: String?, timeoutMs: Long = 6_000L,
     ): Result<List<MediaSource>> {
         val key = probeKey(itemId, sourceId)
-        val pending = probeScope.async {
+        return probes.detail(key) {
             catchingRequest {
                 withRequestBudget(timeoutMs) { getMediaSourcesResult(itemId, strictShape = true, capabilities = key.capabilities).getOrThrow() }
             }
         }
-        probes.offerResult(key, pending)
-        return pending.await()
     }
 
     internal suspend fun getMediaSourcesResult(
