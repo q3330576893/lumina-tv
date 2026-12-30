@@ -143,7 +143,10 @@ object M12Checks {
         val started = mutableListOf<Int>()
         val shown = mutableListOf<String>()
         val cancelled = mutableListOf<Int>()
-        val prefetch = HomeHeroPrefetch<Int, String>(scope, lowMemory = false, load = { id ->
+        val prefetch = HomeHeroPrefetch<Int, String>(scope, lowMemory = false, distance = { a, b ->
+            val delta = kotlin.math.abs(a - b)
+            minOf(delta, items.size - delta)
+        }, load = { id ->
             started += id
             try { gates.getValue(id).await() } catch (e: CancellationException) {
                 cancelled += id
@@ -168,20 +171,50 @@ object M12Checks {
             select(2)
             select(1)
             check(shown == listOf("one", "two", "one") && started == listOf(0, 1, 2, 3, 4))
-            select(5)
-            select(6) // Slots occupied by 3, 4, 5. Skip their obsolete queued successors.
-            check(started.last() == 5 && cancelled.isEmpty())
-            gates.getValue(3).complete("three")
-            check(started.last() == 6)
-            gates.getValue(4).complete("four")
-            gates.getValue(5).complete("five")
-            check(started == items && shown.last() == "one")
-            gates.getValue(6).complete(null)
-            check(shown == listOf("one", "two", "one") && started == items)
+            select(6) // Disjoint with a free slot.
+            check(started.last() == 6 && cancelled.isEmpty())
+            select(7) // Overlapping windows preserve the current loads.
+            check(started.last() == 6 && cancelled.isEmpty())
         } finally {
             owner.cancelAndJoin()
         }
-        check(cancelled.sorted() == listOf(7, 8))
+        check(cancelled.sorted() == listOf(3, 4, 6))
+
+        val jumpOwner = Job(coroutineContext.job)
+        val jumpScope = CoroutineScope(jumpOwner + Dispatchers.Unconfined)
+        val jumps = (0..11).toList()
+        val slow = jumps.associateWith { CompletableDeferred<String?>() }
+        started.clear()
+        shown.clear()
+        cancelled.clear()
+        val fast = HomeHeroPrefetch<Int, String>(jumpScope, lowMemory = false, distance = { a, b ->
+            val delta = kotlin.math.abs(a - b)
+            minOf(delta, jumps.size - delta)
+        }, load = { id ->
+            started += id
+            try { slow.getValue(id).await() } catch (e: CancellationException) {
+                cancelled += id
+                throw e
+            }
+        }, publish = { shown += it })
+        fun jump(index: Int) = fast.select(fast.window(jumps, index) { it })
+        try {
+            jump(0)
+            check(started == listOf(0, 1, 2))
+            jump(6)
+            check(cancelled == listOf(0) && started == listOf(0, 1, 2, 6)) {
+                "Disjoint jump: started=$started cancelled=$cancelled"
+            }
+            slow.getValue(6).complete("seven")
+            check(shown == listOf("seven"))
+            jump(1)
+            slow.getValue(1).complete("two")
+            check(shown == listOf("seven", "two"))
+            check(started.count { it == 1 } == 1 && started.count { it == 2 } == 1)
+            check(cancelled == listOf(0))
+        } finally {
+            jumpOwner.cancelAndJoin()
+        }
     }
 
     private suspend fun lowMemoryFrames() = coroutineScope {
@@ -233,7 +266,7 @@ object M12Checks {
         check("Arrangement.spacedBy(HomeHeroSpec.GAP.dp)" in hero && "itemsIndexed(enrichedItems" in hero)
         check("targetState = frame, animationSpec = tween(fadeMs)" in hero)
         val artwork = hero.substringAfter("val heroImageSize =").substringBefore("val accountScope =")
-        check("HomeHeroPrefetch(this, lowMemory, ::loadFrame)" in artwork && "collectLatest" !in artwork)
+        check("HomeHeroPrefetch(this, lowMemory, ::loadFrame, distance =" in artwork && "collectLatest" !in artwork)
         check("lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED)" in artwork)
         check(".collect { prefetch.select(it) }" in artwork && ".crossfade(false)" in artwork)
         check("drawable.bitmap.asImageBitmap()" in hero && "if (removeAnimations || lowMemory) 0" in hero)

@@ -2256,7 +2256,15 @@ private fun Hero(
     LaunchedEffect(client, active, lifecycle, lowMemory, heroImageSize) {
         if (!active || client == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            val prefetch = HomeHeroPrefetch(this, lowMemory, ::loadFrame) { loaded ->
+            val prefetch = HomeHeroPrefetch(this, lowMemory, ::loadFrame, distance = { first, second ->
+                val list = latestEnrichedItems
+                val a = list.indexOfFirst { it.id == first.itemId }
+                val b = list.indexOfFirst { it.id == second.itemId }
+                if (a < 0 || b < 0) Int.MAX_VALUE else {
+                    val distance = kotlin.math.abs(a - b)
+                    minOf(distance, list.size - distance)
+                }
+            }) { loaded ->
                 val image = loaded.imageUrl
                 loadedHeroImages = loadedHeroImages + image
                 frame = loaded
