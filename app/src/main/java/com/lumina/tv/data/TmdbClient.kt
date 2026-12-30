@@ -79,16 +79,11 @@ object TmdbClient {
         .build()
 
     private val lookupCache = NullableRequestCache<TmdbInfo>(missTtlMs = 60_000L, maxEntries = 200)
-    private data class CachedValue<T>(val cachedAtMs: Long, val value: T)
-    private val externalIdsCache = LinkedHashMap<String, CachedValue<ExternalIds>>()
-    private val externalIdsNoHit = HashMap<String, Long>()
-    private val externalLinksCache = LinkedHashMap<String, CachedValue<ExternalLinks>>()
-    private val externalLinksNoHit = HashMap<String, Long>()
+    private val externalIdsCache = NullableRequestCache<ExternalIds>(300_000L, 200)
+    private val searchCache = NullableRequestCache<String>(300_000L, 200)
     @Volatile var lastRequestFailure: String? = null
         private set
     @Volatile private var externalLinkDiagnostic = JSONObject().put("status", "not_attempted").toString()
-
-    private const val EXTERNAL_POSITIVE_CACHE_TTL_MS = 300_000L
 
     fun externalLinkDiagnosticSnapshot(): String = externalLinkDiagnostic
 
@@ -113,23 +108,15 @@ object TmdbClient {
                 .toString()
             return@withThirdPartyMetadataContext local.takeIf { it.imdbId != null || it.tmdbId != null || it.tvdbId != null }
         }
-        val key = "$type|$title|${year ?: 0}|${embyImdbId.orEmpty()}|${embyTmdbId.orEmpty()}|${embyTvdbId.orEmpty()}"
-        synchronized(externalLinksCache) {
-            val cached = externalLinksCache[key]
-            if (cached != null) {
-                if (tmdbExternalCacheIsFresh(cached.cachedAtMs, System.currentTimeMillis(), EXTERNAL_POSITIVE_CACHE_TTL_MS)) {
-                    return@withThirdPartyMetadataContext cached.value
-                }
-                externalLinksCache.remove(key)
-            }
-            if ((externalLinksNoHit[key] ?: 0L) > System.currentTimeMillis()) return@withThirdPartyMetadataContext null
-            externalLinksNoHit.remove(key)
-        }
-
-        val searchResult = if (embyTmdbId.isNullOrBlank()) searchTmdbId(type, title, year) else null
-        val tmdbId = embyTmdbId?.takeIf(String::isNotBlank) ?: searchResult
+        // Cache the remote steps independently so local IDs cannot mask a failed lookup.
+        val search = if (local.tmdbId == null && title.isNotBlank()) {
+            searchCache.getResult("$type|$title|${year ?: 0}") { searchTmdbId(type, title, year) }
+        } else null
+        val searchResult = search?.value
+        val tmdbId = local.tmdbId ?: searchResult
         currentCoroutineContext().ensureActive()
-        val external = tmdbId?.takeIf { needsExternalIds(local.imdbId) }?.let { externalIds(type, it) }
+        val ids = tmdbId?.takeIf { needsExternalIds(local.imdbId) }?.let { loadExternalIds(type, it) }
+        val external = ids?.value
         val result = ExternalLinks(
             imdbId = embyImdbId?.takeIf(String::isNotBlank) ?: external?.imdbId,
             tmdbId = tmdbId,
@@ -143,30 +130,24 @@ object TmdbClient {
                 !embyTmdbId.isNullOrBlank() -> "emby_provider_id"
                 searchResult != null -> "matched"
                 title.isBlank() -> "empty_title"
-                else -> lastRequestFailure ?: "no_results"
+                search?.failed == true -> "request_failed"
+                else -> "no_results"
             })
             .put("externalIds", when {
                 !needsExternalIds(local.imdbId) -> "not_requested"
-                !embyTmdbId.isNullOrBlank() && external == null -> lastRequestFailure ?: "no_external_ids"
+                ids?.failed == true -> "request_failed"
                 tmdbId != null && external != null -> "matched"
                 tmdbId == null -> "not_requested"
-                else -> lastRequestFailure ?: "no_external_ids"
+                else -> "no_external_ids"
             })
             .put("imdbId", result?.imdbId ?: JSONObject.NULL)
             .put("tvdbId", result?.tvdbId ?: JSONObject.NULL)
             .toString()
-        synchronized(externalLinksCache) {
-            if (result == null) externalLinksNoHit[key] = System.currentTimeMillis() + EXTERNAL_POSITIVE_CACHE_TTL_MS
-            else externalLinksCache[key] = CachedValue(System.currentTimeMillis(), result)
-            if (externalLinksCache.size > 200) externalLinksCache.clear()
-            if (externalLinksNoHit.size > 200) externalLinksNoHit.clear()
-        }
         result
     }
 
-    private suspend fun searchTmdbId(type: String, title: String, year: Int?): String? {
-        if (title.isBlank()) return null
-        val path = tmdbMediaPath(type) ?: return null
+    private suspend fun searchTmdbId(type: String, title: String, year: Int?): MetadataResult<String> {
+        val path = tmdbMediaPath(type) ?: return MetadataResult(null)
         val isTv = path == "tv"
         val url = buildString {
             append("https://api.tmdb.org/3/search/").append(path)
@@ -176,43 +157,31 @@ object TmdbClient {
             }
             append("&api_key=").append(BuildConfig.TMDB_API_KEY)
         }
-        val first = getJson(url)?.optJSONArray("results")?.optJSONObject(0) ?: return null
-        return first.optLong("id", 0L).takeIf { it > 0 }?.toString()
+        val results = getJson(url)?.optJSONArray("results") ?: return MetadataResult(null, failed = true)
+        if (results.length() == 0) return MetadataResult(null)
+        val id = results.optJSONObject(0)?.optLong("id", 0L)?.takeIf { it > 0 }?.toString()
+        return MetadataResult(id, failed = id == null)
     }
 
-    /** Resolve IMDb and TVDB IDs from an Emby-provided TMDB ID without delaying detail rendering. */
     suspend fun externalIds(type: String, tmdbId: String): ExternalIds? = withThirdPartyMetadataContext(METADATA_CALL_TIMEOUT_MS) {
-        if (!configured) return@withThirdPartyMetadataContext null
-        val path = tmdbMediaPath(type) ?: return@withThirdPartyMetadataContext null
-        val numericId = tmdbId.toLongOrNull()?.takeIf { it > 0 } ?: return@withThirdPartyMetadataContext null
-        val key = "$path|$numericId"
-        synchronized(externalIdsCache) {
-            val cached = externalIdsCache[key]
-            if (cached != null) {
-                if (tmdbExternalCacheIsFresh(cached.cachedAtMs, System.currentTimeMillis(), EXTERNAL_POSITIVE_CACHE_TTL_MS)) {
-                    return@withThirdPartyMetadataContext cached.value
-                }
-                externalIdsCache.remove(key)
+        loadExternalIds(type, tmdbId).value
+    }
+
+    private suspend fun loadExternalIds(type: String, tmdbId: String): MetadataResult<ExternalIds> {
+        if (!configured) return MetadataResult(null)
+        val path = tmdbMediaPath(type) ?: return MetadataResult(null)
+        val numericId = tmdbId.toLongOrNull()?.takeIf { it > 0 } ?: return MetadataResult(null)
+        return externalIdsCache.getResult("$path|$numericId") {
+            val json = getJson("https://api.tmdb.org/3/$path/$numericId/external_ids?api_key=${BuildConfig.TMDB_API_KEY}")
+            if (json == null || (!json.has("imdb_id") && !json.has("tvdb_id"))) {
+                return@getResult MetadataResult(null, failed = true)
             }
-            if ((externalIdsNoHit[key] ?: 0L) > System.currentTimeMillis()) return@withThirdPartyMetadataContext null
-            externalIdsNoHit.remove(key)
-        }
-        val result = getJson(
-            "https://api.tmdb.org/3/$path/$numericId/external_ids?api_key=${BuildConfig.TMDB_API_KEY}"
-        )?.let { json ->
-            ExternalIds(
+            val ids = ExternalIds(
                 imdbId = json.optString("imdb_id").takeIf { it.isNotBlank() && it != "null" },
                 tvdbId = json.optLong("tvdb_id", 0L).takeIf { it > 0 }?.toString(),
             )
-        }?.takeIf { it.imdbId != null || it.tvdbId != null }
-        currentCoroutineContext().ensureActive()
-        synchronized(externalIdsCache) {
-            if (result == null) externalIdsNoHit[key] = System.currentTimeMillis() + EXTERNAL_POSITIVE_CACHE_TTL_MS
-            else externalIdsCache[key] = CachedValue(System.currentTimeMillis(), result)
-            if (externalIdsCache.size > 200) externalIdsCache.clear()
-            if (externalIdsNoHit.size > 200) externalIdsNoHit.clear()
+            MetadataResult(ids.takeIf { it.imdbId != null || it.tvdbId != null })
         }
-        result
     }
 
     /** 按名称(+年份)搜索，返回首个匹配；带进程内缓存。 */
@@ -220,7 +189,7 @@ object TmdbClient {
         if (tmdbMediaPath(type) == null) return@withThirdPartyMetadataContext null
         if (!configured) return@withThirdPartyMetadataContext null
         val key = "$type|$name|${year ?: 0}"
-        lookupCache.getOrLoad(key) { catchingSuspendRequest { request(type, name, year) }.getOrNull() }
+        lookupCache.getResult(key) { request(type, name, year) }.value
     }
 
     suspend fun lookupHero(type: String, name: String, year: Int?, originalTitle: String?): TmdbInfo? =
@@ -246,8 +215,8 @@ object TmdbClient {
         result
     }
 
-    private suspend fun request(type: String, name: String, year: Int?): TmdbInfo? {
-        val path = tmdbMediaPath(type) ?: return null
+    private suspend fun request(type: String, name: String, year: Int?): MetadataResult<TmdbInfo> {
+        val path = tmdbMediaPath(type) ?: return MetadataResult(null)
         val isTv = path == "tv"
         val sb = StringBuilder("https://api.tmdb.org/3/search/").append(path)
             .append("?query=").append(URLEncoder.encode(name, "UTF-8"))
@@ -255,29 +224,29 @@ object TmdbClient {
         if (year != null && year in 1900..2100) {
             sb.append("&").append(if (isTv) "first_air_date_year" else "year").append("=").append(year)
         }
-        val search = getJson(sb.toString()) ?: return null
-        val arr = search.optJSONArray("results") ?: return null
-        if (arr.length() == 0) return null
-        val first = arr.optJSONObject(0) ?: return null
+        val arr = getJson(sb.toString())?.optJSONArray("results") ?: return MetadataResult(null, failed = true)
+        if (arr.length() == 0) return MetadataResult(null)
+        val first = arr.optJSONObject(0) ?: return MetadataResult(null, failed = true)
         val id = first.optInt("id", 0)
+        if (id <= 0) return MetadataResult(null, failed = true)
         val avg = first.optDouble("vote_average", 0.0)
         val poster = first.optString("poster_path", "")
         val backdrop = first.optString("backdrop_path", "")
         currentCoroutineContext().ensureActive()
-        return TmdbInfo(
+        val logo = fetchLogo(path, id)
+        return MetadataResult(TmdbInfo(
             rating = if (avg > 0) avg else null,
             posterUrl = if (poster.isNotBlank()) "https://image.tmdb.org/t/p/w500$poster" else null,
-            logoUrl = if (id > 0) fetchLogo(path, id) else null,
+            logoUrl = logo.value,
             backdropUrl = if (backdrop.isNotBlank()) "https://image.tmdb.org/t/p/w1280$backdrop" else null,
-        )
+        ), failed = logo.failed)
     }
 
     /** 取中文优先的透明标题图，其次英文，最后任意。 */
-    private suspend fun fetchLogo(path: String, id: Int): String? {
+    private suspend fun fetchLogo(path: String, id: Int): MetadataResult<String> {
         val url = "https://api.tmdb.org/3/$path/$id/images?api_key=${BuildConfig.TMDB_API_KEY}"
-        val json = getJson(url) ?: return null
-        val logos = json.optJSONArray("logos") ?: return null
-        return preferredTmdbLogoPath(logos)?.let { "https://image.tmdb.org/t/p/w500$it" }
+        val logos = getJson(url)?.optJSONArray("logos") ?: return MetadataResult(null, failed = true)
+        return MetadataResult(preferredTmdbLogoPath(logos)?.let { "https://image.tmdb.org/t/p/w500$it" })
     }
 
     private suspend fun getJson(url: String): JSONObject? {

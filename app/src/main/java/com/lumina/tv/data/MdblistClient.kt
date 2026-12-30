@@ -32,11 +32,10 @@ object MdblistClient {
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
         .build()
-    private val cache = LinkedHashMap<String, Ratings>()
-    private val cacheTimes = HashMap<String, Long>()
-    private val noHit = LinkedHashMap<String, Long>()
     private const val SUCCESS_TTL_MS = 7L * 24 * 60 * 60 * 1000
     private const val NO_HIT_TTL_MS = 15L * 60 * 1000
+
+    private val cache = NullableRequestCache<Ratings>(NO_HIT_TTL_MS, 300, SUCCESS_TTL_MS)
 
     suspend fun ratings(type: String, imdbId: String?, tmdbId: String?): Ratings? =
         withThirdPartyMetadataContext(METADATA_CALL_TIMEOUT_MS) {
@@ -50,43 +49,15 @@ object MdblistClient {
         val provider = if (imdb != null) "imdb" else "tmdb"
         val id = imdb ?: tmdb ?: return@withThirdPartyMetadataContext null
         val key = "$provider|$id|$endpointType"
-        val now = System.currentTimeMillis()
-        synchronized(cache) {
-            cache[key]?.let { ratings ->
-                if (now - (cacheTimes[key] ?: 0L) < SUCCESS_TTL_MS) return@withThirdPartyMetadataContext ratings
-                cache.remove(key)
-                cacheTimes.remove(key)
-            }
-            noHit[key]?.let {
-                if (now - it < NO_HIT_TTL_MS) return@withThirdPartyMetadataContext null
-                noHit.remove(key)
-            }
-        }
         val apiKey = BuildConfig.MDBLIST_API_KEY.takeIf(String::isNotBlank)
-            ?: return@withThirdPartyMetadataContext null.also { rememberMiss(key, now) }
-        val encodedId = URLEncoder.encode(id, "UTF-8")
-        val url = "https://api.mdblist.com/$provider/$endpointType/$encodedId/?apikey=$apiKey"
-        val result = catchingSuspendRequest { getJson(url)?.let(::parseRatings) }.getOrNull()
-        currentCoroutineContext().ensureActive()
-        synchronized(cache) {
-            if (result == null) {
-                noHit[key] = now
-            } else {
-                cache[key] = result
-                cacheTimes[key] = System.currentTimeMillis()
-            }
-            if (cache.size > 300) {
-                cache.clear()
-                cacheTimes.clear()
-            }
-            if (noHit.size > 300) noHit.clear()
-        }
-        result
-    }
-
-    private fun rememberMiss(key: String, timestamp: Long) = synchronized(cache) {
-        noHit[key] = timestamp
-        if (noHit.size > 300) noHit.clear()
+            ?: return@withThirdPartyMetadataContext null
+        cache.getResult(key) {
+            val encodedId = URLEncoder.encode(id, "UTF-8")
+            val url = "https://api.mdblist.com/$provider/$endpointType/$encodedId/?apikey=$apiKey"
+            val json = getJson(url)
+            if (json?.optJSONArray("ratings") == null) MetadataResult(null, failed = true)
+            else MetadataResult(parseRatings(json))
+        }.value
     }
 
     internal fun parseRatings(json: JSONObject): Ratings? {

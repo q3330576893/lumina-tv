@@ -4,50 +4,47 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+/** A failed request can still supply usable partial data (e.g. a missing logo). */
+internal data class MetadataResult<T>(val value: T?, val failed: Boolean = false)
+
 /** Bounds successful values and misses separately; cache hits refresh recency, not the miss TTL. */
 internal class NullableRequestCache<T : Any>(
     private val missTtlMs: Long,
     private val maxEntries: Int,
+    private val successTtlMs: Long = 300_000L,
+    private val failureTtlMs: Long = 5_000L,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     init {
+        require(successTtlMs >= 0 && failureTtlMs >= 0)
         require(maxEntries > 0) { "maxEntries must be positive" }
         require(missTtlMs >= 0L) { "missTtlMs must not be negative" }
     }
 
-    private val values = LinkedHashMap<String, T>(16, 0.75f, true)
-    private val misses = LinkedHashMap<String, Long>(16, 0.75f, true)
+    private data class Entry<T>(val at: Long, val result: MetadataResult<T>, val ttl: Long)
+    private val values = LinkedHashMap<String, Entry<T>>(16, 0.75f, true)
+    private val misses = LinkedHashMap<String, Entry<T>>(16, 0.75f, true)
     private val inFlight = HashMap<String, CompletableDeferred<Unit>>()
 
-    suspend fun getOrLoad(key: String, load: suspend () -> T?): T? {
+    suspend fun getOrLoad(key: String, load: suspend () -> T?): T? =
+        getResult(key) { MetadataResult(load()) }.value
+
+    suspend fun getResult(key: String, load: suspend () -> MetadataResult<T>): MetadataResult<T> {
         while (true) {
             currentCoroutineContext().ensureActive()
-            var cached = false
-            var value: T? = null
             var owner = false
-            var gate: CompletableDeferred<Unit>? = null
-            synchronized(this) {
-                if (values.containsKey(key)) {
-                    cached = true
-                    value = values[key]
-                } else {
-                    val expiresAt = misses[key]
-                    if (expiresAt != null && expiresAt > nowMs()) {
-                        cached = true
-                    } else {
-                        if (expiresAt != null) misses.remove(key)
-                        gate = inFlight[key]
-                        if (gate == null) {
-                            val created = CompletableDeferred<Unit>()
-                            inFlight[key] = created
-                            gate = created
-                            owner = true
-                        }
-                    }
+            val pending = synchronized(this) {
+                val entry = values[key] ?: misses[key]
+                if (entry != null) {
+                    if (tmdbExternalCacheIsFresh(entry.at, nowMs(), entry.ttl)) return entry.result
+                    values.remove(key)
+                    misses.remove(key)
+                }
+                inFlight.getOrPut(key) {
+                    owner = true
+                    CompletableDeferred()
                 }
             }
-            if (cached) return value
-            val pending = checkNotNull(gate)
             if (!owner) {
                 pending.await()
                 continue
@@ -57,15 +54,17 @@ internal class NullableRequestCache<T : Any>(
                 currentCoroutineContext().ensureActive()
                 synchronized(this) {
                     val now = nowMs()
-                    misses.entries.removeAll { it.value <= now }
-                    if (result == null) {
-                        misses[key] = if (now > Long.MAX_VALUE - missTtlMs) Long.MAX_VALUE else now + missTtlMs
-                    } else {
-                        values[key] = result
-                        misses.remove(key)
+                    val ttl = when {
+                        result.failed -> failureTtlMs
+                        result.value == null -> missTtlMs
+                        else -> successTtlMs
                     }
-                    trimToCapacity(values)
-                    trimToCapacity(misses)
+                    val entries = if (result.value == null) misses else values
+                    if (entries.size >= maxEntries) {
+                        entries.values.removeAll { !tmdbExternalCacheIsFresh(it.at, now, it.ttl) }
+                    }
+                    entries[key] = Entry(now, result, ttl)
+                    trimToCapacity(entries)
                 }
                 return result
             } finally {
