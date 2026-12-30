@@ -104,6 +104,42 @@ internal fun playbackRetryAfterMs(headers: Map<String, List<String>>, nowMs: Lon
 }
 
 object PlaybackRangeProbe {
+    internal fun evidence(response: Response, source: String): JSONObject {
+        val range = response.header("Content-Range")
+        val requested = response.request.header("Range") != null
+        val parts = range?.let { byteRange.matchEntire(it.trim()) }?.groupValues
+        val start = parts?.get(1)?.toLongOrNull()
+        val end = parts?.get(2)?.toLongOrNull()
+        val total = parts?.get(3)?.toLongOrNull()
+        val verified = response.code == 206 && start != null && end != null && start <= end &&
+            (total == null || end < total)
+        val ignored = requested && response.code == 200
+        val declared = response.header("Accept-Ranges")?.equals("bytes", true) == true
+        return JSONObject().put("state", source).put("status", response.code)
+            .put("rangeEvidence", when {
+                verified -> "verified"
+                ignored -> "ignored"
+                declared -> "declared"
+                else -> "unknown"
+            })
+            .put("rangeSupported", if (verified || ignored) verified else JSONObject.NULL)
+            .put("contentRange", range ?: JSONObject.NULL)
+            .put("contentType", response.header("Content-Type") ?: JSONObject.NULL)
+            .put("finalUrlHost", response.request.url.host)
+            .put("size", (if (response.code == 200) response.header("Content-Length")?.toLongOrNull() else total)
+                ?: JSONObject.NULL)
+            .put("redirects", generateSequence(response.priorResponse) { it.priorResponse }.count())
+    }
+
+    private val byteRange = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+|[*])", RegexOption.IGNORE_CASE)
+
+    internal fun needsProbe(evidence: JSONObject): Boolean {
+        val contentType = evidence.opt("contentType") as? String
+        return contentType.isNullOrBlank() || (evidence.optString("rangeEvidence") !in listOf("verified", "ignored") &&
+            !com.lumina.tv.ui.screens.isDefinitelyNonMediaResponse(contentType))
+    }
+
+
     internal fun httpClient(playbackClient: OkHttpClient): OkHttpClient =
         playbackClient.newBuilder()
             .connectTimeout(3, TimeUnit.SECONDS)
@@ -139,15 +175,7 @@ object PlaybackRangeProbe {
             override fun onResponse(call: Call, response: Response) {
                 response.use {
                     if (!continuation.isActive) return
-                    val redirects = generateSequence(it.priorResponse) { previous -> previous.priorResponse }.count()
-                    continuation.resume(JSONObject()
-                        .put("status", it.code)
-                        .put("rangeSupported", it.code == 206 || it.header("Accept-Ranges")?.contains("bytes", true) == true)
-                        .put("contentType", it.header("Content-Type") ?: JSONObject.NULL)
-                        .put("finalUrlHost", it.request.url.host)
-                        .put("size", it.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull()
-                            ?: it.header("Content-Length")?.toLongOrNull() ?: JSONObject.NULL)
-                        .put("redirects", redirects)
+                    continuation.resume(evidence(it, "probe")
                         .put("elapsedMs", System.nanoTime() / 1_000_000L - started))
                 }
             }

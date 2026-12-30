@@ -76,6 +76,9 @@ internal fun PlayerController.startRangeProbe(target: EmbyClient.PlaybackTarget,
     val c = client ?: return
     if (!isCurrentLoad(generation) || reloadPending || currentTarget !== target) return
     val details = loadDetails
+    if (rangeProbeJob != null) return
+    if (activeEngine == "media3" && (target.url.contains(".m3u8", true) ||
+            !PlaybackRangeProbe.needsProbe(details.rangeProbeDiagnostics))) return
     rangeProbeJob = launchLoadWork {
         val probeResult = try {
             withContext(Dispatchers.IO) {
@@ -87,6 +90,14 @@ internal fun PlayerController.startRangeProbe(target: EmbyClient.PlaybackTarget,
             JSONObject().put("error", failure.javaClass.simpleName)
         }
         if (isCurrentLoad(generation) && !reloadPending && currentTarget === target) {
+            val observed = details.rangeProbeDiagnostics
+            if (observed.optString("state") == "dataSource") {
+                if (!PlaybackRangeProbe.needsProbe(observed)) return@launchLoadWork
+                probeResult.put("dataSource", observed)
+                for (field in listOf("contentType", "finalUrlHost")) {
+                    if (!(observed.opt(field) as? String).isNullOrBlank()) probeResult.put(field, observed.opt(field))
+                }
+            }
             details.rangeProbeDiagnostics = probeResult
             phaseTimes.put("rangeProbe", probeResult)
             PageLog.add("rangeProbe gen=$generation engine=$activeEngine status=${probeResult.optInt("status", -1)}")
@@ -424,10 +435,26 @@ internal fun PlayerController.loadSource(
                 PageLog.add("rangeProbe gen=$generation engine=erika deferred=firstFrame")
                 openErika(target, generation, startup)
             } else {
-                startRangeProbe(target, generation)
+                phaseTimes.put("rangeProbe", JSONObject().put("state", "deferred"))
                 val cacheLimit = AppRuntime.prefs?.playbackCacheBytes ?: 512L * 1024L * 1024L
                 val (upstreamFactory, cacheFactory, customKey) = withContext(Dispatchers.IO) {
-                    val observedClient = c.playbackHttpClient.newBuilder().eventListenerFactory(playbackHttpTrace).build()
+                    val observedClient = c.playbackHttpClient.newBuilder().eventListenerFactory(playbackHttpTrace)
+                        .addInterceptor { chain ->
+                            val response = chain.proceed(chain.request())
+                            if (!targetIsHls) {
+                                val evidence = PlaybackRangeProbe.evidence(response, "dataSource")
+                                scope.launch {
+                                    if (isCurrentLoad(generation) && !reloadPending && currentTarget === target &&
+                                        (details.rangeProbeDiagnostics.optString("state") == "pending" ||
+                                            !PlaybackRangeProbe.needsProbe(evidence))) {
+                                        details.rangeProbeDiagnostics = evidence
+                                        phaseTimes.put("rangeProbe", evidence)
+                                        if (!PlaybackRangeProbe.needsProbe(evidence)) rangeProbeJob?.cancel()
+                                    }
+                                }
+                            }
+                            response
+                        }.build()
                     val upstreamFactory = OkHttpDataSource.Factory(observedClient)
                         .setUserAgent(LuminaUserAgent.VALUE.takeIf { target.headers.sourceUserAgent() == null })
                         .setDefaultRequestProperties(target.headers)

@@ -139,6 +139,7 @@ internal fun PlayerMedia3AnalyticsEffects(c: PlayerController) = with(c) {
                 val now = android.os.SystemClock.elapsedRealtime()
                 currentTarget?.let { target ->
                     onTimelineFirstFrame(target, now)
+                    startRangeProbe(target, sessionGeneration)
                     observeTimelinePosition(target, exo.currentPosition.takeIf { it >= 0L }, exo.duration, now)
                 }
                 firstFrameRendered = true

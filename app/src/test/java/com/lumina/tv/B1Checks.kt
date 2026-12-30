@@ -38,6 +38,10 @@ object B1Checks {
             override fun serve(session: IHTTPSession): Response {
                 seen += Captured(session.uri, session.headers["x-emby-authorization"], session.headers["x-source-required"],
                     session.headers["x-emby-token"], session.headers["x-mediabrowser-token"])
+                if (session.uri == "/partial") return newFixedLengthResponse(Response.Status.PARTIAL_CONTENT, "video/mp4", "ab")
+                    .apply { addHeader("Content-Range", "bytes 0-1/42") }
+                if (session.uri == "/declared") return newFixedLengthResponse(Response.Status.OK, "video/mp4", "ab")
+                    .apply { addHeader("Accept-Ranges", "bytes") }
                 val redirect = when (session.uri) {
                     "/same" -> "$base/ok"
                     "/other-host" -> "${base.replace("127.0.0.1", "localhost")}/ok"
@@ -90,7 +94,21 @@ object B1Checks {
             seen.clear()
             val probe = PlaybackRangeProbe.probe("$base/cross", mapOf("X-Source-Required" to "keep-business-header"), account.playbackHttpClient)
             check(probe.getInt("status") == 200 && probe.getInt("redirects") == 1)
+            check(probe.getString("rangeEvidence") == "ignored" && !probe.getBoolean("rangeSupported"))
+            check(probe.getString("finalUrlHost") == "127.0.0.1")
             assertHops(listOf(true, false))
+            seen.clear()
+            fun observed(path: String) = account.playbackHttpClient.newCall(Request.Builder().url("$base/$path").build())
+                .execute().use { PlaybackRangeProbe.evidence(it, "dataSource") }
+            val partial = observed("partial")
+            check(!PlaybackRangeProbe.needsProbe(partial) && partial.getLong("size") == 42L)
+            check(partial.getString("rangeEvidence") == "verified" && seen.size == 1)
+            partial.remove("contentType")
+            check(PlaybackRangeProbe.needsProbe(partial))
+            val declared = observed("declared")
+            check(declared.isNull("rangeSupported") && declared.getString("rangeEvidence") == "declared")
+            check(PlaybackRangeProbe.needsProbe(declared))
+            check(!PlaybackRangeProbe.needsProbe(declared.put("contentType", "text/html")))
             seen.clear()
             onFirstHop = { account.token = "b1-next-token" }
             account.playbackHttpClient.newCall(Request.Builder().url("$base/switch").build()).execute().close()
@@ -124,7 +142,10 @@ object B1Checks {
             check(!player.contains("DefaultHttpDataSource.Factory"))
             // The actual source transport derives from the authenticated playback client,
             // adding diagnostics without replacing its interceptors/account policy.
-            check(player.contains("val observedClient = c.playbackHttpClient.newBuilder().eventListenerFactory(playbackHttpTrace).build()"))
+            check(player.contains("val observedClient = c.playbackHttpClient.newBuilder().eventListenerFactory(playbackHttpTrace)"))
+            check(player.contains("PlaybackRangeProbe.evidence(response, \"dataSource\")"))
+            check(player.contains("withTimeoutOrNull(750L) { rangeProbeJob?.join() }"))
+            check("startRangeProbe(target, generation)" !in player.substringAfter("fun PlayerController.loadSource(").substringBefore("val upstreamFactory"))
             check(player.contains("val upstreamFactory = OkHttpDataSource.Factory(observedClient)"))
             check(player.contains("targetCacheFactory ?: upstreamFactory"))
             check(player.contains("val sourceWiring = Media3SourceWiring(optionalFactory)"))

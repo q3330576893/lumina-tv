@@ -167,7 +167,8 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     .orEmpty().substringBefore(';').trim().lowercase()
                 val directProbePending = containerUnsupported &&
                     currentPlaybackUrl?.contains(".m3u8", true) != true &&
-                    rangeProbeDiagnostics.optString("state") == "pending"
+                    probeContentType.isBlank() && (rangeProbeDiagnostics.optString("state") == "pending" ||
+                        rangeProbeDiagnostics.optString("state") == "dataSource")
                 val nonVideoResponse = containerUnsupported &&
                     currentPlaybackUrl?.contains(".m3u8", true) != true &&
                     isDefinitelyNonMediaResponse(probeContentType)
@@ -176,7 +177,8 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     updateStalled(true)
                     error = null
                     launchLoadWork launch@ {
-                        rangeProbeJob?.join()
+                        currentTarget?.let { startRangeProbe(it, generation) }
+                        kotlinx.coroutines.withTimeoutOrNull(750L) { rangeProbeJob?.join() }
                         if (!isCurrentLoad(generation) || activeEngine != "media3") return@launch
                         val rangeProbeDiagnostics = loadDetails.rangeProbeDiagnostics
                         val contentType = (rangeProbeDiagnostics.opt("contentType") as? String)
