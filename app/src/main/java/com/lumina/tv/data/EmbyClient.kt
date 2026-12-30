@@ -25,7 +25,6 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.IOException
 import java.io.InterruptedIOException
-import java.io.ByteArrayOutputStream
 import java.net.URLEncoder
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -140,6 +139,7 @@ class EmbyClient(
     val userName: String = "",
     val serverName: String = "Emby",
     progressQueue: ProgressQueue? = null,
+    private val bifBudget: BifMemoryBudget = BifMemoryBudget.forDevice(Runtime.getRuntime().maxMemory(), false),
 ) {
     private val imageAuthRevision = mutableLongStateOf(0L)
     internal val imageRequestAuthRevision: Long get() = imageAuthRevision.longValue
@@ -198,8 +198,7 @@ class EmbyClient(
     // AppRuntime owns this client. Playback screens only submit snapshots; they never own HTTP jobs.
     private val progressSender = ProgressSender(progressScope, progressOutbox, send = ::sendProgressEvent)
     private val trickplayMutex = Mutex()
-    private val trickplayFiles = LinkedHashMap<String, BifIndex>(16, 0.75f, true)
-    private var trickplayBytes = 0L
+    private val trickplayCache = BifMemoryCache(bifBudget.cacheBytes)
     private val playbackTargetCache = ConcurrentHashMap<TrackAwarePlaybackKey, Pair<Long, PlaybackTarget>>()
     private val probeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val probes = PlaybackProbes()
@@ -216,10 +215,6 @@ class EmbyClient(
     private val chapterCache = ChapterCache()
     // AppRuntime replaces the client on account switch and discards it on logout.
     private val latestEndpointCircuit = LatestEndpointCircuit()
-    private val trickplayFrames = object : LinkedHashMap<Pair<String, Int>, ByteArray>(24, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Int>, ByteArray>?): Boolean = size > 24
-    }
-
     private fun authHeader(withToken: Boolean = true): String {
         val sb = StringBuilder()
             .append("MediaBrowser Client=\"LuminaTV\", Device=\"Android TV\", DeviceId=\"")
@@ -877,7 +872,8 @@ class EmbyClient(
     suspend fun getTrickplayFrame(itemId: String, positionMs: Long): ByteArray? = withMetadataContext {
         try {
             val file = trickplayMutex.withLock {
-                synchronized(trickplayFiles) { trickplayFiles[itemId] } ?: run {
+                val generation = trickplayCache.generation() ?: return@withLock null
+                trickplayCache.file(itemId) ?: run {
                     val request = Request.Builder()
                         .url(url("/Videos/$itemId/index.bif"))
                         .header("X-Emby-Authorization", authHeader())
@@ -885,40 +881,19 @@ class EmbyClient(
                     val bytes = http.readCancellable(request) { response ->
                         if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                         val body = response.body ?: throw IOException("Empty BIF")
-                        if (body.contentLength() > MAX_TRICKPLAY_FILE_BYTES) throw IOException("BIF too large")
-                        val output = ByteArrayOutputStream(minOf(body.contentLength().coerceAtLeast(0L), MAX_TRICKPLAY_FILE_BYTES).toInt().coerceAtLeast(8192))
-                        body.byteStream().buffered().use { input ->
-                            val buffer = ByteArray(8192)
-                            var total = 0L
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                total += read
-                                if (total > MAX_TRICKPLAY_FILE_BYTES) throw IOException("BIF too large")
-                                output.write(buffer, 0, read)
-                            }
-                        }
-                        output.toByteArray()
+                        body.byteStream().use { it.readBifBytes(body.contentLength(), bifBudget.fileBytes) }
                     }
                     val index = BifIndex.parse(bytes)
                     currentCoroutineContext().ensureActive()
-                    synchronized(trickplayFiles) {
-                        while (trickplayBytes + bytes.size > MAX_TRICKPLAY_BYTES) {
-                            val eldest = trickplayFiles.entries.iterator().let { if (it.hasNext()) it.next() else null } ?: break
-                            trickplayBytes -= eldest.value.size
-                            trickplayFiles.remove(eldest.key)
-                        }
-                        trickplayFiles[itemId] = index
-                        trickplayBytes += bytes.size
-                    }
+                    trickplayCache.file(itemId, index, generation)
                     index
                 }
             } ?: return@withMetadataContext null
             val frameIndex = file.frameIndex(positionMs)
-            synchronized(trickplayFrames) { trickplayFrames[itemId to frameIndex]?.let { return@withMetadataContext it } }
+            trickplayCache.frame(itemId, file, frameIndex)?.let { return@withMetadataContext it }
             val jpeg = file.frame(frameIndex) ?: return@withMetadataContext null
             currentCoroutineContext().ensureActive()
-            synchronized(trickplayFrames) { trickplayFrames[itemId to frameIndex] = jpeg }
+            trickplayCache.frame(itemId, file, frameIndex, jpeg)
             jpeg
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -1966,7 +1941,10 @@ class EmbyClient(
 
     suspend fun awaitProgressPersistence(): Boolean = progressOutbox.flushAndAwait()
 
+    internal fun trimTrickplayMemory() = trickplayCache.clear()
+
     fun close() {
+        trickplayCache.clear(close = true)
         probeScope.cancel()
         chapterCache.close()
         progressSender.close()
@@ -2089,8 +2067,6 @@ class EmbyClient(
 
     companion object {
         private const val SEARCH_REQUEST_ATTEMPTS = 2
-        private const val MAX_TRICKPLAY_FILE_BYTES = 16L * 1024 * 1024
-        private const val MAX_TRICKPLAY_BYTES = 64L * 1024 * 1024
 
         fun normalize(raw: String): String {
             if (raw.isBlank()) return ""

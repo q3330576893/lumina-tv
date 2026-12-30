@@ -14,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.lumina.tv.data.EmbyClient
+import com.lumina.tv.data.BifMemoryBudget
+import com.lumina.tv.data.isLowMemoryDevice
 import com.lumina.tv.data.Prefs
 import com.lumina.tv.data.ProgressQueue
 import com.lumina.tv.data.SecureStore
@@ -212,6 +214,7 @@ object AppRuntime {
             userName = s.userName,
             serverName = s.serverName,
             progressQueue = applicationContext?.let { ProgressQueue(it, s.baseUrl, s.userId) },
+            bifBudget = BifMemoryBudget.forDevice(Runtime.getRuntime().maxMemory(), applicationContext?.isLowMemoryDevice() ?: true),
         )
         session = s
     }

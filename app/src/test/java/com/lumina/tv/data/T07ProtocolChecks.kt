@@ -178,6 +178,31 @@ object T07ProtocolChecks {
         }
         val standard = fixture()
         val parsed = BifIndex.parse(standard)
+        val cache = BifMemoryCache(standard.size + 9L)
+        val generation = checkNotNull(cache.generation())
+        cache.file("first", parsed, generation)
+        cache.frame("first", parsed, 0, ByteArray(5))
+        cache.frame("first", parsed, 1, ByteArray(5))
+        check(cache.retainedBytes() == standard.size + 5L && cache.frame("first", parsed, 0) == null)
+        cache.file("second", BifIndex.parse(standard), generation)
+        check(cache.file("first") == null && cache.frame("first", parsed, 1) == null)
+        cache.clear()
+        cache.file("first", parsed, generation)
+        check(cache.retainedBytes() == 0L)
+        cache.clear(close = true)
+        check(cache.generation() == null)
+        for (length in listOf(-1L, standard.size.toLong())) {
+            check(standard.inputStream().readBifBytes(length, standard.size).contentEquals(standard))
+        }
+        for (length in listOf(-1L, standard.size.toLong())) {
+            check(runCatching { standard.inputStream().readBifBytes(length, standard.size - 1) }.exceptionOrNull() is IOException)
+        }
+        check(runCatching { standard.inputStream().readBifBytes(standard.size + 1L, standard.size + 1) }
+            .exceptionOrNull() is java.io.EOFException)
+        val mib = 1024L * 1024
+        check(BifMemoryBudget.forDevice(512 * mib, true).cacheBytes < BifMemoryBudget.forDevice(512 * mib, false).cacheBytes)
+        check(BifMemoryBudget.forDevice(128 * mib, false).fileBytes < BifMemoryBudget.forDevice(256 * mib, false).fileBytes)
+
         for ((position, index) in listOf(Long.MIN_VALUE to 0, 0L to 0, 9_999L to 0, 10_000L to 1,
             19_999L to 1, 20_000L to 2, Long.MAX_VALUE to 2)) {
             check(parsed.frameIndex(position) == index && parsed.frame(index)!!.contentEquals(frames[index]))
