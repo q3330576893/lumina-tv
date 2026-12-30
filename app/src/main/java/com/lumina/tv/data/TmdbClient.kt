@@ -55,6 +55,11 @@ object TmdbClient {
 
     private const val METADATA_CALL_TIMEOUT_MS = 8_000L
 
+    internal val configured get() = BuildConfig.TMDB_API_KEY.isNotBlank()
+
+    // Detail links and ratings consume IMDb and TMDB. Preserve any supplied TVDB ID too.
+    internal fun needsExternalIds(imdbId: String?) = imdbId.isNullOrBlank()
+
     data class ExternalIds(val imdbId: String?, val tvdbId: String?)
 
     data class ExternalLinks(val imdbId: String?, val tmdbId: String?, val tvdbId: String?)
@@ -97,6 +102,17 @@ object TmdbClient {
         embyTvdbId: String?,
     ): ExternalLinks? = withThirdPartyMetadataContext(METADATA_CALL_TIMEOUT_MS) {
         if (tmdbMediaPath(type) == null) return@withThirdPartyMetadataContext null
+        val local = ExternalLinks(embyImdbId?.takeIf(String::isNotBlank),
+            embyTmdbId?.takeIf(String::isNotBlank), embyTvdbId?.takeIf(String::isNotBlank))
+        if (!configured || (local.tmdbId != null && !needsExternalIds(local.imdbId))) {
+            externalLinkDiagnostic = JSONObject()
+                .put("status", if (configured) "emby_provider_ids" else "unconfigured")
+                .put("tmdbId", local.tmdbId ?: JSONObject.NULL)
+                .put("imdbId", local.imdbId ?: JSONObject.NULL)
+                .put("tvdbId", local.tvdbId ?: JSONObject.NULL)
+                .toString()
+            return@withThirdPartyMetadataContext local.takeIf { it.imdbId != null || it.tmdbId != null || it.tvdbId != null }
+        }
         val key = "$type|$title|${year ?: 0}|${embyImdbId.orEmpty()}|${embyTmdbId.orEmpty()}|${embyTvdbId.orEmpty()}"
         synchronized(externalLinksCache) {
             val cached = externalLinksCache[key]
@@ -113,7 +129,7 @@ object TmdbClient {
         val searchResult = if (embyTmdbId.isNullOrBlank()) searchTmdbId(type, title, year) else null
         val tmdbId = embyTmdbId?.takeIf(String::isNotBlank) ?: searchResult
         currentCoroutineContext().ensureActive()
-        val external = tmdbId?.let { externalIds(type, it) }
+        val external = tmdbId?.takeIf { needsExternalIds(local.imdbId) }?.let { externalIds(type, it) }
         val result = ExternalLinks(
             imdbId = embyImdbId?.takeIf(String::isNotBlank) ?: external?.imdbId,
             tmdbId = tmdbId,
@@ -130,6 +146,7 @@ object TmdbClient {
                 else -> lastRequestFailure ?: "no_results"
             })
             .put("externalIds", when {
+                !needsExternalIds(local.imdbId) -> "not_requested"
                 !embyTmdbId.isNullOrBlank() && external == null -> lastRequestFailure ?: "no_external_ids"
                 tmdbId != null && external != null -> "matched"
                 tmdbId == null -> "not_requested"
@@ -165,6 +182,7 @@ object TmdbClient {
 
     /** Resolve IMDb and TVDB IDs from an Emby-provided TMDB ID without delaying detail rendering. */
     suspend fun externalIds(type: String, tmdbId: String): ExternalIds? = withThirdPartyMetadataContext(METADATA_CALL_TIMEOUT_MS) {
+        if (!configured) return@withThirdPartyMetadataContext null
         val path = tmdbMediaPath(type) ?: return@withThirdPartyMetadataContext null
         val numericId = tmdbId.toLongOrNull()?.takeIf { it > 0 } ?: return@withThirdPartyMetadataContext null
         val key = "$path|$numericId"
@@ -200,6 +218,7 @@ object TmdbClient {
     /** 按名称(+年份)搜索，返回首个匹配；带进程内缓存。 */
     suspend fun lookup(type: String, name: String, year: Int?): TmdbInfo? = withThirdPartyMetadataContext(METADATA_CALL_TIMEOUT_MS) {
         if (tmdbMediaPath(type) == null) return@withThirdPartyMetadataContext null
+        if (!configured) return@withThirdPartyMetadataContext null
         val key = "$type|$name|${year ?: 0}"
         lookupCache.getOrLoad(key) { catchingSuspendRequest { request(type, name, year) }.getOrNull() }
     }
@@ -207,6 +226,7 @@ object TmdbClient {
     suspend fun lookupHero(type: String, name: String, year: Int?, originalTitle: String?): TmdbInfo? =
         withThirdPartyMetadataContext(METADATA_CALL_TIMEOUT_MS) {
         if (tmdbMediaPath(type) == null) return@withThirdPartyMetadataContext null
+        if (!configured) return@withThirdPartyMetadataContext null
         val attempts = buildList {
             add(name to year)
             if (year != null) add(name to null)
