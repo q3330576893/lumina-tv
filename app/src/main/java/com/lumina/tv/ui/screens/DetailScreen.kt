@@ -198,6 +198,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.lumina.tv.data.catchingRequest
 import com.lumina.tv.data.withRequestBudget
+import com.lumina.tv.data.awaitRequestRetry
+import com.lumina.tv.data.RequestTimeoutException
 import com.lumina.tv.ui.components.TvFocusDialog as Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.lumina.tv.ui.components.GlassPanel
@@ -738,7 +740,7 @@ fun DetailScreen(
         var loadError: Throwable? = null
         try {
             val finished = withTimeoutOrNull(5_000L) { withRequestBudget(5_000L) {
-            for (attempt in 0..2) {
+            for (attempt in 0..1) {
                 try {
                     main = c.getItemForDetail(id)
                     loadError = null
@@ -751,12 +753,14 @@ fun DetailScreen(
                         break
                     }
                     val networkFailure = collectThrowableCauses(e).frames.any { it is java.io.IOException }
-                    if (attempt < 2 && networkFailure) delay(if (attempt == 0) 250L else 500L) else break
+                    if (attempt != 0 || !networkFailure || !awaitRequestRetry(250L, "Detail retry")) break
                 }
             }
             true
             } }
             if (finished == null) loadError = EmbyException("Detail request deadline exceeded")
+        } catch (timeout: RequestTimeoutException) {
+            loadError = timeout
         } finally {
             mainWaitNotice.cancel()
         }

@@ -17,13 +17,18 @@ import okhttp3.Response
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** One monotonic deadline is inherited by retries, child requests and fallbacks. */
-internal class RequestDeadline(val expiresAtNanos: Long) : AbstractCoroutineContextElement(Key) {
+internal class RequestDeadline(
+    val expiresAtNanos: Long,
+    val budgetMs: Long = 20_000L,
+    val retried: AtomicBoolean = AtomicBoolean(),
+) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<RequestDeadline>
     fun remainingNanos(): Long = (expiresAtNanos - System.nanoTime()).coerceAtLeast(1L)
 }
@@ -32,17 +37,35 @@ internal fun remainingBudgetMillis(deadlineNanos: Long, nowNanos: Long = System.
     TimeUnit.NANOSECONDS.toMillis((deadlineNanos - nowNanos).coerceAtLeast(0L))
 
 /** A request-owned deadline is an ordinary retryable network failure, not caller cancellation. */
-internal class RequestTimeoutException(val budgetMs: Long) :
-    SocketTimeoutException("Request timed out after ${budgetMs}ms")
+internal class RequestTimeoutException(val budgetMs: Long, val retryReason: String? = null) :
+    SocketTimeoutException(retryReason ?: "Request timed out after ${budgetMs}ms")
+
+/** JSON and the enclosing detail fallback share one retry, even across shorter child deadlines. */
+internal suspend fun awaitRequestRetry(delayMs: Long, reason: String): Boolean {
+    val context = currentCoroutineContext()
+    context.ensureActive()
+    val deadline = context[RequestDeadline] ?: return false
+    if (!deadline.retried.compareAndSet(false, true)) return false
+    val remaining = remainingBudgetMillis(deadline.expiresAtNanos)
+    if (delayMs >= remaining) {
+        throw RequestTimeoutException(deadline.budgetMs, "$reason requires ${delayMs}ms, only ${remaining}ms remaining")
+    }
+    kotlinx.coroutines.delay(delayMs)
+    context.ensureActive()
+    return true
+}
 
 suspend fun <T> withRequestBudget(timeoutMs: Long = 20_000L, block: suspend CoroutineScope.() -> T): T {
     val context = currentCoroutineContext()
     context.ensureActive()
-    if (context[RequestDeadline] != null) return kotlinx.coroutines.coroutineScope(block)
+    val parent = context[RequestDeadline]
+    val duration = TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+    if (parent != null && parent.remainingNanos() <= duration) return kotlinx.coroutines.coroutineScope(block)
+    val deadline = RequestDeadline(System.nanoTime() + duration, timeoutMs, parent?.retried ?: AtomicBoolean())
     // withTimeoutOrNull only handles its own timeout. Box the result so a successful
     // null return can be distinguished from an elapsed request budget.
     val result = withTimeoutOrNull(timeoutMs) {
-        Result.success(withContext(RequestDeadline(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)), block))
+        Result.success(withContext(deadline, block))
     }
     if (result != null) return result.getOrThrow()
     context.ensureActive()
@@ -85,7 +108,10 @@ internal suspend fun <T> OkHttpClient.readCancellable(request: Request, read: (R
     val context = currentCoroutineContext()
     context.ensureActive()
     val call = newCall(request)
-    context[RequestDeadline]?.let { call.timeout().timeout(it.remainingNanos(), TimeUnit.NANOSECONDS) }
+    context[RequestDeadline]?.let {
+        val callTimeout = call.timeout().timeoutNanos().takeIf { nanos -> nanos > 0 } ?: Long.MAX_VALUE
+        call.timeout().timeout(minOf(callTimeout, it.remainingNanos()), TimeUnit.NANOSECONDS)
+    }
     return suspendCancellableCoroutine { continuation ->
         // Remains registered while onResponse reads the body, not just until headers arrive.
         continuation.invokeOnCancellation { call.cancel() }

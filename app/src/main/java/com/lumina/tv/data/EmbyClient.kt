@@ -177,7 +177,7 @@ class EmbyClient(
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(20, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
+        .retryOnConnectionFailure(false)
         .build()
 
     // Keep optional detail work out of PlaybackInfo's per-host queue. Inherit authentication,
@@ -341,14 +341,13 @@ class EmbyClient(
 
     private suspend fun <T : Any> requestJson(request: Request, retryIo: Boolean, retryRateLimit: Boolean, decode: (String) -> T): T {
         val transport = if (currentCoroutineContext()[DetailExtras.Key] != null) detailHttp else http
-        var attempts = 0
-        var rateLimitRetries = 0
+        val deadline = currentCoroutineContext()[RequestDeadline]
         while (true) {
             currentCoroutineContext().ensureActive()
             try {
                 var retryDelay: Long? = null
                 val result = transport.readCancellable(request) { response ->
-                    if (response.code == 429 && retryRateLimit && rateLimitRetries == 0) {
+                    if (response.code == 429 && retryRateLimit && deadline?.retried?.get() == false) {
                         retryDelay = retryAfterMillis(response.header("Retry-After"), response.header("Date"))
                     }
                     if (retryDelay != null) null else {
@@ -359,13 +358,13 @@ class EmbyClient(
                 }
                 currentCoroutineContext().ensureActive()
                 if (result != null) return result
-                rateLimitRetries++
-                delay(requireNotNull(retryDelay))
+                if (!awaitRequestRetry(requireNotNull(retryDelay), "HTTP 429 Retry-After")) {
+                    throw EmbyException("HTTP 429: retry already used", 429)
+                }
             } catch (failure: IOException) {
                 currentCoroutineContext().ensureActive()
-                attempts++
-                if (!retryIo || attempts >= SEARCH_REQUEST_ATTEMPTS) throw failure
-                delay(150L)
+                if (!retryIo || failure is RequestTimeoutException ||
+                    !awaitRequestRetry(150L, "I/O retry")) throw failure
             }
         }
     }
@@ -2104,7 +2103,6 @@ class EmbyClient(
     }
 
     companion object {
-        private const val SEARCH_REQUEST_ATTEMPTS = 2
 
         fun normalize(raw: String): String {
             if (raw.isBlank()) return ""

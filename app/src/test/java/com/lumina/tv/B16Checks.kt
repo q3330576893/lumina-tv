@@ -82,10 +82,11 @@ object B16Checks {
     private suspend fun deadline(startIndex: Int? = null) {
         Fixture { new429() }.use { fixture ->
             val page = RequestPage(startIndex)
-            page.load(fixture)
+            withTimeout(3_000L) { page.load(fixture) }
             fixture.assertCallClosed(startIndex)
             val failure = page.failure
             check(failure is RequestTimeoutException && failure.budgetMs == if (startIndex == null) 20_000L else 8_000L)
+            check(failure.retryReason?.contains("HTTP 429 Retry-After") == true)
             check(page.message?.contains("超时") == true && page.message?.contains("重试") == true && !page.loading)
             if (startIndex == null) check(!page.targetPresent)
             if (startIndex == 40) {
@@ -98,7 +99,7 @@ object B16Checks {
     }
 
     private suspend fun cancelled(startIndex: Int?) = coroutineScope {
-        Fixture { new429() }.use { fixture ->
+        Fixture { new429("4") }.use { fixture ->
             val page = RequestPage(startIndex)
             val request = async { page.load(fixture) }
             fixture.assertCallClosed(startIndex)
@@ -109,7 +110,7 @@ object B16Checks {
     }
 
     private suspend fun callerTimeout(startIndex: Int?) {
-        Fixture { new429() }.use { fixture ->
+        Fixture { new429("4") }.use { fixture ->
             val page = RequestPage(startIndex)
             var propagated: CancellationException? = null
             val outcome = runCatching {
@@ -135,9 +136,36 @@ object B16Checks {
         }.exceptionOrNull()
         check(inner is TimeoutCancellationException)
         val inherited = runCatching {
-            withRequestBudget(1) { withRequestBudget(0) { pending.await() } }
+            withRequestBudget(1) { withRequestBudget(500) { pending.await() } }
         }.exceptionOrNull()
         check(inherited is RequestTimeoutException && inherited.budgetMs == 1L)
+        val child = runCatching {
+            withRequestBudget(500) { withRequestBudget(20) { pending.await() } }
+        }.exceptionOrNull()
+        check(child is RequestTimeoutException && child.budgetMs == 20L)
+        val calls = AtomicInteger()
+        Fixture {
+            if (calls.incrementAndGet() == 1) new429("0") else NanoHTTPD.newFixedLengthResponse("""{"Id":"test","Name":"test","Type":"Movie"}""")
+        }.use { fixture ->
+            withRequestBudget(5_000) {
+                check(fixture.client.getItemForDetail("test").id == "test")
+                check(!com.lumina.tv.data.awaitRequestRetry(0, "outer"))
+            }
+            check(calls.get() == 2)
+        }
+        Fixture { error("unexpected network call") }.use { fixture ->
+            val attempts = AtomicInteger()
+            val field = EmbyClient::class.java.getDeclaredField("http").apply { isAccessible = true }
+            field.set(fixture.client, (field.get(fixture.client) as OkHttpClient).newBuilder().addInterceptor {
+                attempts.incrementAndGet()
+                throw java.io.IOException("disconnected")
+            }.build())
+            withRequestBudget(5_000) {
+                check(runCatching { fixture.client.getItemForDetail("test") }.exceptionOrNull() is java.io.IOException)
+                check(!com.lumina.tv.data.awaitRequestRetry(0, "outer"))
+            }
+            check(attempts.get() == 2)
+        }
         coroutineScope {
             val parentCancellation = CancellationException("parent request cancelled")
             val request = async(start = CoroutineStart.UNDISPATCHED) {
@@ -470,9 +498,9 @@ object B16Checks {
         }
     }
 
-    private fun new429(): NanoHTTPD.Response =
+    private fun new429(seconds: String = "30"): NanoHTTPD.Response =
         NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.TOO_MANY_REQUESTS, "application/json", "{}")
-            .apply { addHeader("Retry-After", "30") }
+            .apply { addHeader("Retry-After", seconds) }
 
     private val SOURCE = MediaSource("same-source", "B16", "mkv", true, true, emptyList())
 }
