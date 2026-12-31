@@ -20,6 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import com.lumina.tv.data.WatchHistoryClearResult
+import com.lumina.tv.data.WatchHistoryClearStop
+import kotlinx.coroutines.Job
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +77,11 @@ fun SettingsAccount(
         onDispose { unsubscribe.forEach { it() } }
     }
     val client = AppRuntime.client
+    var showHistory by remember(client) { mutableStateOf(false) }
+    var historyJob by remember(client) { mutableStateOf<Job?>(null) }
+    var historyResult by remember(client) { mutableStateOf<WatchHistoryClearResult?>(null) }
+    var confirmed by remember(client) { mutableStateOf(0) }
+    DisposableEffect(client) { onDispose { historyJob?.cancel() } }
     var canRecoverProgress by remember(client) { mutableStateOf(false) }
     var showProgressRecovery by remember(client) { mutableStateOf(false) }
     var recoveringProgress by remember(client) { mutableStateOf(false) }
@@ -154,6 +162,47 @@ fun SettingsAccount(
                 }) { Text("保存") }
             },
             dismissButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { renameServerUrl = null }) { Text("取消") } },
+        )
+    }
+    if (showHistory && client != null) {
+        fun dismissHistory() {
+            historyJob?.cancel()
+            showHistory = false
+        }
+        val previous = historyResult
+        val complete = previous?.stop == WatchHistoryClearStop.COMPLETE
+        AlertDialog(
+            onDismissRequest = ::dismissHistory,
+            title = { Text("清除服务器观看历史") },
+            text = {
+                Text(when {
+                    historyJob != null -> "正在清除，已确认 $confirmed 项。取消将停止后续请求。"
+                    previous == null -> "将分批清除当前账号的已播放标记，影响所有设备，无法撤销。"
+                    else -> "已确认 $confirmed 项，待确认 ${previous.unconfirmedIds.size} 项。" + when (previous.stop) {
+                        WatchHistoryClearStop.COMPLETE -> "已结束"
+                        WatchHistoryClearStop.BUDGET_EXHAUSTED -> "继续将先复核待确认项。"
+                        else -> "部分操作未成功，可继续复核或重试。"
+                    }
+                })
+            },
+            confirmButton = {
+                if (!complete && historyJob == null) TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
+                    if (historyJob == null && AppRuntime.client === client) historyJob = scope.launch {
+                        try {
+                            val result = client.clearWatchHistoryResult(unconfirmed = previous?.unconfirmedIds.orEmpty())
+                            confirmed += result.cleared
+                            historyResult = result
+                        } finally {
+                            historyJob = null
+                        }
+                    }
+                }) { Text(if (previous == null) "确认清除" else "继续") }
+            },
+            dismissButton = {
+                TextButton(modifier = Modifier.tvFocusTarget(), onClick = ::dismissHistory) {
+                    Text(if (complete) "关闭" else "取消")
+                }
+            },
         )
     }
     if (showLogoutConfirmation) {
@@ -331,6 +380,24 @@ fun SettingsAccount(
                     upRequester = focusTargets.getValue("account:save-current").up?.let(requesters::getValue),
                     downRequester = focusTargets.getValue("account:save-current").down?.let(requesters::getValue),
                     onFocused = accountOnFocused,
+                )
+                ActionRow(
+                    focusKey = "account:clear-history", title = "清除观看历史",
+                    description = "分批移除当前服务器账号的已播放标记", actionLabel = "清除",
+                    onClick = {
+                        if (client != null && historyJob == null) {
+                            if (historyResult?.stop == WatchHistoryClearStop.COMPLETE) {
+                                confirmed = 0
+                                historyResult = null
+                            }
+                            showHistory = true
+                        }
+                    },
+                    focusRequester = requesters.getValue("account:clear-history"),
+                    leftRequester = railRequester,
+                    upRequester = requesters.getValue("account:save-current"),
+                    downRequester = requesters.getValue("account:retry-encryption"),
+                    onFocused = accountOnFocused, danger = true,
                 )
                 ActionRow(
                     focusKey = "account:retry-encryption",

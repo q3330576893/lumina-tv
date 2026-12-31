@@ -15,6 +15,17 @@ object WatchHistoryClearChecks {
             deletionPages()
             failuresAndAcknowledgements()
             budgets()
+            Fixture(200).use { fixture ->
+                fun time() = 250L * (fixture.queries.size + fixture.deletes.size)
+                val batch = fixture.client.clearWatchHistoryResult(nowMs = ::time)
+                check(batch.stop == WatchHistoryClearStop.BUDGET_EXHAUSTED && batch.unconfirmedIds.size == 47)
+                fixture.failReadAt = 2
+                val interrupted = fixture.client.clearWatchHistoryResult(unconfirmed = batch.unconfirmedIds, nowMs = ::time)
+                check(interrupted.unconfirmedIds == batch.unconfirmedIds && fixture.deletes.size == 47)
+                fixture.failReadAt = null
+                val next = fixture.client.clearWatchHistoryResult(unconfirmed = interrupted.unconfirmedIds, nowMs = ::time)
+                check(next.cleared == 47 && next.unconfirmedIds.size == 47 && fixture.deletes.distinct().size == 94)
+            }
             cancellation()
         }
         println("V6-T05-A PASS: 101/unknown-total first-page deletion, success/partial/failure, strict Int/DTO acknowledgements, unchanged 2xx, bounded requests and caller cancellation")

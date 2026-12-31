@@ -1998,21 +1998,26 @@ class EmbyClient(
     suspend fun clearWatchHistoryResult(
         maxPages: Int = 1_001,
         maxDeletes: Int = 100_000,
+        unconfirmed: Set<String> = emptySet(),
+        nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
     ): WatchHistoryClearResult {
         require(maxPages in 1..1_001 && maxDeletes in 1..100_000)
+        val started = nowMs()
+        // Finish the current bounded request, then hand control back to the user.
+        fun expired() = nowMs() - started >= 12_000L
         var cleared = 0
         var pages = 0
         val attempted = HashSet<String>()
         val seenPages = HashSet<Set<String>>()
-        val pending = LinkedHashSet<String>()
+        val pending = LinkedHashSet(unconfirmed)
         val failures = ArrayList<WatchHistoryClearFailure>()
         fun result(stop: WatchHistoryClearStop) = WatchHistoryClearResult(
             cleared, attempted.size, stop, failures.toList(), pending.toSet())
         try {
-            return withMetadataContext {
+            return withContext(Dispatchers.IO) {
                 while (true) {
                     currentCoroutineContext().ensureActive()
-                    if (pages >= maxPages) return@withMetadataContext result(WatchHistoryClearStop.BUDGET_EXHAUSTED)
+                    if (pages >= maxPages || expired()) return@withContext result(WatchHistoryClearStop.BUDGET_EXHAUSTED)
                     pages++
                     // Deletion shifts rows towards the front. Never mechanically advance StartIndex.
                     val response = getJson(url("/Users/$userId/Items", mapOf(
@@ -2038,13 +2043,14 @@ class EmbyClient(
                             EmbyException("删除返回 2xx，但首批页面仍包含该 Id"))
                     }
                     pending.clear()
-                    if (ids.isEmpty()) return@withMetadataContext result(WatchHistoryClearStop.COMPLETE)
+                    if (ids.isEmpty()) return@withContext result(WatchHistoryClearStop.COMPLETE)
                     val fresh = ids.filterNot { it in attempted }
                     if (!seenPages.add(ids) || fresh.isEmpty())
-                        return@withMetadataContext result(WatchHistoryClearStop.NO_PROGRESS)
+                        return@withContext result(WatchHistoryClearStop.NO_PROGRESS)
                     if (attempted.size >= maxDeletes)
-                        return@withMetadataContext result(WatchHistoryClearStop.BUDGET_EXHAUSTED)
+                        return@withContext result(WatchHistoryClearStop.BUDGET_EXHAUSTED)
                     for (id in fresh) {
+                        if (expired()) return@withContext result(WatchHistoryClearStop.BUDGET_EXHAUSTED)
                         if (attempted.size >= maxDeletes) break
                         currentCoroutineContext().ensureActive()
                         attempted += id
@@ -2052,14 +2058,21 @@ class EmbyClient(
                             val request = Request.Builder()
                                 .url(url("/Users/" + userId + "/PlayedItems/" + enc(id)))
                                 .header("X-Emby-Authorization", authHeader()).delete().build()
-                            http.readCancellable(request) { reply ->
-                                if (!reply.isSuccessful) throw EmbyException("HTTP " + reply.code, reply.code)
-                                validateHistoryDeleteResponse(reply.readJsonText())
+                            withRequestBudget {
+                                http.readCancellable(request) { reply ->
+                                    if (!reply.isSuccessful) throw EmbyException("HTTP " + reply.code, reply.code)
+                                    validateHistoryDeleteResponse(reply.readJsonText())
+                                }
                             }
                             currentCoroutineContext().ensureActive()
                             pending += id
                         } catch (cancelled: CancellationException) {
                             throw cancelled
+                        } catch (timeout: java.net.SocketTimeoutException) {
+                            currentCoroutineContext().ensureActive()
+                            pending += id
+                            failures += WatchHistoryClearFailure(id, timeout)
+                            return@withContext result(WatchHistoryClearStop.REQUEST_FAILED)
                         } catch (failure: Exception) {
                             currentCoroutineContext().ensureActive()
                             failures += WatchHistoryClearFailure(id, failure)

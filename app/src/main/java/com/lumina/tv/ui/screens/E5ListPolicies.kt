@@ -204,6 +204,7 @@ fun accountRequesterKeys(savedServerUrls: List<String>, canRecoverProgress: Bool
         add("account:edit:$url")
         add("account:delete:$url")
     }
+    add("account:clear-history")
     add("account:retry-encryption")
     if (canRecoverProgress) add("account:recover-progress")
     add("account:logout")
@@ -221,10 +222,11 @@ fun accountFocusTargets(savedServerUrls: List<String>, canRecoverProgress: Boole
     }
     put("account:save-current", AccountFocusTargets(
         up = savedServerUrls.lastOrNull()?.let { "account:delete:$it" } ?: "account:current-edit",
-        down = "account:retry-encryption",
+        down = "account:clear-history",
     ))
     val recoveryKey = "account:recover-progress".takeIf { canRecoverProgress }
-    put("account:retry-encryption", AccountFocusTargets(up = "account:save-current", down = recoveryKey ?: "account:logout"))
+    put("account:clear-history", AccountFocusTargets(up = "account:save-current", down = "account:retry-encryption"))
+    put("account:retry-encryption", AccountFocusTargets(up = "account:clear-history", down = recoveryKey ?: "account:logout"))
     if (recoveryKey != null) put(recoveryKey, AccountFocusTargets(up = "account:retry-encryption", down = "account:logout"))
     put("account:logout", AccountFocusTargets(up = recoveryKey ?: "account:retry-encryption"))
 }
