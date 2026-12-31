@@ -20,6 +20,18 @@ object M27Checks {
     private fun source(path: String) = sourceRoot.resolve(path).readText()
 
     fun run() {
+        val untagged = "https://example.invalid/Items/a/Images/Backdrop?api_key=private&maxWidth=640&v=1"
+        fun key(url: String, time: Long = 0, account: String = "one") =
+            checkNotNull(mediaImageCacheKey(url, account, time))
+        val original = key(untagged)
+        check("private" !in original && original == key(untagged, 299_999))
+        check(original != key(untagged, 300_000) && original != key(untagged, account = "two"))
+        for (changed in listOf("private", "640", "/a/", "v=1")) {
+            check(original != key(untagged.replace(changed, if (changed == "/a/") "/b/" else "other")))
+        }
+        val tagged = "$untagged&tag=poster"
+        check(key(tagged) == key(tagged, 600_000) && key(tagged) != key("$tagged-2"))
+        check(mediaImageCacheKey("https://example.invalid/other", "one", 0) == null)
         check(ImageSizes.THUMB_HEIGHT == 200)
         check(ImageSizes.POSTER_HEIGHT == 480)
         check(ImageSizes.HERO_MAX_WIDTH == 2560 && ImageSizes.HERO_MAX_HEIGHT == 1440)
