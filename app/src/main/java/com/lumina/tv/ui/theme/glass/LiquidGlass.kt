@@ -29,15 +29,6 @@ import kotlin.math.pow
 internal const val GLASS_CENTRE_LIGHT = 0.018f
 internal const val GLASS_MIN_CONTRAST = 4.5f
 
-@Composable
-internal fun rememberBudgetedGlassLevel(requested: GlassLevel): GlassLevel {
-    val desired = minOf(requested, GlassRuntime.effectiveLevel)
-    // 预算不再降级渲染；owner 仍注册，供诊断读取 activeCount。
-    val actual = desired
-    ObserveGlassDiagnostics(actual)
-    return actual
-}
-
 internal fun glassContrast(foreground: Color, background: Color): Float {
     fun luminance(color: Color): Float {
         fun channel(v: Float) = if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).pow(2.4f)
@@ -71,16 +62,25 @@ internal fun Modifier.liquidGlass(
     tint: Color = MaterialTheme.colorScheme.surface,
     hazeState: HazeState? = null,
 ): Modifier = composed {
-    val actual = rememberBudgetedGlassLevel(level)
+    val target = minOf(level, GlassRuntime.effectiveLevel)
     val source = hazeState ?: LocalGlassBackdrop.current
     val readableTint = remember(tint) { readableGlassTint(tint) }
     val surface = Modifier.clip(shape)
-    this.then(when (actual) {
+    this.then(when (target) {
         GlassLevel.Extreme -> if (Build.VERSION.SDK_INT >= 33) {
             surface.extremeGlass(source, shape, readableTint)
-        } else surface.standardGlass(source, shape, readableTint)
-        GlassLevel.Standard -> surface.standardGlass(source, shape, readableTint)
-        GlassLevel.Basic -> surface.basicGlass(source, shape, readableTint)
+        } else {
+            ObserveGlassDiagnostics(level, GlassLevel.Standard)
+            surface.standardGlass(source, shape, readableTint)
+        }
+        GlassLevel.Standard -> {
+            ObserveGlassDiagnostics(level, GlassLevel.Standard)
+            surface.standardGlass(source, shape, readableTint)
+        }
+        GlassLevel.Basic -> {
+            ObserveGlassDiagnostics(level, GlassLevel.Basic)
+            surface.basicGlass(source, shape, readableTint)
+        }
         GlassLevel.Off -> surface.background(readableTint, shape)
     })
 }
@@ -108,9 +108,10 @@ private fun Modifier.basicGlass(source: HazeState, shape: Shape, tint: Color): M
 private fun Modifier.extremeGlass(source: HazeState, shape: Shape, tint: Color): Modifier {
     val shader = remember { runCatching { RuntimeShader(LIQUID_GLASS_AGSL) }.getOrNull() }
     if (shader == null) {
-        LaunchedEffect(Unit) { GlassRuntime.rendererFailed() }
+        ObserveGlassDiagnostics(GlassLevel.Extreme, GlassLevel.Standard)
         return standardGlass(source, shape, tint)
     }
+    ObserveGlassDiagnostics(GlassLevel.Extreme, GlassLevel.Extreme)
     val backdrop = rememberGraphicsLayer()
     val foreground = rememberGraphicsLayer()
     // Record Haze's backdrop separately. Applying graphicsLayer.renderEffect to the whole

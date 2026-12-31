@@ -40,9 +40,10 @@ object M30Checks {
         check(policy.resolve(33, false, true, "off", false) == GlassLevel.Off)
         framesAndSession()
         layers()
+        renderingDiagnostics()
         contrast()
         callSites()
-        println("M30 PASS levels=4 auto=33/31/26 playback<=standard rollingWindow=60 slowThreshold=10@>32ms sessionCeiling=sticky maxLayers=3 contrast>=4.5")
+        println("M30 PASS target=extreme fallback=sdk/shader policy: playback<=standard 10/60 frames>32ms suggestedMaxLayers=3 mountedLayers=4 tested contrast>=4.5")
     }
 
     private fun framesAndSession() {
@@ -86,13 +87,12 @@ object M30Checks {
     }
 
     private fun layers() {
-        val budget = GlassLayerBudget()
+        val budget = GlassDiagnostics(33)
         val owners = List(20) { Any() }
-        owners.forEach { owner ->
-            budget.acquire(owner)
-            budget.acquire(owner) // Recomposition must not consume another slot.
+        owners.forEachIndexed { index, owner ->
+            repeat(2) { budget.acquire(owner, GlassLevel.Extreme, GlassLevel.Extreme) }
             check(owners.count(budget::permits) <= 3)
-            check(budget.activeCount <= GlassLayerBudget.MAX_LAYERS)
+            check(budget.mountedCount == index + 1) // Recomposition must not double count.
         }
         check(owners.take(3).all(budget::permits))
         check(!budget.permits(owners[3]))
@@ -100,9 +100,37 @@ object M30Checks {
             budget.release(owner)
             check(owners.count(budget::permits) <= 3)
         }
-        check(budget.activeCount == 0)
-        budget.acquire(owners.last())
+        check(budget.mountedCount == 0)
+        budget.acquire(owners.last(), GlassLevel.Extreme, GlassLevel.Extreme)
         check(budget.permits(owners.last()))
+    }
+
+    private fun renderingDiagnostics() {
+        val extreme = GlassLevel.Extreme
+        check(GlassRuntime.effectiveLevel == extreme && GlassRuntime.playbackLevel == extreme)
+        fun GlassDiagnostics.snapshot(playback: Boolean = false) = report(false, true, "auto", playback)
+
+        val layers = GlassDiagnostics(33)
+        repeat(4) { layers.acquire(Any(), extreme, extreme) }
+        check("mountedLayers=4 suggestedMaxLayers=3" in layers.snapshot())
+        check("actual=extreme fallback=none suggested=standard" in layers.snapshot(playback = true))
+        check("suggested=extreme" in layers.snapshot())
+        repeat(50) { check(!layers.frame(16_000_000, 0)) }
+        repeat(9) { check(!layers.frame(33_000_000, 0)) }
+        check(layers.frame(33_000_000, 0))
+        check("requested=extreme actual=extreme fallback=none suggested=standard" in layers.snapshot())
+        repeat(60) { check(!layers.frame(33_000_000, 0)) } // Same advice, no new transition.
+
+        for ((sdk, cause) in listOf(31 to "sdk", 33 to "shader")) {
+            val fallback = GlassDiagnostics(sdk)
+            val owner = Any()
+            fallback.acquire(owner, extreme, GlassLevel.Standard)
+            check("requested=extreme actual=standard fallback=$cause suggested=standard" in fallback.snapshot())
+            repeat(60) { fallback.frame(33_000_000, 0) }
+            check("actual=standard fallback=$cause suggested=basic" in fallback.snapshot())
+            fallback.release(owner)
+            check("actual=off fallback=none" in fallback.snapshot() && fallback.mountedCount == 0)
+        }
     }
 
     private fun contrast() {
@@ -129,6 +157,9 @@ object M30Checks {
         check("backdrop.renderEffect = RenderEffect.createRuntimeShaderEffect" in renderer && "foreground.record" in renderer)
         check(renderer.indexOf("shader.setFloatUniform(\"size\"") < renderer.indexOf("backdrop.renderEffect ="))
         check("Build.VERSION.SDK_INT >= 31" in renderer && "Build.VERSION.SDK_INT >= 33" in renderer)
+        check("ObserveGlassDiagnostics(level, GlassLevel.Standard)" in renderer.substringAfter("Build.VERSION.SDK_INT >= 33").substringBefore("GlassLevel.Standard ->"))
+        check("ObserveGlassDiagnostics(GlassLevel.Extreme, GlassLevel.Standard)" in renderer.substringAfter("if (shader == null)").substringBefore("return standardGlass"))
+        check("ObserveGlassDiagnostics(GlassLevel.Extreme, GlassLevel.Extreme)" in renderer)
         val runtime = source("ui/theme/glass/GlassRuntime.kt")
         check("FrameMetrics.TOTAL_DURATION" in runtime && "removeOnFrameMetricsAvailableListener" in runtime)
         check("reason=jank" in runtime && "reason=playback" in runtime && "PageLog.add" in runtime)
@@ -152,6 +183,6 @@ object M30Checks {
         // The volume dialog is gone. The remaining playback notices must stay free of glass layers.
         check(".liquidGlass(" !in source("ui/screens/player/PlayerOsd.kt"))
         check("PlayerGlassVisibility()" in source("ui/screens/player/PlayerScreen.kt"))
-        println("M30 SOURCE PASS applied=${actual.values.sum()} sites, allowlisted navigation/controls/modals only; poster/thumb/list/fullscreen effects=0; runtime layers<=3")
+        println("M30 SOURCE PASS applied=${actual.values.sum()} sites, allowlisted navigation/controls/modals only; poster/thumb/list/fullscreen effects=0")
     }
 }

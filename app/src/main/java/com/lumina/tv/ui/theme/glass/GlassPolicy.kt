@@ -79,12 +79,53 @@ internal class GlassPolicy(private val rollout: GlassRollout = GlassRollout()) {
     }
 }
 
-/** Queue all visible surfaces; a fourth surface remains Off until a slot is released. */
-internal class GlassLayerBudget {
+/** The renderer supplies the branch it took. Pre-31 Standard still uses Haze's scrim. */
+private data class GlassRendering(val requested: GlassLevel, val actual: GlassLevel, val sdk: Int) {
+    val fallback: String get() = when {
+        requested == GlassLevel.Extreme && actual == GlassLevel.Standard -> if (sdk < 33) "sdk" else "shader"
+        else -> "none"
+    }
+}
+
+/** The three-layer budget is advisory. Track every mounted effect, including fallbacks. */
+internal class GlassDiagnostics(private val sdk: Int) {
     companion object { const val MAX_LAYERS = 3 }
-    private val owners = linkedSetOf<Any>()
-    fun acquire(owner: Any) { owners.add(owner) }
-    fun release(owner: Any) { owners.remove(owner) }
-    fun permits(owner: Any): Boolean = owners.take(MAX_LAYERS).contains(owner)
-    val activeCount: Int get() = owners.size.coerceAtMost(MAX_LAYERS)
+    private val policy = GlassPolicy()
+    private val layers = linkedMapOf<Any, GlassRendering>()
+    val mountedCount: Int get() = layers.size
+    private var highestActual = GlassLevel.Off
+
+    fun acquire(owner: Any, requested: GlassLevel, actual: GlassLevel) {
+        val rendering = GlassRendering(requested, actual, sdk)
+        layers[owner] = rendering
+        highestActual = layers.values.maxOf { it.actual }
+        if (rendering.fallback == "shader") policy.limitTo(GlassLevel.Standard)
+    }
+
+    fun release(owner: Any) {
+        layers.remove(owner)
+        highestActual = layers.values.maxOfOrNull { it.actual } ?: GlassLevel.Off
+        resetFrames()
+    }
+
+    fun permits(owner: Any): Boolean = layers.keys.take(MAX_LAYERS).contains(owner)
+
+    fun resetFrames() = policy.resetFrames()
+
+    fun frame(durationNanos: Long, droppedReports: Int): Boolean {
+        if (layers.isEmpty()) return false
+        if (droppedReports > 0) resetFrames()
+        val previous = policy.sessionCeiling
+        val ceiling = policy.frame(durationNanos, highestActual) ?: return false
+        return ceiling < previous
+    }
+
+    fun report(lowMemory: Boolean, trueBlurEnabled: Boolean, preference: String, playback: Boolean): String {
+        val suggested = policy.resolve(sdk, lowMemory, trueBlurEnabled, preference, playback)
+        val requested = layers.values.map { it.requested.key }.distinct().joinToString(",").ifEmpty { "off" }
+        val actual = layers.values.map { it.actual.key }.distinct().joinToString(",").ifEmpty { "off" }
+        val fallback = layers.values.map { it.fallback }.distinct().joinToString(",").ifEmpty { "none" }
+        return "sdk=$sdk playback=$playback requested=$requested actual=$actual fallback=$fallback suggested=${suggested.key} " +
+            "mountedLayers=$mountedCount suggestedMaxLayers=$MAX_LAYERS"
+    }
 }
