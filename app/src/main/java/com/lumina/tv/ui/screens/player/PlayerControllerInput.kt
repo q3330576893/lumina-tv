@@ -327,13 +327,19 @@ internal fun canStep(position: Long, duration: Long, delta: Long) =
 
 // Both hidden and visible controls accept the phone command. Modal UI owns input.
 internal fun PlayerController.phoneSeek(delta: Long, execute: Boolean): Boolean {
-    if (!autoNextForeground || optionMenu || quickPanel != QuickPanel.NONE || error != null ||
-        reloadPending || initialLoadPending || currentTarget == null || seekHoldActive ||
+    if (!canAdjustPosition() ||
         !canStep(pendingSeekTarget ?: seekConfirmation?.displayTargetMs ?: position, duration, delta)
+    ) return false
+    if (execute) seekBy(delta)
+    return true
+}
+
+internal fun PlayerController.canAdjustPosition(): Boolean {
+    if (!autoNextForeground || optionMenu || quickPanel != QuickPanel.NONE || error != null ||
+        reloadPending || initialLoadPending || currentTarget == null || seekHoldActive || duration <= 0L
     ) return false
     if (activeEngine == "erika") {
         if (erikaBackend == null) return false
     } else if (media3Player?.isCurrentMediaItemSeekable != true) return false
-    if (execute) seekBy(delta)
     return true
 }

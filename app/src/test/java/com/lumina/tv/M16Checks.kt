@@ -19,6 +19,12 @@ object M16Checks {
     private fun close(actual: Float, expected: Float) = check(abs(actual - expected) < 0.001f) { "$actual != $expected" }
 
     @JvmStatic fun main(args: Array<String>) {
+        check(progressTarget(Float.NaN, 10) == null && progressTarget(1f, 0) == null)
+        check(progressTarget(-1f, 10) == 0L && progressTarget(2f, 10) == 10L)
+        check(progressTarget(0.5f, 120000) == 60000L)
+        val row = source("screens/settings/SettingsRows.kt").substringAfter("fun ToggleRow(").substringBefore("ToggleControl(checked)")
+        check("role = Role.Switch" in row && "toggleableState = ToggleableState(checked)" in row)
+        check("setProgress {" in source("screens/PlayerOptions.kt"))
         safeArea()
         typeFloor()
         widths()

@@ -60,6 +60,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.focus.FocusRequester
 import com.lumina.tv.ui.components.tvFocusRequester as focusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -137,6 +143,7 @@ internal fun SeekBar(
     onFocusedChange: (Boolean) -> Unit = {},
     onSeekHold: (Int, Int) -> Unit = { _, _ -> },
     onSeekRelease: (Int) -> Unit = {},
+    onAdjust: (Long) -> Boolean,
     bufferedMs: Long = -1L,
     chapters: List<MediaChapter> = emptyList(),
     previewTargetMs: Long? = null,
@@ -156,6 +163,17 @@ internal fun SeekBar(
         Modifier
             .fillMaxWidth()
             .height(28.dp)
+            .semantics(mergeDescendants = true) {
+                if (duration > 0L) {
+                    progressBarRangeInfo = ProgressBarRangeInfo(playedRatio, 0f..1f)
+                    stateDescription = "${formatTime(position)} / ${formatTime(duration)}"
+                    setProgress { value -> progressTarget(value, duration)?.let(onAdjust) == true }
+                } else {
+                    progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+                    stateDescription = "直播，时长未知"
+                    disabled()
+                }
+            }
             .focusRequester(focusRequester)
             .focusProperties { up = upFocus }
             .onFocusChanged {
@@ -344,3 +362,7 @@ internal fun CtrlButton(
         }
     }
 }
+
+internal fun progressTarget(value: Float, duration: Long): Long? =
+    if (duration <= 0 || !value.isFinite()) null
+    else (value.coerceIn(0f, 1f).toDouble() * duration).toLong()

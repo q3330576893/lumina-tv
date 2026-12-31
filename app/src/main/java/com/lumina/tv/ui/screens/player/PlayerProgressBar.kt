@@ -104,6 +104,13 @@ internal fun ColumnScope.PlayerProgressBar(c: PlayerController) = with(c) {
         },
         onSeekHold = { dir, repeat -> beginSeekHold(dir, repeat) },
         onSeekRelease = { dir -> endSeekHold(dir) },
+        onAdjust = { target ->
+            if (!canAdjustPosition() || seekInFlight || target !in 0L..duration) false
+            else {
+                seekPlayerTo(target)
+                true
+            }
+        },
         bufferedMs = bufferedMsForBar,
         chapters = chapters,
         previewTargetMs = seekPreviewTargetMs,
