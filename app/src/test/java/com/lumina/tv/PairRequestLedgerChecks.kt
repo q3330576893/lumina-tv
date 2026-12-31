@@ -4,10 +4,15 @@ import com.lumina.tv.pair.PairConfig
 import com.lumina.tv.pair.PairRequestLedger
 import com.lumina.tv.pair.PairRequestState
 import kotlinx.coroutines.runBlocking
+import com.lumina.tv.pair.phoneDelta
+import com.lumina.tv.ui.screens.player.canStep
 import java.io.File
 
 internal object PairRequestLedgerChecks {
     fun run() = runBlocking {
+        check(phoneDelta("forward") == 10_000L && phoneDelta("rewind") == -10_000L && phoneDelta("left") == null)
+        check(!canStep(0, 5000, -10000) && canStep(0, 5000, 10000))
+        check(!canStep(5000, 5000, 10000) && !canStep(0, 0, 10000))
         val phonePage = File("src/main/java/com/lumina/tv/pair/PairingServer.kt").readText().substringAfter("<script>")
         check("var pairSubmitting=false" in phonePage && "var pairRequestId=null" in phonePage)
         check("pollPairStatus(pairRequestId)" in phonePage && "'&requestId='+encodeURIComponent(id)" in phonePage)

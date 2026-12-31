@@ -196,8 +196,6 @@ class MainActivity : ComponentActivity() {
             "home" -> KeyEvent.KEYCODE_HOME
             "menu" -> KeyEvent.KEYCODE_MENU
             "playpause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-            "rewind" -> KeyEvent.KEYCODE_MEDIA_REWIND
-            "forward" -> KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
             else -> -1
         }
         if (code > 0) {

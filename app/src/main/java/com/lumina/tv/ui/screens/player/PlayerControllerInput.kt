@@ -321,3 +321,19 @@ internal fun PlayerController.closeQuickPanel(triggerFocus: FocusRequester) {
     quickPanel = QuickPanel.NONE
     triggerFocus.requestTvFocus()
 }
+
+internal fun canStep(position: Long, duration: Long, delta: Long) =
+    duration > 0 && if (delta > 0) position < duration else delta < 0 && position > 0
+
+// Both hidden and visible controls accept the phone command. Modal UI owns input.
+internal fun PlayerController.phoneSeek(delta: Long, execute: Boolean): Boolean {
+    if (!autoNextForeground || optionMenu || quickPanel != QuickPanel.NONE || error != null ||
+        reloadPending || initialLoadPending || currentTarget == null || seekHoldActive ||
+        !canStep(pendingSeekTarget ?: seekConfirmation?.displayTargetMs ?: position, duration, delta)
+    ) return false
+    if (activeEngine == "erika") {
+        if (erikaBackend == null) return false
+    } else if (media3Player?.isCurrentMediaItemSeekable != true) return false
+    if (execute) seekBy(delta)
+    return true
+}

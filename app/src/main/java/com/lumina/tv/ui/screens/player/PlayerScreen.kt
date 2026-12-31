@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import com.lumina.tv.AppRuntime
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -39,6 +40,11 @@ fun PlayerScreen(
 ) {
     val c = rememberPlayerController(item, initialSourceId, startIntent, onBack, onPlayNext)
     com.lumina.tv.ui.theme.glass.PlayerGlassVisibility()
+    DisposableEffect(c) {
+        val handler: (Long, Boolean) -> Boolean = { delta, execute -> c.phoneSeek(delta, execute) }
+        AppRuntime.phoneSeek = handler
+        onDispose { if (AppRuntime.phoneSeek === handler) AppRuntime.phoneSeek = null }
+    }
     DisposableEffect(c.context) {
         val activity = c.context as? Activity ?: return@DisposableEffect onDispose { }
         val previousStream = activity.volumeControlStream

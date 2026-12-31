@@ -72,6 +72,7 @@ object AppRuntime {
     @Volatile var playingItemId: String = ""
     @Volatile var activePlayerEngine: String = "unknown"
 
+    internal var phoneSeek: ((delta: Long, execute: Boolean) -> Boolean)? = null
     var onRemoteKey: ((String) -> Unit)? = null
     var onSearch: ((String) -> Unit)? = null
     var onPairConfig: ((String, String, String) -> Boolean)? = null
@@ -311,6 +312,7 @@ object AppRuntime {
                 pairingAdvertisement?.takeIf { it.accepts(token, now) }?.expiresAt
             },
             authorize = { token -> validatePairingAccess(token) },
+            phoneSeek = { delta, execute -> phoneSeek?.invoke(delta, execute) == true },
             onRemote = { action -> onRemoteKey?.invoke(action) },
             onSearch = { keyword -> onSearch?.invoke(keyword) },
     )

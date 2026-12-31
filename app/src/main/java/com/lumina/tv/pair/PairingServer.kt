@@ -37,6 +37,7 @@ class PairingServer internal constructor(
     private val pairingExpiresAt: (String) -> Long?,
     private val authorize: (token: String) -> Boolean,
     private val onRemote: (action: String) -> Unit,
+    private val phoneSeek: (Long, Boolean) -> Boolean,
     private val onSearch: (keyword: String) -> Unit,
 ) : NanoHTTPD(port) {
 
@@ -169,6 +170,10 @@ class PairingServer internal constructor(
     private fun stateFor(session: IHTTPSession): String {
         val token = session.parameters["token"]?.firstOrNull().orEmpty()
         val state = JSONObject(stateProvider())
+        for (action in listOf("rewind", "forward")) {
+            val delta = checkNotNull(phoneDelta(action))
+            state.put(action, delivery.deliver { phoneSeek(delta, false) } == DeliveryOutcome.Accepted)
+        }
         val expiresAt = pairingExpiresAt(token) ?: 0L
         state.put("remainingMs", (expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
         if (requests.hasLegacyBinding(token)) state.put("pairingStatus", pairMessage(requests.status(token, null)))
@@ -213,6 +218,15 @@ class PairingServer internal constructor(
 
     private fun handleRemote(session: IHTTPSession): Response {
         val action = param(session, "action")
+        phoneDelta(action)?.let { delta ->
+            val result = delivery.deliver { phoneSeek(delta, true) }
+            val msg = when (result) {
+                DeliveryOutcome.Accepted -> "已请求跳转，请看电视确认"
+                DeliveryOutcome.Processing -> "电视处理中，请勿重复操作"
+                else -> "当前不可跳转"
+            }
+            return json(JSONObject().put("ok", result == DeliveryOutcome.Accepted).put("msg", msg).toString())
+        }
         if (action.isNotEmpty()) mainThread { onRemote(action) }
         return json("{\"ok\":true}")
     }
@@ -253,12 +267,13 @@ class PairingServer internal constructor(
             pairingExpiresAt: (String) -> Long?,
             authorize: (String) -> Boolean,
             onRemote: (String) -> Unit,
+            phoneSeek: (Long, Boolean) -> Boolean,
             onSearch: (String) -> Unit,
         ): PairingServer? {
             var port = DEFAULT_PORT
             while (port < DEFAULT_PORT + 10) {
                 try {
-                    val s = PairingServer(port, stateProvider, onConfig, onPairRequest, pairingExpiresAt, authorize, onRemote, onSearch)
+                    val s = PairingServer(port, stateProvider, onConfig, onPairRequest, pairingExpiresAt, authorize, onRemote, phoneSeek, onSearch)
                     s.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
                     return s
                 } catch (_: IOException) {
@@ -330,6 +345,8 @@ select{width:100%;padding:14px;border-radius:14px;border:1px solid rgba(255,255,
 .warning{color:#E9B66D;font-size:12px;margin:6px 2px}
 button{width:100%;margin-top:20px;padding:15px;border:none;border-radius:16px;font-size:16px;font-weight:600;
   color:#08101F;background:linear-gradient(135deg,#7FB4FF,#A79BFF);transition:transform .15s;box-shadow:0 10px 26px rgba(110,168,255,.28)}
+.key:disabled{opacity:.38}
+button.key{margin:0;width:auto;color:inherit}
 button:active{transform:scale(.97)}
 .pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:6px}
 .key{height:64px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:15px;
@@ -391,9 +408,9 @@ button:active{transform:scale(.97)}
     <div class="key" onclick="k('menu')">菜单</div>
   </div>
   <div class="row">
-    <div class="key" onclick="k('rewind')">« 10s</div>
+    <button class="key" disabled id="rewind" onclick="k('rewind')">« ${PHONE_STEP_SECONDS}s</button>
     <div class="key" onclick="k('playpause')">播放/暂停</div>
-    <div class="key" onclick="k('forward')">10s »</div>
+    <button class="key" disabled id="forward" onclick="k('forward')">${PHONE_STEP_SECONDS}s »</button>
   </div>
   <div class="row">
     <div class="key" onclick="k('voldown')">音量 −</div>
@@ -507,6 +524,7 @@ function pollPairStatus(id){
 function k(a){
   post('/api/remote',{action:a},function(r){
     var s=document.getElementById('remoteStatus');
+    if(r&&r.msg){s.innerText=r.msg;return;}
     if(!(r&&r.ok)){s.innerText='失败：'+((r&&r.msg)||'未授权或已过期');return;}
     s.innerText='已发送：'+a;
     if(navigator.vibrate)navigator.vibrate(8);
@@ -516,6 +534,7 @@ function k(a){
 var statePoll=poller(2500,()=>'/api/state?token='+token,function(s,started){
   if(s.ok===false||s.remainingMs<=0){expire();return false;}
   if(Number.isFinite(s.remainingMs))validUntil=Math.min(validUntil,started+s.remainingMs);
+  ['rewind','forward'].forEach(a=>document.getElementById(a).disabled=s[a]!==true);
   if(s.screen)document.getElementById('hint').innerText=s.screen;
   if(!pairRequestId&&s.pairingStatus){
     document.getElementById('cfgStatus').innerText=s.pairingStatus;
@@ -553,4 +572,12 @@ internal class PairingRequestSession(private val session: NanoHTTPD.IHTTPSession
         failure?.let { throw it }
         files.putAll(bodyFiles)
     }
+}
+
+// Phone commands are independent of the physical media keys (30 seconds).
+private const val PHONE_STEP_SECONDS = 10L
+internal fun phoneDelta(action: String): Long? = when (action) {
+    "forward" -> PHONE_STEP_SECONDS * 1000
+    "rewind" -> -PHONE_STEP_SECONDS * 1000
+    else -> null
 }
