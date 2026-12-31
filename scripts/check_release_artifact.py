@@ -207,6 +207,44 @@ def check_r8(mapping_dir, definitions):
             "open_options_fields": sorted(fields), "jna_load": JNA_LOAD_SIGNATURE}
 
 
+def size_report(archive, baseline=None):
+    """ZIP payload bytes, excluding headers, alignment and signing overhead."""
+    def sizes(apk):
+        totals = {}
+        for entry in apk.infolist():
+            name = entry.filename
+            if entry.is_dir():
+                continue
+            if re.fullmatch(r"lib/[^/]+/[^/]+\.so", name):
+                group = "native/" + name.split("/")[1]
+            elif re.fullmatch(r"classes(?:\d+)?\.dex", name):
+                group = "dex"
+            elif name.startswith("assets/"):
+                group = "assets"
+            elif name.startswith("res/") or name == "resources.arsc":
+                group = "resources"
+            else:
+                continue
+            row = totals.setdefault(group, {"compressed": 0, "uncompressed": 0})
+            row["compressed"] += entry.compress_size
+            row["uncompressed"] += entry.file_size
+        return totals
+
+    current = sizes(archive)
+    delta = None
+    if baseline is not None:
+        with zipfile.ZipFile(baseline) as previous:
+            before = sizes(previous)
+        delta = {
+            group: {key: current.get(group, {}).get(key, 0) - before.get(group, {}).get(key, 0)
+                    for key in ("compressed", "uncompressed")}
+            for group in sorted(current.keys() | before.keys())
+        }
+    return {"bytes": current, "baseline": str(baseline) if baseline is not None else None,
+            "deltaBytes": delta,
+            "anime4kAssets": sorted(p for p in archive.namelist() if p.startswith("assets/anime4k/"))}
+
+
 def check(args):
     apk = args.apk
     require(apk.is_file(), f"Expected Release APK is missing: {apk}")
@@ -245,6 +283,7 @@ def check(args):
     with zipfile.ZipFile(apk) as archive:
         require(archive.testzip() is None, "Corrupt APK ZIP entry")
         entries = archive.namelist()
+        sizes = size_report(archive, args.baseline_apk)
         require(len(entries) == len(set(entries)), "Duplicate APK ZIP paths")
         for entry in entries:
             if entry.endswith(".so"):
@@ -288,6 +327,7 @@ def check(args):
             "versionName": args.expected_version_name, "versionCode": args.expected_version_code,
             "tag": tag or None, "debuggable": False,
             "native": {abi: sorted(libs) for abi, libs in sorted(inventory.items())},
+            "sizeReport": sizes,
             "r8": r8, "sha256": digest,
             "certificate_sha256": certs[0].lower() if certs else None,
             "signature": "verified" if certs else "asserted unsigned"}
@@ -301,6 +341,7 @@ def main():
     parser.add_argument("--expected-version-code", required=True, type=int)
     parser.add_argument("--tag", default="")
     parser.add_argument("--build-tools", type=Path)
+    parser.add_argument("--baseline-apk", type=Path, help="Optional previous APK for signed byte deltas")
     parser.add_argument("--report", required=True, type=Path)
     args = parser.parse_args()
     try:
