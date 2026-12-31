@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 object PlaybackCache {
     private const val DEFAULT_LIMIT = 512L * 1024L * 1024L
     private const val DAY_MS = 24L * 60L * 60L * 1000L
+    private val readers = CacheReaders(this)
     private val sensitiveParams = setOf("api_key", "apikey", "token", "access_token", "authorization", "auth", "x-emby-token")
     private data class OpenCache(val cache: SimpleCache, val database: StandaloneDatabaseProvider)
     private var instance: OpenCache? = null
@@ -41,6 +42,7 @@ object PlaybackCache {
         val normalized = bytes.coerceAtLeast(0L)
         synchronized(this) {
             if (limitBytes == normalized) return
+            check(readers.idle())
             releaseLocked()
             limitBytes = normalized
         }
@@ -87,7 +89,7 @@ object PlaybackCache {
         open.database.close()
     }
 
-    fun dataSourceFactory(context: Context, upstream: androidx.media3.datasource.DataSource.Factory): CacheDataSource.Factory? =
+    fun dataSourceFactory(context: Context, upstream: androidx.media3.datasource.DataSource.Factory): androidx.media3.datasource.DataSource.Factory? =
         runCatching {
             val cache = get(context) ?: return null
             CacheDataSource.Factory()
@@ -95,12 +97,13 @@ object PlaybackCache {
                 .setUpstreamDataSourceFactory(upstream)
                 .setCacheKeyFactory(CacheKeyFactory { spec -> safeKey(spec) })
                 .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                .let(readers::protect)
         }.getOrNull()
 
     fun spaceBytes(context: Context): Long = PlaybackCacheStorage(cacheDirectory(context), this).spaceBytes()
 
     fun clear(context: Context): Result<Unit> = PlaybackCacheStorage(cacheDirectory(context), this).clear(
-        release = ::releaseLocked,
+        release = { check(readers.idle()); releaseLocked() },
         delete = { directory ->
             val database = StandaloneDatabaseProvider(context.applicationContext)
             try { SimpleCache.delete(directory, database) } finally { database.close() }
@@ -110,6 +113,7 @@ object PlaybackCache {
     suspend fun autoTrim(context: Context, force: Boolean = false): Result<Unit> = withContext(Dispatchers.IO) {
         synchronized(this@PlaybackCache) {
             runCatching {
+                if (!readers.idle()) return@runCatching
                 initialize(context)
                 val now = System.currentTimeMillis()
                 if (!force && now - (AppRuntime.prefs?.playbackCacheLastTrimAt ?: 0L) < DAY_MS) return@runCatching

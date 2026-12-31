@@ -1,9 +1,22 @@
 package com.lumina.tv
 
-import com.lumina.tv.data.trimPlaybackSpans
+import com.lumina.tv.data.*
 
 internal object PlaybackCacheTrimChecks {
     fun run() {
+        val readers = CacheReaders(Any())
+        readers.acquire()
+        readers.acquire()
+        readers.release()
+        check(!readers.idle())
+        readers.release()
+        check(readers.idle())
+        var free = 0L
+        trimRegenerable({ free }, { free += 512 * MIB }, { error("Recovered") })
+        trimRegenerable({ free }, { error("Enough space") }, { error("Enough space") })
+        var order = ""
+        trimRegenerable({ 0L }, { order += "preview" }, { order += "image" })
+        check(order == "previewimage")
         val reads = IntArray(10_000)
         val removed = mutableListOf<Int>()
         trimPlaybackSpans(reads.indices.reversed().asSequence(), now = 10_000, maxAge = 1_000, limit = 1_000,

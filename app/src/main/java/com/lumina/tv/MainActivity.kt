@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import coil.imageLoader
+import com.lumina.tv.data.trimLowStorage
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
@@ -112,6 +113,7 @@ class MainActivity : ComponentActivity() {
                 PlaybackCache.initialize(applicationContext)
                 AppRuntime.restore()
                 lifecycleScope.launch(Dispatchers.IO) {
+                    applicationContext.trimLowStorage()
                     PlaybackCache.autoTrim(applicationContext)
                 }
             } catch (failure: Throwable) {

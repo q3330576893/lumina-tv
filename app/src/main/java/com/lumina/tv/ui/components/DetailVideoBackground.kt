@@ -257,7 +257,7 @@ private fun DetailVideoPlayback(
                                     cachedBytesRead.addAndGet(cachedBytes)
                                 }
                                 override fun onCacheIgnored(reason: Int) = Unit
-                            })
+                            }).let(PreviewVideoCache.readers::protect)
                     } else upstream
                     val media = MediaItem.Builder().setUri(url)
                     if (stage == "hls") media.setMimeType(MimeTypes.APPLICATION_M3U8)

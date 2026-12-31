@@ -23,6 +23,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.unit.dp
 import com.lumina.tv.AppRuntime
 import com.lumina.tv.data.PLAYBACK_CACHE_OPTIONS
+import coil.imageLoader
+import com.lumina.tv.data.MIB
+import com.lumina.tv.data.PreviewVideoCache
+import com.lumina.tv.data.trimLowStorage
 import com.lumina.tv.data.PlaybackCache
 import com.lumina.tv.ui.theme.TextSub
 import com.lumina.tv.ui.theme.ThemeRuntime
@@ -36,6 +40,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
 @Composable
 fun SettingsPlayback(
     firstFocusRequester: FocusRequester,
@@ -53,6 +58,8 @@ fun SettingsPlayback(
     var bitrate by remember { mutableStateOf(prefs?.maxStreamingBitrate ?: 120_000_000L) }
     var cacheBytes by remember { mutableStateOf(prefs?.playbackCacheBytes ?: 512L * 1024L * 1024L) }
     var cacheUsed by remember { mutableStateOf<Long?>(null) }
+    var imageUsage by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    var previewUsed by remember { mutableStateOf<Long?>(null) }
     var cacheMaintenanceBusy by remember { mutableStateOf(false) }
     var cacheMaintenanceError by remember { mutableStateOf<String?>(null) }
     val cacheMaintenanceMutex = remember { Mutex() }
@@ -64,7 +71,7 @@ fun SettingsPlayback(
             cacheMaintenanceBusy = true
             cacheMaintenanceError = null
             try {
-                val (succeeded, usage) = withContext(Dispatchers.IO) {
+                val (succeeded, usage, extra) = withContext(Dispatchers.IO) {
                     val succeeded = try {
                         operation()
                         true
@@ -73,9 +80,13 @@ fun SettingsPlayback(
                     } catch (_: Exception) {
                         false
                     }
-                    succeeded to runCatching { PlaybackCache.spaceBytes(context) }
+                    Triple(succeeded, runCatching { PlaybackCache.spaceBytes(context) },
+                        runCatching { context.imageLoader.diskCache?.let { it.size to it.maxSize } }.getOrNull() to
+                            runCatching { PreviewVideoCache.get(context).cacheSpace }.getOrNull())
                 }
                 cacheUsed = usage.getOrNull()
+                imageUsage = extra.first
+                previewUsed = extra.second
                 cacheMaintenanceError = when {
                     !succeeded -> "缓存维护失败，请重试"
                     usage.isFailure -> "无法读取缓存占用，请重试"
@@ -88,7 +99,7 @@ fun SettingsPlayback(
     }
 
     LaunchedEffect(context) {
-        maintainCache { PlaybackCache.autoTrim(context).getOrThrow() }
+        maintainCache { context.trimLowStorage(); PlaybackCache.autoTrim(context).getOrThrow() }
     }
 
     val rowKeys = remember {
@@ -96,6 +107,7 @@ fun SettingsPlayback(
             "playback:defaultSpeed", "playback:autoNextEpisode", "playback:globalIntroSeconds",
             "playback:endCreditsSkipSeconds", "playback:maxStreamingBitrate", "playback:playbackCacheBytes",
             "playback:clearCache", "playback:forceTranscode", "playback:preferredAudioLanguage",
+            "playback:clearPreview", "playback:clearImages",
         )
     }
     val requesters = remember {
@@ -156,8 +168,8 @@ fun SettingsPlayback(
                         }
                     }
                 }, requesters.getValue(rowKeys[5]), railRequester, { onFocused(it) }, upRequester = requesters.getValue(rowKeys[4]), downRequester = requesters.getValue(rowKeys[6]))
-                val usageText = cacheUsed?.let { "已用 ${it / (1024L * 1024L)} MB" } ?: "占用未知"
-                val limitText = if (cacheBytes > 0L) "上限 ${cacheBytes / (1024L * 1024L)} MB" else "缓存已关闭"
+                val usageText = cacheUsed?.let { "已用 ${it / MIB} MiB" } ?: "占用未知"
+                val limitText = if (cacheBytes > 0L) "上限 ${cacheBytes / MIB} MiB" else "缓存已关闭"
                 val cacheDescription = "$usageText / $limitText · 每天自动清理" +
                     cacheMaintenanceError?.let { " · $it" }.orEmpty()
                 ActionRow("playback:clearCache", "播放缓存", cacheDescription, if (cacheMaintenanceBusy) "处理中" else "清空", {
@@ -170,7 +182,22 @@ fun SettingsPlayback(
                 }, requesters.getValue(rowKeys[7]), railRequester, { onFocused(it) }, upRequester = requesters.getValue(rowKeys[6]), downRequester = requesters.getValue(rowKeys[8]))
                 ChoiceRow("playback:preferredAudioLanguage", "首选音轨语言", "新影片默认语言；按片手动选择优先", languageOptions, preferredAudioLanguage, { key ->
                     preferredAudioLanguage = key; prefs?.preferredAudioLanguage = key
-                }, requesters.getValue(rowKeys[8]), railRequester, { onFocused(it) }, upRequester = requesters.getValue(rowKeys[7]), downRequester = requesters.getValue(rowKeys[8]), showDivider = false)
+                }, requesters.getValue(rowKeys[8]), railRequester, { onFocused(it) }, upRequester = requesters.getValue(rowKeys[7]), downRequester = requesters.getValue(rowKeys[9]))
+                fun description(used: Long?, limit: Long) =
+                    (used?.let { "已用 ${it / MIB} MiB" } ?: "占用未知") + " / 上限 ${limit / MIB} MiB" +
+                        cacheMaintenanceError?.let { " · $it" }.orEmpty()
+                ActionRow(rowKeys[9], "预览缓存", description(previewUsed, PreviewVideoCache.MAX_CACHE_BYTES),
+                    if (cacheMaintenanceBusy) "处理中" else "清空", {
+                        if (!cacheMaintenanceBusy) scope.launch { maintainCache { PreviewVideoCache.clear(context) } }
+                    }, requesters.getValue(rowKeys[9]), railRequester, onFocused,
+                    upRequester = requesters.getValue(rowKeys[8]), downRequester = requesters.getValue(rowKeys[10]))
+                ActionRow(rowKeys[10], "图片缓存", imageUsage?.let { description(it.first, it.second) } ?: "占用未知",
+                    if (cacheMaintenanceBusy) "处理中" else "清空", {
+                        if (!cacheMaintenanceBusy) scope.launch {
+                            maintainCache { checkNotNull(context.imageLoader.diskCache).clear() }
+                        }
+                    }, requesters.getValue(rowKeys[10]), railRequester, onFocused,
+                    upRequester = requesters.getValue(rowKeys[9]), downRequester = requesters.getValue(rowKeys[10]), showDivider = false)
             }
         }
         item { Spacer(Modifier.height(1.dp)) }
