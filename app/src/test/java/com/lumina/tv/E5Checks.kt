@@ -7,6 +7,8 @@ import com.lumina.tv.data.episodeSourceAvailability
 import com.lumina.tv.data.probeEpisodeSource
 import com.lumina.tv.data.probeMediaSources
 import com.lumina.tv.data.resolvePlayableItem
+import com.lumina.tv.ui.screens.settings.SettingsCategory
+import com.lumina.tv.ui.screens.settings.SettingsRestore
 import com.lumina.tv.ui.screens.accountFocusTargets
 import com.lumina.tv.ui.screens.accountRequesterKeys
 import com.lumina.tv.ui.screens.beginSeasonEpisodeLoad
@@ -130,6 +132,16 @@ object E5Checks {
     }
 
     private fun accountFocus() {
+        val restore = SettingsRestore()
+        restore.servers = listOf("http://one", "http://two")
+        check(restore.index(SettingsCategory.Account, "account:delete:http://two", 7) == 4)
+        restore.servers = listOf("http://two")
+        check(restore.index(SettingsCategory.Account, "account:edit:http://two", 6) == 3)
+        check(restore.index(SettingsCategory.Account, "account:switch:http://one", 6) == null)
+        restore.homeViews = listOf("two", "one")
+        check(restore.index(SettingsCategory.Home, "one", 3) == null)
+        check(restore.index(SettingsCategory.Home, "one", 6) == 3)
+        check(restore.index(SettingsCategory.Home, "gone", 6) == null)
         for (urls in listOf(emptyList(), listOf("one"), listOf("one", "two"))) {
             val keys = accountRequesterKeys(urls).toSet()
             val graph = accountFocusTargets(urls)

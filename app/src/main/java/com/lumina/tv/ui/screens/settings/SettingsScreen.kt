@@ -43,7 +43,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -69,13 +73,12 @@ import dev.chrisbanes.haze.hazeSource
 import com.lumina.tv.ui.theme.glass.LocalGlassBackdrop
 import com.lumina.tv.ui.theme.glass.liquidGlass
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 private object SettingsFocusMemory {
     var category: SettingsCategory = SettingsCategory.Appearance
     val rowKeys = mutableMapOf<SettingsCategory, String>()
-    val rowIndices = mutableMapOf<String, Int>()
-    val rowScrollOffsets = mutableMapOf<String, Int>()
+
 }
 
 @Suppress("UNUSED_PARAMETER")
@@ -94,20 +97,19 @@ fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
     fun rememberRowFocus(category: SettingsCategory, key: String) {
         focusedRowKeys[category] = key
         SettingsFocusMemory.rowKeys[category] = key
-        val state = listStates.getValue(category)
-        SettingsFocusMemory.rowIndices[key] = state.firstVisibleItemIndex
-        SettingsFocusMemory.rowScrollOffsets[key] = state.firstVisibleItemScrollOffset
         focusEpoch++
     }
 
-    LaunchedEffect(Unit) {
-        delay(120)
-        if (focusedRowKeys[selectedCategory] == null) {
-            railRequester.requestTvFocus()
+    val restore = remember { SettingsRestore() }
+    val input = Modifier.onPreviewKeyEvent {
+        if (it.type == KeyEventType.KeyDown) restore.input++
+        false
+    }.pointerInput(restore) {
+        awaitPointerEventScope {
+            while (true) if (awaitPointerEvent().changes.any { it.pressed }) restore.input++
         }
     }
-
-    TvFocusBoundary(entry = contentFirstRequester, navigation = railRequester, modifier = Modifier.fillMaxSize()) {
+    TvFocusBoundary(entry = contentFirstRequester, navigation = railRequester, modifier = input.fillMaxSize()) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -156,6 +158,7 @@ fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
                         val direction = if (selectedCategory.ordinal >= previousCategory.ordinal) 1f else -1f
                         CompositionLocalProvider(
                             LocalSettingsFocusKeys provides focusRequesters,
+                            LocalSettingsRestore provides restore,
                             LocalSettingsListStates provides listStates,
                         ) {
                         AnimatedContent(
@@ -231,31 +234,37 @@ fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
 
     LaunchedEffect(selectedCategory) {
         val epochAtSwitch = focusEpoch
+        val inputAtSwitch = restore.input
+        fun current() = focusEpoch == epochAtSwitch && inputAtSwitch == restore.input
         delay(Motion.CATEGORY.toLong())
-        if (focusEpoch != epochAtSwitch) return@LaunchedEffect
+        if (!current()) return@LaunchedEffect
         val key = focusedRowKeys[selectedCategory]
         if (key == null) {
             railRequester.requestTvFocus()
             return@LaunchedEffect
         }
-        val index = SettingsFocusMemory.rowIndices[key] ?: 0
-        val scrollOffset = SettingsFocusMemory.rowScrollOffsets[key] ?: 0
-        if (focusEpoch != epochAtSwitch) return@LaunchedEffect
         val state = listStates.getValue(selectedCategory)
-        val scrolled = runCatching { state.scrollToItem(index, scrollOffset) }.isSuccess
-        if (!scrolled) {
-            if (focusEpoch == epochAtSwitch) railRequester.requestTvFocus()
-            return@LaunchedEffect
+        val restored = withTimeoutOrNull(500L) {
+            repeat(12) {
+                withFrameNanos { }
+                if (!current()) return@withTimeoutOrNull false
+                val index = restore.index(selectedCategory, key, state.layoutInfo.totalItemsCount)
+                    ?: return@repeat
+                if (state.layoutInfo.visibleItemsInfo.none { it.index == index }) {
+                    state.scrollToItem(index)
+                } else if (focusRequesters[key]?.requestTvFocus() == true) {
+                    return@withTimeoutOrNull true
+                }
+            }
+            false
         }
-        withFrameNanos { }
-        snapshotFlow {
-            focusEpoch != epochAtSwitch || state.layoutInfo.visibleItemsInfo.any { it.index == index }
-        }.first { it }
-        withFrameNanos { }
-        if (focusEpoch != epochAtSwitch) return@LaunchedEffect
-        val currentRequester = focusRequesters[key]
-        val restored = currentRequester != null && currentRequester.requestTvFocus(contentFirstRequester, railRequester)
-        if (!restored && focusEpoch == epochAtSwitch) railRequester.requestTvFocus()
+        if (restored != true && current()) {
+            withTimeoutOrNull(250L) {
+                if (state.layoutInfo.totalItemsCount > 0) state.scrollToItem(0)
+                withFrameNanos { }
+            }
+            if (current()) contentFirstRequester.requestTvFocus(railRequester)
+        }
     }
 }
 
@@ -298,5 +307,35 @@ private fun SettingsCategoryRail(
                 }
             }
         }
+    }
+}
+
+internal val LocalSettingsRestore = staticCompositionLocalOf { SettingsRestore() }
+
+internal class SettingsRestore {
+    var input = 0L
+    var homeViews = emptyList<String>()
+    var servers = emptyList<String>()
+
+    fun index(category: SettingsCategory, key: String, total: Int): Int? {
+        val target = when (category) {
+            SettingsCategory.Home -> when (key) {
+                "home:hero" -> 1
+                "home:show-all", "home:hide-all" -> 2 + homeViews.size.coerceAtLeast(1)
+                else -> 2 + (homeViews.indexOf(key).takeIf { it >= 0 } ?: return null)
+            }
+            SettingsCategory.Account -> when {
+                key == "account:current-edit" -> 1
+                key.startsWith("account:switch:") || key.startsWith("account:edit:") || key.startsWith("account:delete:") -> {
+                    val server = servers.indexOf(key.substringAfter(':').substringAfter(':'))
+                    if (server < 0) return null
+                    3 + server
+                }
+                else -> 3 + servers.size.coerceAtLeast(1)
+            }
+            SettingsCategory.Subtitles -> 2
+            else -> 1
+        }
+        return target.takeIf { it in 0 until total }
     }
 }

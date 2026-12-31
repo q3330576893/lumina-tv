@@ -59,6 +59,8 @@ fun SettingsHome(
 ) {
     val prefs = AppRuntime.prefs
     val views = LibraryCache.home?.views.orEmpty()
+    val restore = LocalSettingsRestore.current
+    androidx.compose.runtime.SideEffect { restore.homeViews = views.map(LibraryView::id) }
     val client = AppRuntime.client
     val revision = LibraryCache.userDataRevision
     val accountScope = client?.let { com.lumina.tv.data.identityScope(it.baseUrl, it.userId) }

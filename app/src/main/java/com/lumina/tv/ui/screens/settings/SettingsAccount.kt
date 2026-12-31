@@ -90,6 +90,8 @@ fun SettingsAccount(
     val session = AppRuntime.session
     val displayServerName = AppRuntime.serverDisplayName ?: prefs?.serverName
     val savedServerUrls = savedServers.map { it.second }
+    val restore = LocalSettingsRestore.current
+    androidx.compose.runtime.SideEffect { restore.servers = savedServerUrls }
     val focusTargets = accountFocusTargets(savedServerUrls, canRecoverProgress)
     val rowKeys = accountRequesterKeys(savedServerUrls, canRecoverProgress)
     val requesterCache = remember(firstFocusRequester) {
@@ -98,8 +100,7 @@ fun SettingsAccount(
     val requesters = rowKeys.associateWith { key -> requesterCache.getOrPut(key) { FocusRequester() } }
     val listState = settingsListState(SettingsCategory.Account)
     var pendingFocusKey by remember { mutableStateOf<String?>(null) }
-    var focusedAccountKey by remember { mutableStateOf<String?>(null) }
-    val accountOnFocused: (String) -> Unit = { focusedAccountKey = it; onFocused(it) }
+    val accountOnFocused = onFocused
     val groupShape = RoundedCornerShape(SettingsTokens.GroupCorner)
 
     fun editAccount(owner: Session?, persist: () -> Boolean, finished: (Boolean, List<Pair<String, String>>) -> Unit) {
@@ -123,18 +124,22 @@ fun SettingsAccount(
 
     LaunchedEffect(pendingFocusKey, savedServerUrls) {
         val target = pendingFocusKey ?: return@LaunchedEffect
-        val serverIndex = savedServerUrls.indexOfFirst { target == "account:switch:$it" }
-        val itemIndex = if (serverIndex >= 0) 3 + serverIndex else 3 + savedServerUrls.size.coerceAtLeast(1)
-        listState.scrollToItem(itemIndex)
-        var restored = false
-        for (attempt in 0 until 3) {
-            withFrameNanos { }
-            requesters[target]?.requestTvFocus()
-            withFrameNanos { }
-            restored = focusedAccountKey == target
-            if (restored) break
+        val input = restore.input
+        val restored = kotlinx.coroutines.withTimeoutOrNull(500L) {
+            repeat(12) {
+                withFrameNanos { }
+                if (input != restore.input) return@withTimeoutOrNull false
+                val itemIndex = restore.index(SettingsCategory.Account, target, listState.layoutInfo.totalItemsCount)
+                    ?: return@repeat
+                if (listState.layoutInfo.visibleItemsInfo.none { it.index == itemIndex }) {
+                    listState.scrollToItem(itemIndex)
+                } else if (requesters[target]?.requestTvFocus() == true) {
+                    return@withTimeoutOrNull true
+                }
+            }
+            false
         }
-        if (!restored) firstFocusRequester.requestTvFocus()
+        if (restored != true && input == restore.input) firstFocusRequester.requestTvFocus(railRequester)
         pendingFocusKey = null
     }
 
