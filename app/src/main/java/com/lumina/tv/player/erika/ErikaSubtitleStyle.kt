@@ -1,5 +1,7 @@
 package com.lumina.tv.player.erika
 
+internal fun subtitleBackgroundArgb(enabled: Boolean): Int = if (enabled) 0x80000000.toInt() else 0
+
 // Match PlayerSurface's base fraction within Erika v0.3.9's pixel limits.
 internal fun erikaSubtitleFontSize(surfaceHeightPx: Int): Double =
     (surfaceHeightPx * 0.0533).coerceIn(8.0, 400.0)
@@ -17,6 +19,8 @@ internal data class ErikaSubtitleSettings(
 
 // The presenter applies the user's scale separately via set_subtitle_scale.
 internal class ErikaSubtitleStyle(settings: ErikaSubtitleSettings, height: Int) {
+    // ASS border style 3 uses the outline color for the text box.
+    val outlineColorRgba = if (settings.background) subtitleBackgroundArgb(true) ushr 24 else 0xff
     val primaryColorRgba = (settings.color shl 8) or (settings.color ushr 24)
     val fontSize = erikaSubtitleFontSize(height)
     val outlineWidth = if (settings.outline || settings.background) (height * 0.0022).coerceIn(1.5, 5.0) else 0.0

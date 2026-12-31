@@ -44,10 +44,10 @@ internal fun BoxScope.PlayerSurface(c: PlayerController) = with(c) {
                 setApplyEmbeddedStyles(false)
                 setApplyEmbeddedFontSizes(false)
                 setFractionalTextSize(0.0533f * subScale.coerceIn(0.5f, 3f))
-                setBackgroundColor(if (subtitleBg) android.graphics.Color.argb(128, 0, 0, 0) else android.graphics.Color.TRANSPARENT)
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 setStyle(androidx.media3.ui.CaptionStyleCompat(
                     subtitleColor,
-                    android.graphics.Color.TRANSPARENT,
+                    com.lumina.tv.player.erika.subtitleBackgroundArgb(subtitleBg),
                     android.graphics.Color.TRANSPARENT,
                     if (subtitleOutline) androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE else androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE,
                     if (subtitleOutline) android.graphics.Color.BLACK else android.graphics.Color.TRANSPARENT,

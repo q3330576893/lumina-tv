@@ -407,7 +407,7 @@ class ErikaEngine(context: Context) {
         val metrics = subtitleSettings.forSurface(surfaceHeight) ?: return true
         val style = ErikaNative.SubtitleStyle().apply {
             primary_color_rgba = metrics.primaryColorRgba
-            outline_color_rgba = 0x000000ff
+            outline_color_rgba = metrics.outlineColorRgba
             font_size = metrics.fontSize
             outline_width = metrics.outlineWidth
             scale_x_percent = 100.0

@@ -46,7 +46,7 @@ fun SubtitlePreviewCard(
     ) {
         Box(
             Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding)
-                .then(if (bg) Modifier.background(Color.Black.copy(alpha = 0.58f), RoundedCornerShape(3.dp)).padding(horizontal = 8.dp, vertical = 2.dp) else Modifier),
+                .then(if (bg) Modifier.background(Color(com.lumina.tv.player.erika.subtitleBackgroundArgb(bg)), RoundedCornerShape(3.dp)).padding(horizontal = 8.dp, vertical = 2.dp) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             val previewText = "这是字幕样式的实时预览效果"
