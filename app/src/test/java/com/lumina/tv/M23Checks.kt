@@ -29,12 +29,13 @@ object M23Checks {
             batchRequests()
             heroWindowAndPublication()
             latestCircuit()
+            latestRecovery()
             latestResults()
             newestHomeSnapshot()
             cancellationClosesSocket()
             sourceAndImageChecks()
         }
-        println("M23 PASS: batch=50/50/23 fresh HTTP; hero=3 ids/1 write; fallback<=6; Latest retry=1/account reset; socket cancellation; placeholders=16; layout image sizes; Splash first-frame+250ms")
+        println("M23 PASS: batch=50/50/23 fresh HTTP; hero=3 ids/1 write; fallback<=6; Latest retry=1/account, cooldown + single probe; socket cancellation; placeholders=16; layout image sizes; Splash first-frame+250ms")
     }
 
     private data class RecordedRequest(val path: String, val params: Map<String, String>)
@@ -236,6 +237,56 @@ object M23Checks {
         started.await()
         cancelled.cancelAndJoin()
         check(cancelledWrites == 0)
+    }
+
+    private suspend fun latestRecovery() = coroutineScope {
+        var now = 0L
+        val circuit = LatestEndpointCircuit(100) { now }
+        suspend fun fail() {
+            var called = false
+            check(circuit.request<String> { called = true; throw EmbyException("offline", 503) } == null)
+            check(called)
+        }
+        val pending = CompletableDeferred<String>()
+        val first = async(start = CoroutineStart.UNDISPATCHED) { circuit.request { pending.await() } }
+        check(circuit.request { "parent-b" } == "parent-b")
+        pending.complete("parent-a")
+        check(first.await() == "parent-a")
+        fail()
+        check(circuit.request { "A" } == "A")
+        fail()
+        val held = CompletableDeferred<Unit>()
+        val lastSlot = async(start = CoroutineStart.UNDISPATCHED) {
+            circuit.request<String> {
+                held.await()
+                throw EmbyException("offline", 500)
+            }
+        }
+        check(circuit.request<String> { error("no failure slot") } == null)
+        held.complete(Unit)
+        check(lastSlot.await() == null)
+        now = 99
+        check(circuit.request<String> { error("cooldown") } == null)
+        check(LatestEndpointCircuit().request { "other account" } == "other account")
+        now++
+        val release = CompletableDeferred<Unit>()
+        val probe = async(start = CoroutineStart.UNDISPATCHED) { circuit.request { release.await(); "B" } }
+        List(10) { async { check(circuit.request<String> { error("duplicate probe") } == null) } }.awaitAll()
+        release.complete(Unit)
+        check(probe.await() == "B")
+        fail()
+        check(circuit.request { "C" } == "C")
+        fail(); fail()
+        now += 100
+        fail()
+        check(circuit.request<String> { error("failed probe must reopen") } == null)
+        now += 100
+        val cancelled = launch(start = CoroutineStart.UNDISPATCHED) { circuit.request<Unit> { awaitCancellation() } }
+        check(cancelled.isActive)
+        cancelled.cancelAndJoin()
+        check(circuit.request<String> { error("cancelled probe must reopen") } == null)
+        now += 100
+        check(circuit.request { "recovered" } == "recovered")
     }
 
     private suspend fun latestCircuit() {

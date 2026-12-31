@@ -55,6 +55,8 @@ object B16Checks {
             }
         }
         withTimeout(45_000L) {
+            // Cold HTTP fixture setup can block runBlocking past both the 20ms and 500ms deadlines.
+            verify("W1 nested timeout and successful null") { budgetOwnership() }
             // Exercise the real 20s and 8s budgets in parallel.
             val playback = async { verify("W1 PlaybackInfo deadline") { deadline() } }
             val first = async { verify("W1 search first page deadline") { deadline(0) } }
@@ -65,7 +67,6 @@ object B16Checks {
                     verify("W1 caller deadline during Retry-After (startIndex=$startIndex)") { callerTimeout(startIndex) }
                 }
             }
-            verify("W1 nested timeout and successful null") { budgetOwnership() }
             verify("W17 three exports and stale load keys") { diagnosticOwnership() }
             verify("W-B3 user flag thrown and returned failures") { userFlagFailures() }
             verify("W-B3 user flag cancellation rollback") { userFlagCancellation() }
