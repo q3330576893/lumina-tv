@@ -178,7 +178,7 @@ object B16Checks {
 
         var cleanup = false
         check(!finishPlaybackLoadFailure(EmbyException("retired request"), { false },
-            { cleanup = true }, { cleanup = true }, { cleanup = true }))
+            { cleanup = true }, { cleanup = true }, ::sampleString, { cleanup = true }))
         check(!cleanup)
     }
 
@@ -429,7 +429,7 @@ object B16Checks {
                 try {
                     fixture.negotiate("rate-limited")
                 } catch (e: Exception) {
-                    finishPlaybackLoadFailure(e, { true }, { loading = it }, { targetPresent = false }) {
+                    finishPlaybackLoadFailure(e, { true }, { loading = it }, { targetPresent = false }, ::sampleString) {
                         failure = e
                         playerError = it
                     }
@@ -437,7 +437,7 @@ object B16Checks {
             } else {
                 runSearchPageRequest(onFailure = { e ->
                     failure = e
-                    if (startIndex == 0) searchError = searchFailureMessage(e) else appendError = searchFailureMessage(e)
+                    if (startIndex == 0) searchError = searchFailureMessage(e, ::sampleString) else appendError = searchFailureMessage(e, ::sampleString)
                 }, onFinished = { loading = false }) {
                     val page = fixture.client.getItems(searchTerm = "B16", startIndex = startIndex,
                         requestTimeoutSeconds = SEARCH_REQUEST_TIMEOUT_SECONDS)

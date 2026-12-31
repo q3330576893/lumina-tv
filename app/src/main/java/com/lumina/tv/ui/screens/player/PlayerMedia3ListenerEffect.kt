@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.R
 import com.lumina.tv.diag.collectThrowableCauses
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -91,7 +92,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     playbackStatusNotice = null
                     failurePhase = "认证"
                     updateStalled(false)
-                    reportError("登录已失效，请重新登录")
+                    reportError(context.getString(R.string.login_expired))
                     exo?.pause()
                     PageLog.add("playbackRecovery route=authentication action=terminal no-transcode")
                     return
@@ -117,7 +118,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                         recordPathFailure(PlaybackFailureReason.DECODING, err.errorCodeName)
                         if (!retryAlternateSource(sessionGeneration, err.errorCodeName, PlaybackFailureReason.DECODING)) {
                             updateStalled(false)
-                            reportError("视频解码失败，请更换内核或片源")
+                            reportError(context.getString(R.string.player_decode_failed))
                         }
                         return
                     }
@@ -140,7 +141,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                             requestAutomaticReload(sessionGeneration, "media3-unknown:${err.errorCodeName}")
                         } else {
                             updateStalled(false)
-                            reportError("播放失败原因未明，请导出诊断后重试或更换片源")
+                            reportError(context.getString(R.string.player_unknown))
                         }
                         return
                     }
@@ -185,12 +186,12 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                             .orEmpty().substringBefore(';').trim().lowercase()
                         if (isDefinitelyNonMediaResponse(contentType)) {
                             val typeLabel = when {
-                                contentType.startsWith("image/") -> "图片"
-                                contentType.startsWith("text/") -> "网页或文本"
-                                else -> "非视频内容（$contentType）"
+                                contentType.startsWith("image/") -> context.getString(R.string.player_image)
+                                contentType.startsWith("text/") -> context.getString(R.string.player_text)
+                                else -> context.getString(R.string.player_non_video, contentType)
                             }
                             failurePhase = "直链校验"
-                            reportError("片源直链失效：服务器返回了$typeLabel（网盘链接可能已过期）")
+                            reportError(context.getString(R.string.player_link, typeLabel))
                             rangeProbeDiagnostics.put("nonVideoResponse", true)
                             loadDetails.lastPlaybackErrorJson = JSONObject(loadDetails.lastPlaybackErrorJson.orEmpty())
                                 .put("contentType", contentType)
@@ -205,12 +206,12 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     }
                 } else if (nonVideoResponse) {
                     val typeLabel = when {
-                        probeContentType.startsWith("image/") -> "图片"
-                        probeContentType.startsWith("text/") -> "网页或文本"
-                        else -> "非视频内容（$probeContentType）"
+                        probeContentType.startsWith("image/") -> context.getString(R.string.player_image)
+                        probeContentType.startsWith("text/") -> context.getString(R.string.player_text)
+                        else -> context.getString(R.string.player_non_video, probeContentType)
                     }
                     failurePhase = "直链校验"
-                    reportError("片源直链失效：服务器返回了$typeLabel（网盘链接可能已过期）")
+                    reportError(context.getString(R.string.player_link, typeLabel))
                     rangeProbeDiagnostics.put("nonVideoResponse", true)
                     loadDetails.lastPlaybackErrorJson = JSONObject(loadDetails.lastPlaybackErrorJson.orEmpty())
                         .put("contentType", probeContentType)
@@ -225,7 +226,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                         val status = collectThrowableCauses(err).frames
                             .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
                             .firstOrNull()?.responseCode
-                        reportError("当前片源不可用${status?.let { "（HTTP $it）" }.orEmpty()}，请选择其他版本")
+                        reportError(context.getString(R.string.player_status, status?.let { "（HTTP $it）" }.orEmpty()))
                         PageLog.add("playbackRecovery route=source-gone action=terminal sourceFallback=unavailable")
                     }
                 } else if (errorRoute == PlaybackErrorRoute.AUDIO_OUTPUT) {
@@ -257,7 +258,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     updateStalled(false)
                     playbackStatusNotice = null
                     failurePhase = "网络"
-                    reportError("媒体服务器暂时不可用，请稍后重试")
+                    reportError(context.getString(R.string.player_server))
                     PageLog.add("playbackRecovery route=network-retry action=terminal retryLimit=2 retryAfterWithinBudget=${networkRetryDelay != null}")
                 } else if (errorRoute == PlaybackErrorRoute.PERMISSION_DENIED) {
                     updateStalled(false)
@@ -286,17 +287,17 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     requestAutomaticReload(sessionGeneration, "media3:${err.errorCodeName}")
                 } else if (containerUnsupported && currentIsHls) {
                     updateStalled(false)
-                    reportError("该片源无法播放（转码流与直连都失败）")
+                    reportError(context.getString(R.string.player_unplayable))
                     engineSwitchTrace.add("container-terminal:hls:${err.errorCodeName}")
                 } else if (containerUnsupported) {
                     recoverUnsupportedContainer(err.errorCodeName, sessionGeneration)
                 } else if (!degraded) {
                     degraded = true
                     reloadForceTranscode = true
-                    reportError("直连失败，自动切换转码…")
+                    reportError(context.getString(R.string.player_direct_failed))
                     requestAutomaticReload(sessionGeneration, "media3:${err.errorCodeName}")
                 } else if (!rebuildRetry && !containerUnsupported) {
-                    reportError("媒体服务器转码流失败，重试转码路径…")
+                    reportError(context.getString(R.string.player_retry_transcode))
                     reloadForceTranscode = true
                     engineSwitchTrace.add("server-transcode-retry:${err.errorCodeName}")
                     val generation = sessionGeneration
@@ -318,7 +319,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                     reportError(buildString {
                         append("URL=").append(playbackUrlPath).append("\n")
                         append("${failurePhase}阶段失败：")
-                        append("播放失败：${err.errorCodeName}")
+                        append(context.getString(R.string.player_error_code, err.errorCodeName))
                         if (playbackSource?.streams?.firstOrNull { it.type == "Video" }?.let {
                                 it.videoRangeType.orEmpty().contains("DOVI", true) || it.dvProfile != null
                             } == true) {

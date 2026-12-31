@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.R
 import android.os.Build
 import android.view.Surface
 import android.view.SurfaceView
@@ -118,7 +119,7 @@ internal fun PlayerController.finishFirstFrameRecovery(reason: String) {
     playbackStatusNotice = null
     failurePhase = "首帧"
     PageLog.add("firstFrameGuard action=terminal reason=$reason attempts=${recoveryBudget.attempts}")
-    reportError("视频未能输出画面，请重试、更换片源或退出播放")
+    reportError(context.getString(R.string.player_no_frame))
 }
 
 

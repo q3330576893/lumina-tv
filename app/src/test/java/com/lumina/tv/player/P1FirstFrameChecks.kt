@@ -101,7 +101,8 @@ object P1FirstFrameChecks {
         check("firstFrameRecoveryTried" !in screen)
         check("firstFrameRecovery.videoFailure(sessionGeneration)" in screen)
         check("firstFrameRecovery.ownsRecovery || recovering" in screen)
-        check("请重试、更换片源或退出播放" in screen)
+        check("R.string.player_no_frame" in screen)
+        check("请重试、更换片源或退出播放" in com.lumina.tv.sampleString(com.lumina.tv.R.string.player_no_frame))
         println("P1FirstFrameChecks PASS: five stages; 26.002s convergence; two READY rounds; late/absent Surface; audio exclusion; VIDEO init; shared ceiling; stale load/seek frames")
     }
 }

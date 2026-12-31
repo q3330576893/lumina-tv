@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.R
 import com.lumina.tv.data.PlaybackStartIntent
 import com.lumina.tv.data.playbackReloadIntent
 import com.lumina.tv.player.CERTIFICATE_ERROR_MESSAGE
@@ -117,7 +118,7 @@ internal fun PlayerController.recoverAutomatically(
         exo?.pause()
         updateStalled(false)
         playbackStatusNotice = null
-        reportError("自动恢复次数已用完，请重试或更换片源、音轨")
+        reportError(context.getString(R.string.player_no_attempts))
         return
     }
     audioRecoveryJob = launchLoadWork launch@ {
@@ -141,7 +142,7 @@ internal fun PlayerController.recoverAutomatically(
             audioRecoveryJob = null
             playbackStatusNotice = null
             if (error == null) {
-                reportError("播放恢复未获准，请重试")
+                reportError(context.getString(R.string.player_denied))
             } else {
                 PageLog.add("automaticRecovery rejected reason=$reason cause=budget")
             }
@@ -428,7 +429,7 @@ internal fun PlayerController.requestWatchdogRecovery(reason: WatchdogReason) {
                 transcodeFallbackTried = false
             } else {
                 updateStalled(false)
-                reportError("当前播放路径恢复失败，请重试或更换内核、片源")
+                reportError(context.getString(R.string.player_path_failed))
                 return@recoverAutomatically
             }
         }

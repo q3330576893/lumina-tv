@@ -166,7 +166,8 @@ object UChecks {
         check(refreshPairingAdvertisement(second, box, PAIRING_TOKEN_TTL_MS, force = true) { "new" }?.url?.endsWith("token=new") == true)
         val login = source("ui/screens/LoginScreen.kt")
         check("repeatOnLifecycle(Lifecycle.State.RESUMED)" in login && "AppRuntime.refreshPairingUrl(context)" in login)
-        check("复制地址" in login && "手动输入" in login)
+        check("R.string.login_copy" in login && "R.string.login_manual" in login)
+        check(sampleString(R.string.login_copy) == "复制地址" && sampleString(R.string.login_manual) == "手动输入")
         println("B14 PASS U1: pairing token expiry, IP/port/listener refresh, manual fallback and authorized URL")
     }
 

@@ -100,8 +100,15 @@ object M15Checks {
         listOf("heightIn(min = 32.dp)", "widthIn(min = 54.dp)", "corner = 16.dp", "scaleTo = 1f",
             "padding(horizontal = 12.dp, vertical = 7.dp)", "activeBorder = if (active) Accent.copy(alpha = 0.55f) else null",
             "color = if (active) Accent else TextMain").forEach { check(it in chip) { "Chip contract missing: $it" } }
-        check("listOf(\"全部\", \"电影\", \"剧集\")" in search && "FilterChip(label, typeFilter == index)" in search)
-        check("FilterChip(\"收藏\", favoritesOnly)" in search && "FilterChip(\"未看\", unwatchedOnly)" in search)
+        check("listOf(context.getString(R.string.search_all), context.getString(R.string.search_movies), context.getString(R.string.search_series))" in search)
+        check("FilterChip(label, typeFilter == index)" in search)
+        check("FilterChip(context.getString(R.string.search_favorites), favoritesOnly)" in search)
+        check("FilterChip(context.getString(R.string.search_unwatched), unwatchedOnly)" in search)
+        check(listOf(R.string.search_all, R.string.search_movies, R.string.search_series,
+            R.string.search_favorites, R.string.search_unwatched).map(::sampleString) == listOf("全部", "电影", "剧集", "收藏", "未看"))
+        val tabs = com.lumina.tv.ui.screens.player.PlayerMenuTab.entries
+        check(tabs.map { sampleString(it.label) } == listOf("字幕", "音轨", "更多"))
+        check("R.plurals.search_results" in search && "Loading more" !in search)
         check("FilterChip(entry.take(12), false," in search)
         println("M15-2 SOURCE PASS: type/favorites/unwatched/recent searches share FilterChip with unchanged geometry")
     }

@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.R
+import androidx.compose.ui.res.stringResource
 import com.lumina.tv.data.ImageSizes
 import com.lumina.tv.data.AccountContentState
 import com.lumina.tv.data.EmbyClient
@@ -110,7 +112,7 @@ internal const val SEARCH_REQUEST_TIMEOUT_SECONDS = 8
 internal data class LatestItemsState(
     val items: List<MediaItem> = emptyList(),
     val loading: Boolean = true,
-    val error: String? = null,
+    val error: Int? = null,
 )
 
 internal class LatestItemsLoader {
@@ -127,7 +129,7 @@ internal class LatestItemsLoader {
         if (sequence != requestSequence) return
         state = result.fold(
             onSuccess = { LatestItemsState(items = it, loading = false) },
-            onFailure = { state.copy(loading = false, error = "最近添加读取失败，请重试。") },
+            onFailure = { state.copy(loading = false, error = R.string.search_latest_failed) },
         )
     }
 
@@ -157,6 +159,8 @@ private fun AccountSearchScreen(
     onOpenDetail: (String) -> Unit,
     onBack: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun searchFailureMessage(error: Throwable) = com.lumina.tv.ui.screens.searchFailureMessage(error, context::getString)
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
     val inputFocus = remember { FocusRequester() }
@@ -265,7 +269,7 @@ private fun AccountSearchScreen(
     }
     LaunchedEffect(latestLoader, latestRetry) {
         latestLoader.load {
-            val currentClient = client ?: throw EmbyException("客户端未就绪")
+            val currentClient = client ?: throw EmbyException(context.getString(R.string.search_client))
             currentClient.getLatestResult(null, 12).getOrThrow()
         }
     }
@@ -303,7 +307,7 @@ private fun AccountSearchScreen(
         val currentClient = client ?: run {
             searched = true
             loading = false
-            searchError = "无法连接到媒体服务器：客户端未就绪"
+            searchError = context.getString(R.string.search_offline)
             return@LaunchedEffect
         }
         val filters = listOfNotNull(
@@ -422,9 +426,9 @@ private fun AccountSearchScreen(
     }
 
     val filterDescription = buildList {
-        add(when (typeFilter) { 1 -> "电影"; 2 -> "剧集"; else -> "全部类型" })
-        if (favoritesOnly) add("收藏")
-        if (unwatchedOnly) add("未看")
+        add(when (typeFilter) { 1 -> context.getString(R.string.search_movies); 2 -> context.getString(R.string.search_series); else -> context.getString(R.string.search_all_types) })
+        if (favoritesOnly) add(context.getString(R.string.search_favorites))
+        if (unwatchedOnly) add(context.getString(R.string.search_unwatched))
     }.joinToString(" · ")
 
     val gridPadding = posterContentPadding(LuminaSize.SearchCardWidth, FocusScale.POSTER_LARGE, titleOverlay = true)
@@ -436,7 +440,7 @@ private fun AccountSearchScreen(
             OutlinedTextField(
                 value = keyword,
                 onValueChange = { if (keyword != it) { invalidateSearchFocus(); keyword = it } },
-                placeholder = { Text("按 OK 调出键盘，输入片名或拼音首字母", color = TextSub.copy(alpha = 0.7f), fontSize = 13.sp) },
+                placeholder = { Text(context.getString(R.string.search_hint), color = TextSub.copy(alpha = 0.7f), fontSize = 13.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
@@ -445,7 +449,7 @@ private fun AccountSearchScreen(
                     if (keyword.isNotEmpty()) FocusSurface(Modifier.width(42.dp).height(42.dp), corner = 21.dp,
                         onClick = { invalidateSearchFocus(); keyword = "" }) { focused ->
                         Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color.Transparent), contentAlignment = Alignment.Center) {
-                            Text("清除", color = TextSub, fontSize = TvTypeFloor.Body)
+                            Text(context.getString(R.string.search_clear), color = TextSub, fontSize = TvTypeFloor.Body)
                         }
                     }
                 },
@@ -466,31 +470,31 @@ private fun AccountSearchScreen(
             FocusSurface(Modifier.height(52.dp).width(96.dp), corner = 16.dp,
                 onClick = { submitSearch() }) { focused ->
                 Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
-                    Text("搜索", color = TextMain, fontSize = TvTypeFloor.Body)
+                    Text(context.getString(R.string.search), color = TextMain, fontSize = TvTypeFloor.Body)
                 }
             }
             Spacer(Modifier.width(10.dp))
             FocusSurface(Modifier.height(52.dp).width(96.dp), corner = 16.dp, onClick = onBack) { focused ->
                 Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
-                    Text("返回", color = TextMain, fontSize = TvTypeFloor.Body)
+                    Text(context.getString(R.string.back), color = TextMain, fontSize = TvTypeFloor.Body)
                 }
             }
         }
 
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("全部", "电影", "剧集").forEachIndexed { index, label ->
+            listOf(context.getString(R.string.search_all), context.getString(R.string.search_movies), context.getString(R.string.search_series)).forEachIndexed { index, label ->
                 FilterChip(label, typeFilter == index) {
                     if (typeFilter != index) { invalidateSearchFocus(); typeFilter = index }
                 }
             }
-            FilterChip("收藏", favoritesOnly) { invalidateSearchFocus(); favoritesOnly = !favoritesOnly }
-            FilterChip("未看", unwatchedOnly) { invalidateSearchFocus(); unwatchedOnly = !unwatchedOnly }
+            FilterChip(context.getString(R.string.search_favorites), favoritesOnly) { invalidateSearchFocus(); favoritesOnly = !favoritesOnly }
+            FilterChip(context.getString(R.string.search_unwatched), unwatchedOnly) { invalidateSearchFocus(); unwatchedOnly = !unwatchedOnly }
         }
 
         Spacer(Modifier.height(10.dp))
         when {
-            loading && results.isEmpty() -> LoadingView(text = "搜索中…")
+            loading && results.isEmpty() -> LoadingView(text = context.getString(R.string.search_loading))
             keyword.isNotBlank() && searched && errorPresentation.primary != null -> {
                 Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -499,33 +503,33 @@ private fun AccountSearchScreen(
                     FocusSurface(Modifier.padding(top = 8.dp).height(42.dp).width(112.dp), corner = 12.dp,
                         onClick = { if (appendError != null) retryAppend() else submitSearch() }) { focused ->
                         Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
-                            Text("重试", color = TextMain, fontSize = TvTypeFloor.Body)
+                            Text(context.getString(R.string.retry), color = TextMain, fontSize = TvTypeFloor.Body)
                         }
                     }
                 }
             }
             keyword.isNotBlank() && searched -> {
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("找到 ${visibleResults.size} 个结果", color = TextMain, fontSize = 14.sp)
+                    Text(androidx.compose.ui.res.pluralStringResource(R.plurals.search_results, visibleResults.size, visibleResults.size), color = TextMain, fontSize = 14.sp)
                     Spacer(Modifier.width(12.dp))
                     Text(filterDescription, color = TextSub, fontSize = TvTypeFloor.Secondary)
                 }
                 if (visibleResults.isEmpty()) {
                     when {
-                        loadingMore || hasMore && autoLoadedEmptyPages < SEARCH_EMPTY_AUTO_PAGE_LIMIT -> LoadingView(text = "继续搜索中…")
+                        loadingMore || hasMore && autoLoadedEmptyPages < SEARCH_EMPTY_AUTO_PAGE_LIMIT -> LoadingView(text = context.getString(R.string.search_more))
                         incompleteEmptySearch(visibleResults.size, hasMore, loading || loadingMore, autoLoadedEmptyPages) ->
                             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("尚未搜完，可手动继续搜索", color = TextSub, fontSize = 14.sp)
+                                Text(context.getString(R.string.search_incomplete), color = TextSub, fontSize = 14.sp)
                                 FocusSurface(Modifier.padding(top = 12.dp).heightIn(min = 44.dp).widthIn(min = 136.dp),
                                     corner = 12.dp, onClick = { retryAppend() }) { focused ->
                                     Box(Modifier.background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF))
                                         .padding(horizontal = 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
-                                        Text("继续搜索", color = TextMain, fontSize = TvTypeFloor.Body)
+                                        Text(context.getString(R.string.search_continue), color = TextMain, fontSize = TvTypeFloor.Body)
                                     }
                                 }
                             }
-                        else -> EmptyView("没有找到相关内容")
+                        else -> EmptyView(context.getString(R.string.search_empty))
                     }
                 } else {
                     LazyVerticalGrid(
@@ -553,7 +557,7 @@ private fun AccountSearchScreen(
                         }
                         if (hasMore || loadingMore || errorPresentation.append != null) item(key = "search-load-more") {
                             when {
-                                loadingMore -> LoadingView(text = "Loading more…")
+                                loadingMore -> LoadingView(text = stringResource(R.string.search_more))
                                 errorPresentation.append != null -> Column(
                                     Modifier.width(LuminaSize.SearchCardWidth),
                                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -562,7 +566,7 @@ private fun AccountSearchScreen(
                                     FocusSurface(Modifier.padding(top = 6.dp).height(38.dp).width(112.dp), corner = 12.dp,
                                         onClick = { retryAppend() }) { focused ->
                                         Box(Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x1AFFFFFF)), contentAlignment = Alignment.Center) {
-                                            Text("重试", color = TextMain, fontSize = TvTypeFloor.Body)
+                                            Text(context.getString(R.string.retry), color = TextMain, fontSize = TvTypeFloor.Body)
                                         }
                                     }
                                 }
@@ -584,12 +588,12 @@ private fun AccountSearchScreen(
                     if (account != null) {
                         item(key = "search-history-heading", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("最近搜索", color = TextSub, fontSize = 16.sp)
-                                FilterChip(if (recording) "记录搜索：开" else "记录搜索：关", recording) {
+                                Text(context.getString(R.string.search_recent), color = TextSub, fontSize = 16.sp)
+                                FilterChip(if (recording) context.getString(R.string.search_record_on) else context.getString(R.string.search_record_off), recording) {
                                     account.recordSearches = !recording
                                     recording = account.recordSearches
                                 }
-                                if (history.isNotEmpty()) FilterChip("清空历史", false) {
+                                if (history.isNotEmpty()) FilterChip(context.getString(R.string.search_clear_history), false) {
                                     account.clearSearchHistory()
                                     history = emptyList()
                                     pendingHistoryFocus = ""
@@ -602,11 +606,11 @@ private fun AccountSearchScreen(
                                     maxLines = 3,
                                     modifier = Modifier.weight(1f).heightIn(min = 40.dp)
                                         .focusRequester(historyRequesters.getValue(entry))
-                                        .semantics { contentDescription = "搜索历史：$entry" },
+                                        .semantics { contentDescription = context.getString(R.string.search_entry, entry) },
                                     onFocused = { searchGeneration.accept(searchTicket) { focusedLatestId = null; focusedHistoryEntry = entry } },
                                 ) { searchGeneration.accept(searchTicket) { submitSearch(entry) } }
                                 FocusSurface(Modifier.width(40.dp).heightIn(min = 40.dp)
-                                    .semantics { contentDescription = "删除搜索历史：$entry" }, corner = 15.dp,
+                                    .semantics { contentDescription = context.getString(R.string.search_delete, entry) }, corner = 15.dp,
                                     onFocused = { searchGeneration.accept(searchTicket) { focusedLatestId = null; focusedHistoryEntry = null } },
                                     onClick = {
                                         account.removeSearch(entry)
@@ -623,7 +627,7 @@ private fun AccountSearchScreen(
                         }
                     }
                     item(key = "search-latest-heading", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                        Text("最近添加", color = TextMain, fontSize = 16.sp, modifier = Modifier.padding(bottom = 2.dp))
+                        Text(context.getString(R.string.search_latest), color = TextMain, fontSize = 16.sp, modifier = Modifier.padding(bottom = 2.dp))
                     }
                     itemsIndexed(latest, key = { _, it -> "latest:${it.id}" }) { index, item ->
                         PosterCard(item = item, imageUrl = client?.imageUrl(item, maxHeight = ImageSizes.POSTER_HEIGHT, maxWidth = ImageSizes.widthForHeight(ImageSizes.POSTER_HEIGHT, 2f / 3f)), width = LuminaSize.SearchCardWidth,
@@ -636,9 +640,9 @@ private fun AccountSearchScreen(
                     }
                     if (latest.isEmpty() || latestState.error != null) item(key = "search-latest-empty", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                         when {
-                            latestState.loading -> Text("正在读取最近添加…", color = TextSub, fontSize = 13.sp)
+                            latestState.loading -> Text(context.getString(R.string.search_latest_loading), color = TextSub, fontSize = 13.sp)
                             latestState.error != null -> Column {
-                                Text(latestState.error, color = TextSub, fontSize = 13.sp)
+                                Text(stringResource(latestState.error), color = TextSub, fontSize = 13.sp)
                                 FocusSurface(
                                     Modifier.padding(top = 8.dp).height(42.dp).width(112.dp), corner = 12.dp,
                                     onClick = { latestRetry++ },
@@ -646,10 +650,10 @@ private fun AccountSearchScreen(
                                     Box(
                                         Modifier.fillMaxSize().background(if (focused) Color(0x33FFFFFF) else Color(0x14FFFFFF)),
                                         contentAlignment = Alignment.Center,
-                                    ) { Text("重试", color = TextMain, fontSize = TvTypeFloor.Body) }
+                                    ) { Text(context.getString(R.string.retry), color = TextMain, fontSize = TvTypeFloor.Body) }
                                 }
                             }
-                            else -> EmptyView("暂无最近添加内容")
+                            else -> EmptyView(context.getString(R.string.search_latest_empty))
                         }
                     }
                 }
@@ -708,19 +712,19 @@ internal suspend inline fun runSearchPageRequest(
     }
 }
 
-internal fun searchFailureMessage(error: Throwable): String {
+internal fun searchFailureMessage(error: Throwable, text: (Int) -> String): String {
     val message = error.message.orEmpty().trim()
     return when (error) {
-        is SocketTimeoutException -> "搜索超时，请检查服务器响应后重试。"
-        is UnknownHostException -> "无法连接服务器：找不到服务器地址，请检查地址和网络。"
-        is ConnectException -> "无法连接服务器：连接被拒绝或网络不可达。"
+        is SocketTimeoutException -> text(R.string.search_timeout)
+        is UnknownHostException -> text(R.string.search_dns)
+        is ConnectException -> text(R.string.search_connect)
         is IOException -> if (message.contains("timeout", true) || message.contains("timed out", true)) {
-            "搜索超时，请检查服务器响应后重试。"
+            text(R.string.search_timeout)
         } else {
-            "网络连接失败：${message.ifBlank { "请检查设备网络和服务器状态" }}"
+            text(R.string.search_network).format(message.ifBlank { text(R.string.search_network_tip) })
         }
-        is EmbyException -> "服务器返回错误：$message"
-        else -> "搜索失败：${message.ifBlank { error.javaClass.simpleName }}"
+        is EmbyException -> text(R.string.search_server).format(message)
+        else -> text(R.string.search_failed).format(message.ifBlank { error.javaClass.simpleName })
     }
 }
 

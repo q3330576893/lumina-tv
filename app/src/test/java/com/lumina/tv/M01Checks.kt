@@ -32,7 +32,7 @@ object M01Checks {
         check("passBad = p" !in validation)
         check("else -> onLogin()" in validation)
         check("host.isBlank() || name.isBlank()" in login) // submit() used by pairing and recent-server shortcuts.
-        check("message.contains(\"401\")" in login && "账号或密码错误" in login) // Existing credential error path remains.
+        check("message.contains(\"401\")" in login && "R.string.login_credentials" in login && "账号或密码错误" in sampleString(R.string.login_credentials)) // Existing credential error path remains.
         check("else if (!scanUser.isNullOrBlank())" in login)
         check("pass = scanPass.orEmpty()" in login)
         check("scanPass != null" !in login)

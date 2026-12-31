@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.R
+import androidx.compose.ui.res.stringResource
 import com.lumina.tv.data.ImageSizes
 
 import com.lumina.tv.ui.components.tvFocusTarget
@@ -255,7 +257,7 @@ fun LoginScreen(
         val scanPass = uri?.getQueryParameter("pass") ?: uri?.getQueryParameter("password") ?: json?.optString("password")?.ifBlank { json.optString("pass") }
         val address = (server ?: raw.takeIf { json == null })?.let { parseServerAddress(it) }
         if (address == null) {
-            scanError = "二维码中缺少有效的服务器地址。"
+            scanError = context.getString(R.string.login_scan_missing)
         } else if (!scanUser.isNullOrBlank()) {
             detachPair()
             fillAddress(address)
@@ -267,31 +269,31 @@ fun LoginScreen(
         } else {
             detachPair()
             fillAddress(address)
-            scanError = "二维码缺少完整的服务器地址或用户名。"
+            scanError = context.getString(R.string.login_scan_incomplete)
         }
 
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && activity != null) scanLauncher.launch(IntentIntegrator(activity)
             .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-            .setPrompt("扫描 Lumina 登录配置二维码")
+            .setPrompt(context.getString(R.string.login_scan_prompt))
             .setBeepEnabled(false)
             .setOrientationLocked(false)
             .createScanIntent())
-        else scanError = if (granted) "无法启动相机扫描，请重试。" else "需要相机权限才能扫描二维码。"
+        else scanError = if (granted) context.getString(R.string.login_scan_failed) else context.getString(R.string.login_camera_required)
     }
 
     fun launchScan() {
         if (loading || probing) return
         if (activity == null) {
-            scanError = "当前设备无法启动扫码界面。"
+            scanError = context.getString(R.string.login_camera_failed)
         } else if (Build.VERSION.SDK_INT >= 23 && ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
 
             cameraPermission.launch(Manifest.permission.CAMERA)
         } else {
             scanLauncher.launch(IntentIntegrator(activity)
                 .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
-                .setPrompt("扫描 Lumina 登录配置二维码")
+                .setPrompt(context.getString(R.string.login_scan_prompt))
                 .setBeepEnabled(false)
                 .setOrientationLocked(false)
                 .createScanIntent())
@@ -316,7 +318,7 @@ fun LoginScreen(
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
         }
         if (!saved.serverSaved) {
-            android.widget.Toast.makeText(context, "已登录，但保存服务器凭据失败，请在设置中重试。", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(context, context.getString(R.string.login_save_failed), android.widget.Toast.LENGTH_LONG).show()
         }
         if (pair.paired && attempts.isCurrent(pair.generation)) {
             successDialogServer = sessionToSave.serverName
@@ -330,14 +332,14 @@ fun LoginScreen(
         if (loading || probing) return
         if (pairTicket?.let { !AppRuntime.pairRequestIsPending(it) } == true) {
             detachPair()
-            error = "配对请求已结束，请重新扫码"
+            error = context.getString(R.string.login_pair_ended)
             return
         }
-        if (host.isBlank() || name.isBlank()) { error = "请填写服务器地址和用户名"; return }
+        if (host.isBlank() || name.isBlank()) { error = context.getString(R.string.login_required); return }
         val selectedPort = port.trim().ifBlank { if (scheme == "https") "8920" else "8096" }
         val address = pendingLoginBase?.let { parseServerAddress(it) }
             ?: parseServerAddress(host, scheme, selectedPort)
-            ?: run { error = "服务器地址或端口无效"; return }
+            ?: run { error = context.getString(R.string.login_invalid); return }
         val primary = address.baseUrl
         val onlyPrimary = pendingLoginBase != null || host.contains("://") || paired
         val generation = attempts.begin() ?: return
@@ -366,12 +368,12 @@ fun LoginScreen(
                 if (!attempts.isCurrent(generation)) return@launch
                 if (found == null) {
                     probing = false
-                    val message = if (remainingBudgetMillis(deadlineNanos) == 0L) "连接超时：请检查服务器响应和网络。" else "服务器连接失败：未找到可用的 Emby 服务，请检查地址、端口和网络。"
+                    val message = if (remainingBudgetMillis(deadlineNanos) == 0L) context.getString(R.string.login_timeout) else context.getString(R.string.login_no_service)
                     error = message
                     loginErrorDialog = message
                     pair.ticket?.let { AppRuntime.resolvePairRequest(it, PairRequestState.Failed) }
                 } else {
-                    if (found != primary) error = "已自动切换至 $found"
+                    if (found != primary) error = context.getString(R.string.login_switched, found)
                     probing = false; loading = true
                     loginAt(found, name, password, pair)
                 }
@@ -382,11 +384,11 @@ fun LoginScreen(
                 if (!attempts.isCurrent(generation)) return@launch
                 val message = e.message.orEmpty()
                 loginErrorDialog = when {
-                    message.contains("401") || message.contains("账号或密码") || message.contains("Unauthorized", ignoreCase = true) -> "账号或密码错误，请核对后重试。"
-                    message.contains("timeout", ignoreCase = true) || message.contains("timed out", ignoreCase = true) -> "连接超时，请检查服务器地址、端口和网络。"
-                    message.contains("Unable to resolve", ignoreCase = true) || message.contains("Failed to connect", ignoreCase = true) || message.contains("Connection refused", ignoreCase = true) || message.contains("CLEARTEXT", ignoreCase = true) -> "服务器连接失败，请检查服务器地址、端口及 HTTP/HTTPS 设置。"
-                    message.startsWith("HTTP ") -> "服务器接口报错：$message"
-                    else -> "登录失败：${message.ifBlank { "服务器返回异常，请检查网络和账号信息。" }}"
+                    message.contains("401") || message.contains("账号或密码") || message.contains("Unauthorized", ignoreCase = true) -> context.getString(R.string.login_credentials)
+                    message.contains("timeout", ignoreCase = true) || message.contains("timed out", ignoreCase = true) -> context.getString(R.string.login_timeout_address)
+                    message.contains("Unable to resolve", ignoreCase = true) || message.contains("Failed to connect", ignoreCase = true) || message.contains("Connection refused", ignoreCase = true) || message.contains("CLEARTEXT", ignoreCase = true) -> context.getString(R.string.login_connection)
+                    message.startsWith("HTTP ") -> context.getString(R.string.login_http, message)
+                    else -> context.getString(R.string.login_error, message.ifBlank { context.getString(R.string.login_unknown) })
                 }
                 error = loginErrorDialog
                 if (pair.ticket != null) AppRuntime.resolvePairRequest(pair.ticket, PairRequestState.Failed)
@@ -440,7 +442,7 @@ fun LoginScreen(
             pairingAlias = config.alias.ifBlank { config.host }
             pairingNote = config.note
             pendingLoginBase = null
-            pairNotice = "已接收手机推送的配置（${config.alias.ifBlank { config.host }}），确认后点『连接并登录』"
+            pairNotice = context.getString(R.string.login_paired, config.alias.ifBlank { config.host })
             pairArrivalTick++
             true
         }
@@ -461,7 +463,7 @@ fun LoginScreen(
         if (state != PairRequestState.Confirmed) {
             if (state != PairRequestState.Failed) loginJob?.cancel()
             detachPair()
-            if (state != PairRequestState.Failed) pairNotice = "配对请求已结束，请重新扫码"
+            if (state != PairRequestState.Failed) pairNotice = context.getString(R.string.login_pair_ended)
         }
     }
 
@@ -478,21 +480,21 @@ fun LoginScreen(
     TvFocusBoundary(entry = loginFocusRequester, modifier = Modifier.fillMaxSize()) {
     if (!loginErrorDialog.isNullOrBlank()) AlertDialog(
         onDismissRequest = { loginErrorDialog = null },
-        title = { Text("登录失败") },
+        title = { Text(stringResource(R.string.login_failed)) },
         text = { Text(loginErrorDialog.orEmpty()) },
-        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { loginErrorDialog = null }) { Text("确定") } },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { loginErrorDialog = null }) { Text(stringResource(R.string.ok)) } },
     )
     if (helpOpen) AlertDialog(
         onDismissRequest = { helpOpen = false },
-        title = { Text("连接与同步") },
-        text = { Text("手机相机或浏览器扫描电视二维码后，在网页表单中填写服务器和账号并同步即可。也可以展开手动输入，或扫描另一台 Lumina 生成的配置码。") },
-        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { helpOpen = false }) { Text("知道了") } },
+        title = { Text(stringResource(R.string.login_help_title)) },
+        text = { Text(stringResource(R.string.login_help_text)) },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { helpOpen = false }) { Text(stringResource(R.string.got_it)) } },
     )
     if (!scanError.isNullOrBlank()) AlertDialog(
         onDismissRequest = { scanError = null },
-        title = { Text("二维码扫描") },
+        title = { Text(stringResource(R.string.login_scan_title)) },
         text = { Text(scanError.orEmpty()) },
-        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { scanError = null }) { Text("关闭") } },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { scanError = null }) { Text(stringResource(R.string.close)) } },
     )
 
     BoxWithConstraints(Modifier.fillMaxSize().background(LuminaColors.BackgroundLogin)) {
@@ -508,7 +510,7 @@ fun LoginScreen(
             fillAddress(address)
             user = server.userName
             pass = ""
-            pairNotice = "已填入 ${server.name}，可直接登录或补充密码"
+            pairNotice = context.getString(R.string.login_saved, server.name)
             error = null
             passFocusRequester.requestTvFocus()
         }
@@ -578,14 +580,14 @@ fun LoginScreen(
     }
     if (unsupportedScan) AlertDialog(
         onDismissRequest = { unsupportedScan = false },
-        title = { Text("无法读取此二维码") },
-        text = { Text("请使用 Lumina 登录配置码。其他设备同步请点击卡片下方的“扫描配置二维码”。") },
-        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { unsupportedScan = false }) { Text("关闭") } },
+        title = { Text(stringResource(R.string.login_unreadable)) },
+        text = { Text(stringResource(R.string.login_scan_help)) },
+        confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { unsupportedScan = false }) { Text(stringResource(R.string.close)) } },
     )
     if (successDialogServer != null) AlertDialog(
         onDismissRequest = {},
-        title = { Text("已连接 ${successDialogServer}") },
-        text = { Text("正在进入…") },
+        title = { Text(stringResource(R.string.login_connected, successDialogServer.orEmpty())) },
+        text = { Text(stringResource(R.string.login_entering)) },
         confirmButton = {},
     )
     }
@@ -657,9 +659,9 @@ private fun LoginRail(onHome: (() -> Unit)?, onHelp: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) { Text("L", color = Color.White, fontSize = LuminaType.BrandMonogram.fontSize, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(LuminaSpacing.Xl))
-        if (onHome != null) RailItem(Icons.Filled.Home, "主页", onHome)
+        if (onHome != null) RailItem(Icons.Filled.Home, stringResource(R.string.home), onHome)
         Spacer(Modifier.height(LuminaSpacing.Inline))
-        RailItem(Icons.Filled.Info, "帮助", onHelp)
+        RailItem(Icons.Filled.Info, stringResource(R.string.help), onHelp)
         Spacer(Modifier.weight(1f))
         Text("v${com.lumina.tv.BuildConfig.VERSION_NAME}", color = InkSub.copy(alpha = 0.45f), fontSize = LuminaType.Label.fontSize)
     }
@@ -698,15 +700,15 @@ private fun BrandHero(
         Spacer(Modifier.height(LuminaSpacing.Compact))
         Text("Lumina", color = Ink, fontSize = LuminaType.BrandDisplay.fontSize, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(LuminaSpacing.Inline))
-        Text("连接你的 Emby 服务器", color = InkSub, fontSize = LuminaType.BodyLarge.fontSize)
+        Text(stringResource(R.string.login_brand), color = InkSub, fontSize = LuminaType.BodyLarge.fontSize)
         Spacer(Modifier.height(LuminaSpacing.Panel))
         Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
-            FeaturePill("扫码 30 秒配好")
-            FeaturePill("自动探测端口")
+            FeaturePill(stringResource(R.string.login_fast_scan))
+            FeaturePill(stringResource(R.string.login_auto))
         }
         if (savedServers.isNotEmpty()) {
             Spacer(Modifier.height(LuminaSpacing.LoginSection))
-            Text("最近连接", color = InkSub.copy(alpha = 0.9f), fontSize = LuminaType.Title.fontSize)
+            Text(stringResource(R.string.login_recent), color = InkSub.copy(alpha = 0.9f), fontSize = LuminaType.Title.fontSize)
             Spacer(Modifier.height(LuminaSpacing.Sm))
             Column(verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                 savedServers.sortedByDescending { it.lastUsed }.take(2).forEach { server ->
@@ -735,7 +737,7 @@ private fun BrandHero(
                                     color = InkSub, fontSize = LuminaType.Label.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            Text("填入", color = if (focused) VioletBright else InkSub, fontSize = LuminaType.Body.fontSize)
+                            Text(stringResource(R.string.login_fill), color = if (focused) VioletBright else InkSub, fontSize = LuminaType.Body.fontSize)
                         }
                     }
                 }
@@ -795,8 +797,8 @@ private fun LoginCard(
         hostBad = host.isBlank()
         userBad = user.isBlank()
         localError = when (missing) {
-            LoginRequiredField.Host -> "请填写服务器地址"
-            LoginRequiredField.User -> "请填写用户名"
+            LoginRequiredField.Host -> context.getString(R.string.login_host_required)
+            LoginRequiredField.User -> context.getString(R.string.login_user_required)
             else -> null
         }
         when (missing) {
@@ -821,9 +823,9 @@ private fun LoginCard(
         // 标题 + 扫码
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text("连接服务器", color = Ink, fontSize = LuminaType.PanelTitle.fontSize, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.login_title), color = Ink, fontSize = LuminaType.PanelTitle.fontSize, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(LuminaSpacing.Caption))
-                Text("输入账号，或扫码从手机同步配置", color = InkSub, fontSize = LuminaType.Label.fontSize)
+                Text(stringResource(R.string.login_subtitle), color = InkSub, fontSize = LuminaType.Label.fontSize)
             }
             FocusSurface(Modifier.height(LuminaSize.MenuChipHeight), corner = LuminaRadius.ScanAction, scaleTo = 1.04f, onClick = { qrOpen = true }) { focused ->
                 Row(
@@ -834,7 +836,7 @@ private fun LoginCard(
                 ) {
                     Icon(Icons.Filled.QrCodeScanner, null, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(LuminaSize.IconSm))
                     Spacer(Modifier.width(LuminaSpacing.Inline))
-                    Text("扫码登录", color = Ink, fontSize = LuminaType.Body.fontSize)
+                    Text(stringResource(R.string.login_qr), color = Ink, fontSize = LuminaType.Body.fontSize)
                 }
             }
         }
@@ -846,7 +848,7 @@ private fun LoginCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(notice, color = Ink, fontSize = LuminaType.Label.fontSize, modifier = Modifier.weight(1f), maxLines = 2)
-                TextButton(modifier = Modifier.tvFocusTarget(), onClick = onNoticeDismiss) { Text("知道了", color = VioletBright, fontSize = LuminaType.Body.fontSize) }
+                TextButton(modifier = Modifier.tvFocusTarget(), onClick = onNoticeDismiss) { Text(stringResource(R.string.got_it), color = VioletBright, fontSize = LuminaType.Body.fontSize) }
             }
         }
 
@@ -878,25 +880,25 @@ private fun LoginCard(
                 ) {
                     if (pairingUrl.isNotBlank()) {
                         QrCode(pairingUrl, size = qrSize)
-                        Text("手机与电视连接同一局域网，扫码后填写并同步。", color = Ink, fontSize = LuminaType.Label.fontSize)
+                        Text(stringResource(R.string.login_lan), color = Ink, fontSize = LuminaType.Label.fontSize)
                         Text(pairingUrl, color = VioletBright, fontSize = LuminaType.Label.fontSize)
-                        Text("浏览器拦截 HTTP 时，可关闭此窗口，在电视上手动输入服务器地址。", color = InkSub, fontSize = LuminaType.Label.fontSize)
+                        Text(stringResource(R.string.login_browser), color = InkSub, fontSize = LuminaType.Label.fontSize)
                         AppRuntime.pairingRefreshNotice?.let { Text(it, color = VioletBright, fontSize = LuminaType.Label.fontSize) }
                         TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                             clipboard.setText(AnnotatedString(pairingUrl))
-                            android.widget.Toast.makeText(context, "配对地址已复制", android.widget.Toast.LENGTH_SHORT).show()
-                        }) { Text("复制地址", color = VioletBright) }
+                            android.widget.Toast.makeText(context, context.getString(R.string.login_copied), android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Text(stringResource(R.string.login_copy), color = VioletBright) }
                     } else {
-                        Text(AppRuntime.pairingError ?: "正在获取局域网配对地址…", color = InkSub, fontSize = LuminaType.Label.fontSize)
+                        Text(AppRuntime.pairingError ?: stringResource(R.string.login_fetching), color = InkSub, fontSize = LuminaType.Label.fontSize)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Md)) {
                         TextButton(modifier = Modifier.tvFocusTarget(), onClick = onRefreshQr) {
-                            Text(if (pairingUrl.isNotBlank()) "刷新二维码" else "重试", color = VioletBright)
+                            Text(if (pairingUrl.isNotBlank()) stringResource(R.string.login_refresh) else stringResource(R.string.retry), color = VioletBright)
                         }
                         TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                             qrOpen = false
                             focusManualHost = true
-                        }) { Text("手动输入", color = Ink) }
+                        }) { Text(stringResource(R.string.login_manual), color = Ink) }
                     }
                 }
             }
@@ -904,7 +906,7 @@ private fun LoginCard(
 
         // 协议
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
-            Text("协议", color = InkSub, fontSize = LuminaType.Label.fontSize)
+            Text(stringResource(R.string.login_scheme), color = InkSub, fontSize = LuminaType.Label.fontSize)
             listOf("http", "https").forEach { candidate ->
                 FocusSurface(Modifier.width(LuminaSize.SchemeChipWidth).height(LuminaSize.ChipHeight), corner = LuminaRadius.CompactCapsule, scaleTo = 1.03f, onClick = { onScheme(candidate) }) { focused ->
                     Box(
@@ -925,11 +927,11 @@ private fun LoginCard(
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact)) {
-            GlassField(host, { localError = null; hostBad = false; onHost(it) }, "地址（可含 /emby）", Modifier.weight(1f), ImeAction.Next, focusRequester = hostFocusRequester, isError = hostBad)
-            GlassField(port, onPort, "端口", Modifier.width(LuminaSize.PortFieldWidth), ImeAction.Next, keyboardType = KeyboardType.Number)
+            GlassField(host, { localError = null; hostBad = false; onHost(it) }, stringResource(R.string.login_host), Modifier.weight(1f), ImeAction.Next, focusRequester = hostFocusRequester, isError = hostBad)
+            GlassField(port, onPort, stringResource(R.string.login_port), Modifier.width(LuminaSize.PortFieldWidth), ImeAction.Next, keyboardType = KeyboardType.Number)
         }
-        GlassField(user, { localError = null; userBad = false; onUser(it) }, "Emby 用户名", Modifier.fillMaxWidth(), ImeAction.Next, focusRequester = userFocusRequester, isError = userBad)
-        GlassField(pass, { localError = null; passBad = false; onPass(it) }, "密码", Modifier.fillMaxWidth(), ImeAction.Done, password = true, onDone = { validateAndSubmit() }, focusRequester = passFocus, isError = passBad)
+        GlassField(user, { localError = null; userBad = false; onUser(it) }, stringResource(R.string.login_user), Modifier.fillMaxWidth(), ImeAction.Next, focusRequester = userFocusRequester, isError = userBad)
+        GlassField(pass, { localError = null; passBad = false; onPass(it) }, stringResource(R.string.login_password), Modifier.fillMaxWidth(), ImeAction.Done, password = true, onDone = { validateAndSubmit() }, focusRequester = passFocus, isError = passBad)
 
         Spacer(Modifier.height(LuminaSpacing.Xxs))
         FocusSurface(
@@ -954,10 +956,10 @@ private fun LoginCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(LuminaSize.SpinnerSm), color = Color.White, strokeWidth = LuminaStroke.Thick)
                         Spacer(Modifier.width(LuminaSpacing.Compact))
-                        Text(if (probing) "正在探测服务器…" else "正在登录…", color = Color.White, fontSize = LuminaType.BodySmall.fontSize)
+                        Text(if (probing) stringResource(R.string.login_probing) else stringResource(R.string.login_progress), color = Color.White, fontSize = LuminaType.BodySmall.fontSize)
                     }
                 } else {
-                    Text("连接并登录", color = Color.White, fontSize = LuminaType.Body.fontSize, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.login_submit), color = Color.White, fontSize = LuminaType.Body.fontSize, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -977,24 +979,24 @@ private fun LoginCard(
                 ) {
                     Icon(Icons.Filled.QrCodeScanner, null, tint = if (focused) VioletBright else InkSub, modifier = Modifier.size(LuminaSize.IconCompact))
                     Spacer(Modifier.width(LuminaSpacing.Inline))
-                    Text("扫描配置二维码", color = Ink, fontSize = LuminaType.Body.fontSize)
+                    Text(stringResource(R.string.login_scan), color = Ink, fontSize = LuminaType.Body.fontSize)
                 }
             }
             FocusSurface(Modifier.width(LuminaSize.ButtonWidth).height(LuminaSize.ChipHeight), corner = LuminaRadius.CompactCapsule, onClick = onHelp) { focused ->
                 Box(
                     Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceSubtle, RoundedCornerShape(LuminaRadius.CompactCapsule)),
                     contentAlignment = Alignment.Center,
-                ) { Text("帮助", color = if (focused) VioletBright else InkSub, fontSize = LuminaType.Body.fontSize) }
+                ) { Text(stringResource(R.string.help), color = if (focused) VioletBright else InkSub, fontSize = LuminaType.Body.fontSize) }
             }
         }
 
         Row(Modifier.fillMaxWidth().padding(top = LuminaSpacing.Xxs), verticalAlignment = Alignment.CenterVertically) {
-            Text("v${com.lumina.tv.BuildConfig.VERSION_NAME} · Lumina for Emby", color = InkSub.copy(alpha = 0.55f), fontSize = LuminaType.Label.fontSize)
+            Text(stringResource(R.string.login_version, com.lumina.tv.BuildConfig.VERSION_NAME), color = InkSub.copy(alpha = 0.55f), fontSize = LuminaType.Label.fontSize)
             Spacer(Modifier.weight(1f))
             Box(Modifier.size(LuminaSize.StatusDotSize).background(if (pairingUrl.isNotBlank()) LuminaColors.StateSuccess else LuminaColors.StateInactive, CircleShape))
             Spacer(Modifier.width(LuminaSpacing.InlineTight))
             Text(
-                if (pairingUrl.isNotBlank()) "局域网配对就绪" else "局域网未就绪",
+                if (pairingUrl.isNotBlank()) stringResource(R.string.login_ready) else stringResource(R.string.login_not_ready),
                 color = InkSub.copy(alpha = 0.55f), fontSize = LuminaType.Label.fontSize,
             )
         }

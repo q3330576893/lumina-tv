@@ -254,7 +254,7 @@ object E4Checks {
         check(blocked is RetirementBlockedException && warnings == listOf("waiting", "blocked"))
         check("hevc" in Media3DecoderRetirements.pendingDecoders())
         var visibleError = ""
-        check(com.lumina.tv.ui.screens.finishPlaybackLoadFailure(blocked, { true }, {}, {}) { visibleError = it })
+        check(com.lumina.tv.ui.screens.finishPlaybackLoadFailure(blocked, { true }, {}, {}, ::sampleString) { visibleError = it })
         check(visibleError.contains("未能确认释放") && !decoderRetirement.isCompleted)
         Media3DecoderRetirements.decoderReleased(exo, "other")
         check(!decoderRetirement.isCompleted)

@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.R
+import androidx.compose.ui.res.stringResource
 import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
@@ -78,6 +80,10 @@ import com.lumina.tv.ui.theme.Accent
 import com.lumina.tv.ui.theme.TextMain
 import com.lumina.tv.ui.theme.TextSub
 import kotlinx.coroutines.delay
+
+internal enum class PlayerMenuTab(val label: Int) {
+    Subtitles(R.string.tab_subtitles), Audio(R.string.tab_audio), More(R.string.tab_more)
+}
 
 internal class PlayerMenuState(
     val exo: ExoPlayer?,
@@ -170,11 +176,11 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
         }
     }
 
-    val tabs = listOf("字幕", "音轨", "更多")
-    var selectedTab by remember(item.id) { mutableStateOf("字幕") }
+    val tabs = PlayerMenuTab.entries
+    var selectedTab by remember(item.id) { mutableStateOf(PlayerMenuTab.Subtitles) }
     val tabFocuses = remember { tabs.map { FocusRequester() } }
     val contentFocus = remember { FocusRequester() }
-    val hasContentFocusTarget = selectedTab != "音轨" || hasAudioControls
+    val hasContentFocusTarget = selectedTab != PlayerMenuTab.Audio || hasAudioControls
     var contentHasFocus by remember { mutableStateOf(false) }
     var contentFocusRequest by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
@@ -199,8 +205,8 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
         // M33C 保留 22.dp：保留 M30 调用参数，包括其中的圆角字面量。
         GlassPanel(Modifier.width(LuminaSize.PlayerMenuWidth).liquidGlass(level = GlassRuntime.playbackLevel, shape = RoundedCornerShape(22.dp)), corner = LuminaRadius.Dialog, fillColor = Color.Transparent) {
             Column(Modifier.padding(LuminaSpacing.PanelLarge)) {
-                TvHintBar("上下键切换轨道 · 返回键关闭面板")
-                Text("播放选项", color = TextMain, fontSize = LuminaType.Title.fontSize, fontWeight = FontWeight.SemiBold)
+                TvHintBar(stringResource(R.string.player_option_hint))
+                Text(stringResource(R.string.player_options), color = TextMain, fontSize = LuminaType.Title.fontSize, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(LuminaSpacing.Content))
 
                 Row(
@@ -239,7 +245,8 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                                 verticalArrangement = Arrangement.Center,
                             ) {
                                 Text(
-                                    tab,
+                                    stringResource(tab.label),
+                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     color = when {
                                         focused -> LuminaColors.TextPlayerOptionFocused
                                         selected -> Accent
@@ -265,7 +272,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         .padding(horizontal = LuminaSpacing.Xs, vertical = LuminaSpacing.Sm)
                         .onFocusChanged { if (it.hasFocus) contentHasFocus = true },
                 ) {
-                if (selectedTab == "字幕") {
+                if (selectedTab == PlayerMenuTab.Subtitles) {
                 MenuLabel("字幕")
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                     MenuChip(
@@ -345,7 +352,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                 }
 
                 }
-                if (selectedTab == "音轨") {
+                if (selectedTab == PlayerMenuTab.Audio) {
                 Spacer(Modifier.height(LuminaSpacing.Lg))
                 MenuLabel("音轨")
                 val audioStatus = when (audioSupport) {
@@ -401,7 +408,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                 }
 
                 }
-                if (selectedTab == "更多") {
+                if (selectedTab == PlayerMenuTab.More) {
                 Spacer(Modifier.height(LuminaSpacing.Lg))
 
                 MenuLabel("常用")
@@ -494,7 +501,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
 
                 MenuLabel("其它")
                 if (sources.size > 1) {
-                    MenuLabel("版本（${sources.size} 个源）")
+                    MenuLabel(androidx.compose.ui.res.pluralStringResource(R.plurals.player_sources, sources.size, sources.size))
                     Column(verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Inline)) {
                         sources.withIndex().sortedWith(compareBy<IndexedValue<MediaSource>> { sourceHint(it.value, activeEngine, audioCaps).priority }.thenBy { it.index }).forEach { (_, s) ->
                             val active = s.id == currentSourceId

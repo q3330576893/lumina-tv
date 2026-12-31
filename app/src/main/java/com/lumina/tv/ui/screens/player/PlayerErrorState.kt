@@ -1,5 +1,7 @@
 package com.lumina.tv.ui.screens.player
 
+import com.lumina.tv.R
+import androidx.compose.ui.res.stringResource
 import com.lumina.tv.ui.theme.LuminaType
 import com.lumina.tv.ui.theme.LuminaRadius
 import com.lumina.tv.ui.theme.LuminaSize
@@ -67,7 +69,7 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
                     requestPlaybackReload(sessionGeneration)
                 }) { focused ->
                     Box(Modifier.fillMaxSize().background(if (focused) Accent.copy(alpha = .9f) else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(LuminaRadius.Xl)), contentAlignment = Alignment.Center) {
-                        Text("重试", color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = LuminaType.Label.fontSize)
+                        Text(stringResource(R.string.retry), color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 if (mediaSources.size > 1) {
@@ -95,7 +97,7 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
                         }
                     }) { focused ->
                         Box(Modifier.fillMaxSize().background(if (focused) Accent.copy(alpha = .9f) else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(LuminaRadius.Xl)), contentAlignment = Alignment.Center) {
-                            Text("换源", color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = LuminaType.Label.fontSize)
+                            Text(stringResource(R.string.player_change_source), color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = LuminaType.Label.fontSize)
                         }
                     }
                 }
@@ -107,13 +109,13 @@ internal fun BoxScope.PlayerErrorState(c: PlayerController) = with(c) {
                     requestPlaybackReload(sessionGeneration)
                 }) { focused ->
                     Box(Modifier.fillMaxSize().background(if (focused) Accent.copy(alpha = .9f) else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(LuminaRadius.Xl)), contentAlignment = Alignment.Center) {
-                        Text("立即切换转码", color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = LuminaType.Label.fontSize)
+                        Text(stringResource(R.string.player_transcode), color = if (focused) LuminaColors.TextOnAccent else TextMain, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 }
                 FocusSurface(Modifier.width(LuminaSize.DiagnosticButtonWidth).height(LuminaSize.ButtonHeight), corner = LuminaRadius.Xl, onClick = { showDiagExport = true }) { focused ->
                     Box(Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocused else LuminaColors.SurfaceControlBackgroundRaised, RoundedCornerShape(LuminaRadius.Xl)), contentAlignment = Alignment.Center) {
-                        Text("导出诊断包", color = if (focused) Accent else TextMain, fontSize = LuminaType.Label.fontSize)
+                        Text(stringResource(R.string.player_export), color = if (focused) Accent else TextMain, fontSize = LuminaType.Label.fontSize)
                     }
                 }
                 }

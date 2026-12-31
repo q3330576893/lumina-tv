@@ -563,6 +563,7 @@ internal fun PlayerController.loadSource(
         } catch (e: Exception) {
             if (isCurrentLoad(generation)) startupMonitor?.close()
             val handled = finishPlaybackLoadFailure(e,
+                text = context::getString,
                 ownsLoad = { isCurrentLoad(generation) && !reloadPending },
                 updateStalled = this@loadSource::updateStalled,
                 clearTarget = {

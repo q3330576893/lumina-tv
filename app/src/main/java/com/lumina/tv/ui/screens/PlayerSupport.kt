@@ -1,5 +1,6 @@
 package com.lumina.tv.ui.screens
 
+import com.lumina.tv.R
 import com.lumina.tv.diag.collectThrowableCauses
 import com.lumina.tv.data.EmbyException
 import com.lumina.tv.data.RequestTimeoutException
@@ -55,19 +56,19 @@ internal inline fun CoroutineScope.safeLaunch(crossinline block: suspend () -> U
         catch (e: Exception) { android.util.Log.e("LuminaTV", "Async player operation failed", e) }
     }
 
-internal fun playbackNetworkMessage(error: Throwable): String {
-    if (error is RetirementBlockedException) return "旧播放资源未能确认释放，已停止新播放"
+internal fun playbackNetworkMessage(error: Throwable, text: (Int) -> String): String {
+    if (error is RetirementBlockedException) return text(R.string.player_retirement)
     val causeChain = collectThrowableCauses(error).frames
     val message = causeChain.joinToString(" ") { it.message.orEmpty() }
     val status = causeChain.filterIsInstance<com.lumina.tv.data.EmbyException>().firstNotNullOfOrNull { it.httpStatus }
     return when {
         isCertificateFailure(error) -> CERTIFICATE_ERROR_MESSAGE
-        causeChain.any { it is RequestTimeoutException } -> "播放请求超时，请重试"
-        status == 401 || status == 403 || message.contains("HTTP 401") || message.contains("HTTP 403") -> "登录已失效，请重新登录"
-        status != null && status >= 500 -> "服务器错误（$status）"
+        causeChain.any { it is RequestTimeoutException } -> text(R.string.player_timeout)
+        status == 401 || status == 403 || message.contains("HTTP 401") || message.contains("HTTP 403") -> text(R.string.login_expired)
+        status != null && status >= 500 -> text(R.string.player_server_code).format(status)
         causeChain.any { it is java.net.SocketException || it is java.net.SocketTimeoutException || it is java.io.InterruptedIOException } ||
-            message.contains("connection reset", true) || message.contains("timeout", true) || message.contains("timed out", true) -> "网络中断，请检查连接后重试"
-        else -> error.message?.takeIf { it.isNotBlank() } ?: "播放请求失败，请重试"
+            message.contains("connection reset", true) || message.contains("timeout", true) || message.contains("timed out", true) -> text(R.string.player_network)
+        else -> error.message?.takeIf { it.isNotBlank() } ?: text(R.string.player_request_failed)
     }
 }
 
@@ -77,6 +78,7 @@ internal suspend fun finishPlaybackLoadFailure(
     ownsLoad: () -> Boolean,
     updateStalled: (Boolean) -> Unit,
     clearTarget: () -> Unit,
+    text: (Int) -> String,
     publishError: (String) -> Unit,
 ): Boolean {
     if (failure is CancellationException) throw failure
@@ -84,7 +86,7 @@ internal suspend fun finishPlaybackLoadFailure(
     if (!ownsLoad()) return false
     clearTarget()
     updateStalled(false)
-    publishError(playbackNetworkMessage(failure))
+    publishError(playbackNetworkMessage(failure, text))
     return true
 }
 
