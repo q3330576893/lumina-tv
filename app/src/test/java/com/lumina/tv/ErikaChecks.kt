@@ -1,5 +1,6 @@
 package com.lumina.tv
 
+import com.lumina.tv.ui.screens.player.appliedResizeMode
 import com.lumina.tv.player.PlaybackDelivery
 import com.lumina.tv.player.PlaybackFailureReason
 import com.lumina.tv.player.PlaybackPath
@@ -59,6 +60,11 @@ import org.json.JSONObject
 
 internal object ErikaChecks {
     fun run() {
+        for (mode in listOf(0, 3, 4)) {
+            check(appliedResizeMode("erika", true, mode) == null)
+            check(appliedResizeMode("media3", false, mode) == null)
+            check(appliedResizeMode("media3", true, mode) == mode)
+        }
         readAhead()
         runtimePrewarm()
         initialControls()

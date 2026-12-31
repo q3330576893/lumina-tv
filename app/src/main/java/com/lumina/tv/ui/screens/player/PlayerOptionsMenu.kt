@@ -469,8 +469,13 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                     }
                 }
                 Spacer(Modifier.height(LuminaSpacing.Compact))
-                MenuLabel("画面比例")
-                Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
+                val appliedMode = appliedResizeMode(activeEngine, exo != null, resizeMode)
+                if (appliedMode == null) {
+                    MenuLabel(if (activeEngine == "erika") "画面比例（Erika 暂不支持调整）" else "画面比例（等待播放）")
+                } else {
+                    MenuLabel("画面比例")
+                }
+                if (appliedMode != null) Row(horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
                     listOf(
                         AspectRatioFrameLayout.RESIZE_MODE_FIT to "适应",
                         AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "裁剪填充",
@@ -479,7 +484,7 @@ internal fun OptionMenu(state: PlayerMenuState) = with(state) {
                         MenuChip(
                             // M33C 保留 108.dp：播放模式标签的专用文案宽度。
                             label = label, width = 108.dp,
-                            active = resizeMode == mode, activeColor = Accent,
+                            active = appliedMode == mode, activeColor = Accent,
                             onClick = { onResizeMode(mode) },
                         )
                     }
@@ -616,3 +621,7 @@ private fun MenuChip(
     ) { focused -> content(focused) } else Box(m) { content(false) }
 }
 
+
+// Keep the Media3 selection across engine switches, but expose it only with its PlayerView.
+internal fun appliedResizeMode(engine: String, hasExo: Boolean, selected: Int): Int? =
+    selected.takeIf { engine == "media3" && hasExo }
