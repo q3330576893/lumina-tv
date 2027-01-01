@@ -207,6 +207,18 @@ def check_r8(mapping_dir, definitions):
             "open_options_fields": sorted(fields), "jna_load": JNA_LOAD_SIGNATURE}
 
 
+def check_mapping_digest(archive, mapping_directory):
+    mapping = Path(mapping_directory) / "mapping.txt"
+    with mapping.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    asset = "assets/diag/mapping-sha256.txt"
+    require(archive.namelist().count(asset) == 1, "Missing/duplicate mapping digest asset")
+    embedded = archive.read(asset)
+    require(embedded == (digest + "\n").encode("ascii"),
+            "APK mapping digest does not match the archived mapping bytes (lowercase SHA-256 plus newline required)")
+    return {"status": "pass", "sha256": digest, "mapping": str(mapping), "asset": asset}
+
+
 def size_report(archive, baseline=None):
     """ZIP payload bytes, excluding headers, alignment and signing overhead."""
     def sizes(apk):
@@ -284,6 +296,7 @@ def check(args):
         require(archive.testzip() is None, "Corrupt APK ZIP entry")
         entries = archive.namelist()
         sizes = size_report(archive, args.baseline_apk)
+        mapping_digest = check_mapping_digest(archive, args.mapping_dir)
         require(len(entries) == len(set(entries)), "Duplicate APK ZIP paths")
         for entry in entries:
             if entry.endswith(".so"):
@@ -305,7 +318,7 @@ def check(args):
         for abi, libraries in inventory.items():
             require(set(libraries) == NATIVE_LIBRARIES, f"Native library inventory mismatch for {abi}")
         v1_signature = any(re.fullmatch(r"META-INF/[^/]+\.(RSA|DSA|EC|SF)", n, re.I) for n in entries)
-    r8 = check_r8(Path("app/build/outputs/mapping/release"), definitions)
+    r8 = check_r8(args.mapping_dir, definitions)
     certificate = run_tool(signer, "verify", "--verbose", "--print-certs", apk)
     certs = re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]{64})",
                        certificate.stdout)
@@ -328,7 +341,7 @@ def check(args):
             "tag": tag or None, "debuggable": False,
             "native": {abi: sorted(libs) for abi, libs in sorted(inventory.items())},
             "sizeReport": sizes,
-            "r8": r8, "sha256": digest,
+            "r8": r8, "mappingDigest": mapping_digest, "sha256": digest,
             "certificate_sha256": certs[0].lower() if certs else None,
             "signature": "verified" if certs else "asserted unsigned"}
 
@@ -341,6 +354,8 @@ def main():
     parser.add_argument("--expected-version-code", required=True, type=int)
     parser.add_argument("--tag", default="")
     parser.add_argument("--build-tools", type=Path)
+    parser.add_argument("--mapping-dir", type=Path, default=Path("app/build/outputs/mapping/release"),
+                        help="Mapping archive from this exact variant/build")
     parser.add_argument("--baseline-apk", type=Path, help="Optional previous APK for signed byte deltas")
     parser.add_argument("--report", required=True, type=Path)
     args = parser.parse_args()
