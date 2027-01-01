@@ -48,6 +48,7 @@ object SamplesMain {
         )
         check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 22) { "Expected all 22 baseline suites including M16 and M17." }
         val allSuites = suites + listOf<Pair<String, () -> Unit>>(
+            "R-C70 suite reporting" to { OfflineSuiteRunnerChecks.run() },
             "R-C57 settings rail scrolling" to { SettingsRailScrollChecks.run() },
             "R-C58 detail parallax gates" to { DetailParallaxChecks.run() },
             "R-C59 Hero frame alignment" to { HeroFrameAlignmentChecks.run() },
@@ -97,11 +98,7 @@ object SamplesMain {
             "R-C44/45 metadata" to { MetadataChecks.run() },
             "Erika playback" to { ErikaChecks.run() },
         )
-        allSuites.forEachIndexed { index, (name, run) ->
-            println("[${index + 1}/${allSuites.size}] START $name")
-            run()
-            println("[${index + 1}/${allSuites.size}] PASS $name")
-        }
+        OfflineSuiteRunner.run(allSuites, java.io.File("build/reports/offline/samples.tsv"))
         println("All sample assertions passed (${allSuites.size} suites).")
     }
 }
