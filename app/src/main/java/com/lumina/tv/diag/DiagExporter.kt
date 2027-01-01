@@ -111,20 +111,23 @@ object DiagExporter {
             .put("outcome", outcome)
     }
 
-    internal fun withBuildIdentity(context: Context, metaJson: String): String {
-        val apkSha = runCatching {
-            MessageDigest.getInstance("SHA-256").let { digest ->
-                context.applicationInfo.sourceDir.let(::File).inputStream().use { input ->
-                    val buffer = ByteArray(128 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        digest.update(buffer, 0, count)
-                    }
-                }
-                digest.digest().joinToString("") { "%02x".format(it) }
+    /** Hash the installed APK bytes; never substitute a signing certificate digest. IO worker only. */
+    internal fun apkSha256(file: File): String = MessageDigest.getInstance("SHA-256").let { digest ->
+        file.inputStream().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
             }
-        }.getOrNull()
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    internal fun withBuildIdentity(context: Context, metaJson: String): String {
+        val digestStartedNs = System.nanoTime()
+        val apkSha = runCatching { apkSha256(File(context.applicationInfo.sourceDir)) }.getOrNull()
+        val digestDurationMs = (System.nanoTime() - digestStartedNs) / 1_000_000.0
         val mappingSha = runCatching {
             context.assets.open("diag/mapping-sha256.txt").bufferedReader(Charsets.US_ASCII).use { it.readText().trim() }
                 .takeIf { it.matches(Regex("[0-9a-f]{64}")) }
@@ -139,6 +142,8 @@ object DiagExporter {
             }
             meta.put("buildIdentity", JSONObject()
                 .put("baseApkSha256", apkSha ?: JSONObject.NULL)
+                .put("baseApkSha256DurationMs", digestDurationMs)
+                .put("baseApkSha256Source", "installed_base_apk_bytes")
                 .put("r8MappingSha256", mappingSha ?: JSONObject.NULL)
                 .put("state", if (apkSha != null && mappingSha != null) "bound" else "incomplete"))
                 .toString(2)

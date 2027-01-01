@@ -80,7 +80,8 @@ internal fun shareDiagnosticFiles(
         "networkBytesUnchangedForMs bandwidthSampleAgeMs bandwidthSampleBytes bandwidthEstimateBps estimateSource transferSource " +
         "legacyWatchdogBytes legacyBytesUnchangedForMs activeTransfers completedLoadBytes completedLoadThroughputBps " +
         "completedLoadSampleAgeMs completedEstimateSource source scenario applicable runtimeAbi runtimeVersion versionEvidence " +
-        "erikaBundledVersion erikaBundledCommit queryIdentity cacheHit searchCacheHit externalIdsCacheHit").split(' ').toSet()
+        "erikaBundledVersion erikaBundledCommit queryIdentity cacheHit searchCacheHit externalIdsCacheHit " +
+        "buildIdentity baseApkSha256 baseApkSha256DurationMs baseApkSha256Source r8MappingSha256").split(' ').toSet()
     // Unknown/dynamic keys can contain a user's title or ID too; only schema keys remain verbatim.
     fun scrubKeys(value: Any?): Any = when (value) {
         is JSONObject -> JSONObject().apply { value.keys().forEach { put(if (it in technicalFields) it else alias(it), scrubKeys(value.opt(it))) } }

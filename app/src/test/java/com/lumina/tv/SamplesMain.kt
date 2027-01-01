@@ -48,6 +48,7 @@ object SamplesMain {
         )
         check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 22) { "Expected all 22 baseline suites including M16 and M17." }
         val allSuites = suites + listOf<Pair<String, () -> Unit>>(
+            "R-S6 actual APK digest and export timing" to { ApkDigestChecks.run() },
             "R-C90 elapsed-realtime diagnostics" to { DiagnosticClockChecks.run() },
             "R-C89 same-item external link evidence" to { ExternalLinkEvidenceChecks.run() },
             "R-C88 transfer progress shadow comparison" to { MediaTransferProgressChecks.run() },
