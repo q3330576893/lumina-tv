@@ -20,6 +20,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -73,6 +78,7 @@ import dev.chrisbanes.haze.hazeSource
 import com.lumina.tv.ui.theme.glass.LocalGlassBackdrop
 import com.lumina.tv.ui.theme.glass.liquidGlass
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private object SettingsFocusMemory {
@@ -269,6 +275,7 @@ fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun SettingsCategoryRail(
     selectedCategory: SettingsCategory,
     railWidth: androidx.compose.ui.unit.Dp,
@@ -279,20 +286,27 @@ private fun SettingsCategoryRail(
     onRailFocusChanged: (Boolean) -> Unit,
 ) {
     val shape = RoundedCornerShape(SettingsTokens.GroupCorner)
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
     Box(Modifier.width(railWidth).fillMaxHeight().liquidGlass(shape = shape, hazeState = hazeState)) {
-        Column(Modifier.fillMaxSize().glassBorder(shape).focusGroup().padding(horizontal = 10.dp, vertical = 16.dp)) {
+        Column(Modifier.fillMaxSize().glassBorder(shape).focusGroup().verticalScroll(scrollState).padding(horizontal = 10.dp, vertical = 16.dp)) {
             Text("设置", color = TextMain, fontSize = TypeScale.sp18, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
             Spacer(Modifier.height(10.dp))
             SettingsCategory.entries.forEach { category ->
                 val enabled = category in setOf(SettingsCategory.Account, SettingsCategory.Appearance, SettingsCategory.Home, SettingsCategory.Playback, SettingsCategory.Subtitles, SettingsCategory.Compatibility, SettingsCategory.About)
                 val selected = category == selectedCategory
                 var focused by remember(category.key) { mutableStateOf(false) }
+                val bringIntoView = remember(category.key) { BringIntoViewRequester() }
+                LaunchedEffect(selected) {
+                    if (selected) bringIntoView.bringIntoView()
+                }
                 Row(
-                    Modifier.fillMaxWidth().height(44.dp).tvFocusTarget()
+                    Modifier.fillMaxWidth().height(44.dp).bringIntoViewRequester(bringIntoView).tvFocusTarget()
                         .then(if (category == selectedCategory) Modifier.focusRequester(selectedRequester) else Modifier)
                         .focusProperties { if (category == selectedCategory) right = contentRequester }
                         .onFocusChanged {
                             focused = it.isFocused
+                            if (it.isFocused) scope.launch { bringIntoView.bringIntoView() }
                             onRailFocusChanged(it.isFocused)
                         }
                         .background(if (selected || focused) ThemeRuntime.frostStrongTint else Color.Transparent, RoundedCornerShape(12.dp))
