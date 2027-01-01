@@ -162,7 +162,7 @@ object DiagExporter {
         "[logcat] status=${capture.status} truncated=${capture.truncated} timeoutMs=1500\n" +
             redactPlaybackLogcat(app + "\n[logcat]\n" + capture.bytes.toString(Charsets.UTF_8))
 
-    fun export(context: Context, payload: DiagPayload, kind: String = "playback"): File {
+    fun export(context: Context, payload: DiagPayload, kind: String = "playback", mode: DiagnosticShareMode = DiagnosticShareMode.Minimal): File {
         val root = context.getExternalFilesDir(null) ?: context.filesDir
         val dir = File(root, "diag").apply { mkdirs() }
         val out = File(dir, archiveName(kind))
@@ -188,11 +188,11 @@ object DiagExporter {
         }
         (1..5).forEach { n -> File(root, "crash-$n.txt").takeIf(File::exists)?.let { files["crash-$n.txt"] = readPrefix(it) } }
         File(root, "crash-latest.txt").takeIf(File::exists)?.let { files["crash-latest.txt"] = readPrefix(it) }
-        return publishToDownloads(context, out, files)
+        return publishToDownloads(context, out, files, mode)
     }
 
-    internal fun publishToDownloads(context: Context, out: File, files: Map<String, String>): File =
-        publishArchive(out, { writeArchive(out, files) }) { copyToDownloads(context, out) }
+    internal fun publishToDownloads(context: Context, out: File, files: Map<String, String>, mode: DiagnosticShareMode = DiagnosticShareMode.Minimal): File =
+        publishArchive(out, { writeArchive(out, shareDiagnosticFiles(files, mode, currentToken())) }) { copyToDownloads(context, out) }
 
     // Serialize creation through publication so rotation cannot unlink another export in progress.
     @Synchronized

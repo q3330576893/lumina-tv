@@ -215,9 +215,9 @@ fun SettingsAbout(
         },
         confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { licensesOpen = false }) { Text("关闭") } },
     )
-    DiagExportDialog(visible = showDiagExport, onDismiss = { showDiagExport = false }) { outcome ->
+    DiagExportDialog(visible = showDiagExport, onDismiss = { showDiagExport = false }) { outcome, mode ->
         withContext(Dispatchers.IO) {
-            exportDiagnosticBundle(context, environmentDiagnosticPayload(context, outcome), "environment")
+            exportDiagnosticBundle(context, environmentDiagnosticPayload(context, outcome), "environment", mode)
         }
     }
 }

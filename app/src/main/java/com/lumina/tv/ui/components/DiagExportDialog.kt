@@ -41,7 +41,7 @@ private val DIAG_OUTCOMES = listOf("黑屏", "卡缓冲", "没声音", "花屏",
 fun DiagExportDialog(
     visible: Boolean,
     onDismiss: () -> Unit,
-    export: suspend (String) -> File,
+    export: suspend (String, com.lumina.tv.diag.DiagnosticShareMode) -> File,
 ) {
     if (!visible) return
     val context = LocalContext.current
@@ -50,6 +50,7 @@ fun DiagExportDialog(
     var outcome by remember { mutableStateOf(DIAG_OUTCOMES.first()) }
     var expanded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var detailed by remember { mutableStateOf(false) }
     var resultPath by remember { mutableStateOf<String?>(null) }
     var exportedFile by remember { mutableStateOf<File?>(null) }
     var missingDiagnosticFacts by remember { mutableStateOf(0) }
@@ -93,6 +94,10 @@ fun DiagExportDialog(
                         }
                     }
                     TextButton(modifier = Modifier.tvFocusTarget(), onClick = { expanded = true }) { Text("选择现象") }
+                    Text("简版包含设备、引擎、错误分类和性能数据；观看条目使用包内代号，路径模板化，自由文本日志省略。")
+                    TextButton(enabled = !busy, modifier = Modifier.tvFocusTarget(), onClick = { detailed = !detailed }) {
+                        Text(if (detailed) "详细模式：包含片名、条目 ID、路径及日志（已去凭据）；切回简版" else "当前为简版；选择详细模式…")
+                    }
                     Text(if (busy) "正在打包…" else "文件只保存在本机，不会上传。")
                 } else {
                     Text("已保存到 ${resultPath.orEmpty()}")
@@ -136,7 +141,7 @@ fun DiagExportDialog(
                 busy = true
                 scope.launch {
                     runCatching {
-                        val file = export(outcome)
+                        val file = export(outcome, if (detailed) com.lumina.tv.diag.DiagnosticShareMode.Detailed else com.lumina.tv.diag.DiagnosticShareMode.Minimal)
                         val missing = withContext(Dispatchers.IO) {
                             ZipFile(file).use { zip ->
                                 val entry = zip.getEntry("diagnostics-gap.json")

@@ -121,9 +121,9 @@ fun PlayerScreen(
         PlayerTrackMenus(c)
         PlayerAudioDecodeNotice(c)
     }
-    DiagExportDialog(visible = showDiagExport, onDismiss = { showDiagExport = false }) { outcome ->
+    DiagExportDialog(visible = showDiagExport, onDismiss = { showDiagExport = false }) { outcome, mode ->
         val payload = withContext(Dispatchers.Main.immediate) { buildDiagPayload(outcome) }
-        exportDiagnosticBundle(context, payload, "playback")
+        exportDiagnosticBundle(context, payload, "playback", mode)
     }
     }
 }

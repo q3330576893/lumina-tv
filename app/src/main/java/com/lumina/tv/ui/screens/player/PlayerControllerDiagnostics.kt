@@ -293,9 +293,9 @@ internal fun PlayerController.buildDiagPayload(outcome: String): PlaybackDiagBun
 }
 
 // The shared DiagPayload has a fixed archive entry list. Keep the extra entry local to Erika.
-internal suspend fun exportDiagnosticBundle(context: Context, bundle: PlaybackDiagBundle, kind: String): File {
+internal suspend fun exportDiagnosticBundle(context: Context, bundle: PlaybackDiagBundle, kind: String, mode: com.lumina.tv.diag.DiagnosticShareMode = com.lumina.tv.diag.DiagnosticShareMode.Minimal): File {
     val logs = bundle.payload
-    val stats = bundle.erikaStatsJson ?: return exportDiagnosticBundle(context, logs, kind)
+    val stats = bundle.erikaStatsJson ?: return exportDiagnosticBundle(context, logs, kind, mode)
     return runInterruptible(Dispatchers.IO) {
         val root = context.getExternalFilesDir(null) ?: context.filesDir
         val directory = File(root, "diag").apply { mkdirs() }
@@ -332,6 +332,6 @@ internal suspend fun exportDiagnosticBundle(context: Context, bundle: PlaybackDi
             if (file.isFile) files[file.name] = readDiagnosticTail(file)
         }
         if (Thread.currentThread().isInterrupted) throw InterruptedException("Diagnostic export cancelled")
-        DiagExporter.publishToDownloads(context, out, files)
+        DiagExporter.publishToDownloads(context, out, files, mode)
     }
 }

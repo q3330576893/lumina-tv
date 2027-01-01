@@ -343,7 +343,7 @@ internal fun environmentDiagnosticPayload(context: Context, outcome: String): Di
 }
 
 /** Both UI entry points use this IO boundary; the ZIP formatter itself remains shared. */
-internal suspend fun exportDiagnosticBundle(context: Context, logs: DiagPayload, kind: String): File =
+internal suspend fun exportDiagnosticBundle(context: Context, logs: DiagPayload, kind: String, mode: com.lumina.tv.diag.DiagnosticShareMode = com.lumina.tv.diag.DiagnosticShareMode.Minimal): File =
     runInterruptible(Dispatchers.IO) {
         val root = context.getExternalFilesDir(null) ?: context.filesDir
         val directory = File(root, "diag").apply { mkdirs() }
@@ -383,7 +383,7 @@ internal suspend fun exportDiagnosticBundle(context: Context, logs: DiagPayload,
             (1..5).forEach { n -> File(root, "crash-$n.txt").takeIf(File::isFile)?.let { files["crash-$n.txt"] = readDiagnosticTail(it) } }
             File(root, "crash-latest.txt").takeIf(File::isFile)?.let { files["crash-latest.txt"] = readDiagnosticTail(it) }
             // Explicit allowlist above: private raw native protobufs never enter a diagnostic bundle.
-            DiagExporter.publishToDownloads(context, out, files)
+            DiagExporter.publishToDownloads(context, out, files, mode)
         } catch (error: Throwable) {
             // A successfully written app copy remains available even if public export fails.
             throw error

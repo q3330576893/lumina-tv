@@ -257,7 +257,7 @@ object M13Checks {
         check("已保存到 \${resultPath.orEmpty()}" in dialog && "resultPath = file.absolutePath" in dialog)
         check("保存到其他位置…" in dialog && "ActivityResultContracts.RequestPermission()" in dialog)
         val playerExport = File("src/main/java/com/lumina/tv/ui/screens/PlayerDiagnostics.kt").readText()
-        check("DiagExporter.publishToDownloads(context, out, files)" in playerExport)
+        check("DiagExporter.publishToDownloads(context, out, files, mode)" in playerExport)
         val name = DiagExporter.archiveName("playback", Date(1_795_936_000_000))
         check(name.matches(Regex("lumina-diag-playback-\\d{8}-\\d{6}-\\d{3}\\.zip")))
         check("Download/LuminaTV/" in File("src/main/res/xml/diag_file_paths.xml").readText())
