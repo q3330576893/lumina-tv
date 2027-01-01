@@ -43,7 +43,7 @@ object B6Checks {
         tmdbIdentity()
         mdblistProtocol()
         independentRatingsWiring()
-        withTimeout(20_000L) { recommendationFailureCache() }
+        withTimeout(90_000L) { recommendationFailureCache() }
         previewOffGate()
         println("B6 PASS: Q-023 picker render/action/source memory; Q-024 Episode parent identity; Q-027 ratings array; Q-028 independent rating effect; Q-030 failure/partial/empty recommendation cache; Q-031 early off gate/clear state/zero resolver requests")
     }

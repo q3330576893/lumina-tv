@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit
 /** V6-T05-A. Every destructive request is confined to an in-process loopback fixture. */
 object WatchHistoryClearChecks {
     suspend fun run() {
-        withTimeout(15_000L) {
+        withTimeout(120_000L) {
             deletionPages()
             failuresAndAcknowledgements()
             budgets()

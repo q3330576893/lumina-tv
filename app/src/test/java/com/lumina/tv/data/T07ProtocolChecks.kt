@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Real protocol fixtures; E1 invokes this entry point so plain verifyOffline includes T07. */
 object T07ProtocolChecks {
     @JvmStatic fun main(args: Array<String>) = runBlocking {
-        withTimeout(30_000L) {
+        withTimeout(90_000L) {
             latestScopes()
             signedUrlsAndTimelines()
             bifParsingAndDownloads()

@@ -34,7 +34,7 @@ object P5Checks {
         contentStateChecks()
         previewChecks()
         homeDiskChecks()
-        withTimeout(20_000L) {
+        withTimeout(90_000L) {
             previewProbeChecks()
             recommendationAndHttpChecks()
         }

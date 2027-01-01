@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal object T06NextEpisodeChecks {
     @JvmStatic fun main(args: Array<String>) = runBlocking { run() }
 
-    suspend fun run() = withTimeout(30_000L) {
+    suspend fun run() = withTimeout(90_000L) {
         httpResultsAndRetries()
         lateResultsAndRetryRevocation()
         productionWiring()

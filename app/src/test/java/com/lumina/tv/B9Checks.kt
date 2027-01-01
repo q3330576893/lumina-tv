@@ -138,7 +138,7 @@ object B9Checks {
 
     private fun exitTraces() {
         var closed = false
-        val anr = ExitTraceReader.read(ExitTraceKind.ANR, 30) {
+        val anr = ExitTraceReader.read(ExitTraceKind.ANR, 30, timeoutMs = 10_000L) {
             object : ByteArrayInputStream("main thread blocked\ntoken=trace-secret".toByteArray()) {
                 override fun close() { closed = true; super.close() }
             }
@@ -148,7 +148,7 @@ object B9Checks {
         for (kind in ExitTraceKind.entries) {
             var read = 0
             closed = false
-            val large = ExitTraceReader.read(kind, 36) {
+            val large = ExitTraceReader.read(kind, 36, timeoutMs = 10_000L) {
                 object : ByteArrayInputStream(ByteArray(kind.limit * 2) { 65 }) {
                     override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) read += it }
                     override fun close() { closed = true; super.close() }
@@ -158,20 +158,20 @@ object B9Checks {
             if (kind == ExitTraceKind.NATIVE) {
                 check(large.nativeFileName.endsWith(".pb.partial") && "not a complete protobuf" in large.report())
             }
-            check(ExitTraceReader.read(kind, 36) { null }.status == "not_provided")
-            check(ExitTraceReader.read(kind, 36) { ByteArrayInputStream(byteArrayOf()) }.status == "empty")
+            check(ExitTraceReader.read(kind, 36, timeoutMs = 10_000L) { null }.status == "not_provided")
+            check(ExitTraceReader.read(kind, 36, timeoutMs = 10_000L) { ByteArrayInputStream(byteArrayOf()) }.status == "empty")
             closed = false
-            val failed = ExitTraceReader.read(kind, 36) {
+            val failed = ExitTraceReader.read(kind, 36, timeoutMs = 10_000L) {
                 object : ByteArrayInputStream(byteArrayOf(1)) {
                     override fun read(b: ByteArray, off: Int, len: Int): Int = throw IOException("must not leak secret")
                     override fun close() { closed = true }
                 }
             }
             check(closed && failed.status == "read_failed:IOException" && "secret" !in failed.report())
-            check(ExitTraceReader.read(kind, kind.minSdk - 1) { error("Unsupported API opened stream") }.status == "unsupported_api")
+            check(ExitTraceReader.read(kind, kind.minSdk - 1, timeoutMs = 10_000L) { error("Unsupported API opened stream") }.status == "unsupported_api")
         }
         val protobuf = byteArrayOf(8, 1, 18, 2, -1, -2)
-        val native = ExitTraceReader.read(ExitTraceKind.NATIVE, 31) { ByteArrayInputStream(protobuf) }
+        val native = ExitTraceReader.read(ExitTraceKind.NATIVE, 31, timeoutMs = 10_000L) { ByteArrayInputStream(protobuf) }
         check(native.bytes.contentEquals(protobuf) && native.kind.format == "tombstone-protobuf")
         check("native-trace-latest.pb" in native.report() && '\uFFFD' !in native.report())
         val handler = source("CrashHandler.kt")

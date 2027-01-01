@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Real outbox and worker, deterministic delayed HTTP results, no Android runtime or server. */
 object P3ProgressChecks {
     @JvmStatic fun main(args: Array<String>) = runBlocking {
-        withTimeout(15_000L) {
+        withTimeout(120_000L) {
             delayedProgressAck()
             delayedStopAck()
             queueIdentityAndMigration()

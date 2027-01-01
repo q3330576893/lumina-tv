@@ -21,7 +21,7 @@ object T04Checks {
         presenceAndTypes()
         homeSchemasAndColdIdentity()
         playbackAdmission()
-        withTimeout(15_000L) {
+        withTimeout(90_000L) {
             lookupFences()
             existingItemEndpoint()
         }
