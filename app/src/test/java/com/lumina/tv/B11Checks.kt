@@ -90,7 +90,9 @@ object B11Checks {
         check(tmdbExternalCacheIsFresh(1_000L, 1_299L, 300L))
         check(!tmdbExternalCacheIsFresh(1_000L, 1_300L, 300L))
         check(!tmdbExternalCacheIsFresh(1_100L, 1_000L, 300L))
-        check("unavailableTrickplay" !in source("data/EmbyClient.kt"))
+        for (unit in listOf("data/EmbyClient.kt", "data/EmbyPlaybackResponses.kt")) {
+            check("unavailableTrickplay" !in source(unit))
+        }
     }
 
     private fun lifecycleAndPlaybackWiring() {

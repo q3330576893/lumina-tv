@@ -581,7 +581,9 @@ object T09Checks {
         check(home.contains("loadedHeroImages = setOf(loaded.imageUrl)\n                frame = loaded"))
         check(home.contains("displayLayer?.imageUrl in loadedHeroImages") &&
             home.contains("AppRuntime.client === client && account == homeIdentity"))
-        check(!home.contains("recentlyShownHeroIds"))
+        for (unit in listOf(home, read("ui/screens/HomeHeroPolicies.kt"), read("ui/screens/HomeLibraryRequests.kt"))) {
+            check(!unit.contains("recentlyShownHeroIds"))
+        }
         check(read("ui/screens/SplashScreen.kt").contains("splashShimmerOffsetPx(shimmerX, this)"))
         val logoRequest = read("data/TmdbClient.kt").substringAfter("private suspend fun fetchLogo(")
             .substringBefore("private suspend fun getJson(")

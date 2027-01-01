@@ -76,9 +76,10 @@ object B3Checks {
         check(failure.status == SeasonDirectoryStatus.FAILURE && failure.error != null && failure.seasons.isEmpty())
 
         val detail = File("src/main/java/com/lumina/tv/ui/screens/DetailScreen.kt").readText()
+        val requests = File("src/main/java/com/lumina/tv/ui/screens/DetailRequests.kt").readText()
         check("parts.cacheData(it0, at = itemFetchedAt)?.let { LibraryCache.putDetail(id, it, cacheRevision) }" in detail)
-        check("item.type == \"Series\" && directory.status != SeasonDirectoryStatus.SUCCESS" in detail)
-        check("seasonResult.getOrNull()?.isEmpty() == true" in detail && "empty-season-directory" in detail)
+        check("item.type == \"Series\" && directory.status != SeasonDirectoryStatus.SUCCESS" in requests)
+        check("seasonResult.getOrNull()?.isEmpty() == true" in requests && "empty-season-directory" in requests)
         check("episodesStaleOf" in detail && "episodeReloadTick" in detail)
         val player = com.lumina.tv.playerScreenSource()
         check("LibraryCache.putEpisodes(sid, item.seasonId, episodes)" !in player)

@@ -573,7 +573,9 @@ object B7Checks {
         check(embyMetadata.contains("timeoutMs: Long = 20_000L"))
         check(embyMetadata.contains("withRequestBudget(timeoutMs) { withContext(Dispatchers.IO, block) }"))
         check(!embyMetadata.contains("withTimeout("))
-        check(!root.resolve("src/main/java/com/lumina/tv/data/EmbyClient.kt").readText().contains("withThirdPartyMetadataContext"))
+        for (unit in listOf("EmbyClient.kt", "EmbyPlaybackResponses.kt")) {
+            check(!root.resolve("src/main/java/com/lumina/tv/data/$unit").readText().contains("withThirdPartyMetadataContext"))
+        }
 
         val home = root.resolve("src/main/java/com/lumina/tv/ui/screens/HomeScreen.kt").readText()
         val hero = home.substringAfter("private fun Hero(").substringBefore("private fun MediaRow(")
