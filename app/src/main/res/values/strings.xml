@@ -137,4 +137,13 @@
     </plurals>
     <string name="login_connection_refused">连接被拒绝（CONNECTION_REFUSED），请检查服务器是否运行及端口配置</string>
     <string name="login_dns_failure">无法解析服务器地址（DNS_FAILED），请检查地址及网络 DNS</string>
+    <string name="login_direct_input">优先在电视直接输入密码；也可用手机配对</string>
+    <string name="login_transport_links">手机→电视：局域网 HTTP，仅在本机或同一可信网络使用。电视→Emby：是否加密由所选 HTTP / HTTPS 协议决定。</string>
+    <string name="login_pair_transport">配对地址仅供可信局域网使用；手机表单经 HTTP 发送密码，选择 HTTPS 服务器只保护电视→Emby。</string>
+    <string name="login_http_label">HTTP 未加密：仅在可信网络连接 Emby</string>
+    <string name="login_http_warning_title">确认使用 HTTP？</string>
+    <string name="login_http_warning">电视→Emby 将以未加密的 HTTP 发送凭据，仅在可信网络继续。手机→电视配对也是局域网 HTTP；Emby 的 HTTPS 无法保护该段。将记住此服务器 host:port 的确认，不保存密码。</string>
+    <string name="login_http_continue">信任此网络并继续</string>
+    <string name="login_transport_cancel">取消</string>
+    <string name="login_copied_trusted">已复制，仅在可信局域网使用</string>
 </resources>

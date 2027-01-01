@@ -3,6 +3,8 @@ import com.lumina.tv.diag.PageLog
 
 import com.lumina.tv.R
 import androidx.compose.ui.res.stringResource
+import com.lumina.tv.data.HttpTransportConsent
+import kotlinx.coroutines.CompletableDeferred
 import com.lumina.tv.data.ImageSizes
 
 import com.lumina.tv.ui.components.tvFocusTarget
@@ -194,6 +196,15 @@ fun LoginScreen(
     val scope = rememberCoroutineScope()
     val prefs = AppRuntime.prefs
     val attempts = remember { LoginAttemptGuard() }
+    val httpConsent = remember(context) { HttpTransportConsent(context.getSharedPreferences("transport_consent", Context.MODE_PRIVATE)) }
+    var httpConfirmation by remember { mutableStateOf<Pair<ServerAddress, CompletableDeferred<Boolean>>?>(null) }
+
+    suspend fun confirmTransport(address: ServerAddress): Boolean {
+        if (httpConsent.accepted(address)) return true
+        val answer = CompletableDeferred<Boolean>()
+        httpConfirmation = address to answer
+        return try { answer.await() } finally { httpConfirmation = null }
+    }
     var loginJob by remember { mutableStateOf<Job?>(null) }
     val initialAddress = remember { (draft?.url ?: prefs?.baseUrl)?.let { parseServerAddress(it) } }
     var scheme by remember { mutableStateOf(initialAddress?.scheme ?: "http") }
@@ -302,6 +313,8 @@ fun LoginScreen(
     }
 
     suspend fun loginAt(base: String, name: String, password: String, pair: LoginPairSnapshot) {
+        val endpoint = parseServerAddress(base) ?: return
+        if (!confirmTransport(endpoint)) return
         val client = EmbyClient(baseUrl = base, deviceId = prefs?.deviceId ?: "lumina-tv")
         val newSession = try { client.login(base, name, password) } finally { client.close() }
         currentCoroutineContext().ensureActive()
@@ -349,6 +362,7 @@ fun LoginScreen(
         probing = true; error = null
         loginJob = scope.launch {
             try {
+                if (!confirmTransport(address)) return@launch
                 val candidates = loginProbeCandidates(address, onlyPrimary)
                 val deadlineNanos = System.nanoTime() + 26_000_000_000L
                 var found: String? = null
@@ -492,6 +506,19 @@ fun LoginScreen(
     }
 
     TvFocusBoundary(entry = loginFocusRequester, modifier = Modifier.fillMaxSize()) {
+    httpConfirmation?.let { (address, answer) ->
+        AlertDialog(
+            onDismissRequest = { answer.complete(false) },
+            title = { Text(stringResource(R.string.login_http_warning_title)) },
+            text = { Text(stringResource(R.string.login_http_warning)) },
+            confirmButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
+                // Even if the preference commit fails, consent covers this attempt only.
+                httpConsent.accept(address)
+                answer.complete(true)
+            }) { Text(stringResource(R.string.login_http_continue)) } },
+            dismissButton = { TextButton(modifier = Modifier.tvFocusTarget(), onClick = { answer.complete(false) }) { Text(stringResource(R.string.login_transport_cancel)) } },
+        )
+    }
     if (!loginErrorDialog.isNullOrBlank()) AlertDialog(
         onDismissRequest = { loginErrorDialog = null },
         title = { Text(stringResource(R.string.login_failed)) },
@@ -839,7 +866,7 @@ private fun LoginCard(
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.login_title), color = Ink, fontSize = LuminaType.PanelTitle.fontSize, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(LuminaSpacing.Caption))
-                Text(stringResource(R.string.login_subtitle), color = InkSub, fontSize = LuminaType.Label.fontSize)
+                Text(stringResource(R.string.login_direct_input), color = InkSub, fontSize = LuminaType.Label.fontSize)
             }
             FocusSurface(Modifier.height(LuminaSize.MenuChipHeight), corner = LuminaRadius.ScanAction, scaleTo = 1.04f, onClick = { qrOpen = true }) { focused ->
                 Row(
@@ -900,11 +927,11 @@ private fun LoginCard(
                         QrCode(pairingUrl, size = qrSize)
                         Text(stringResource(R.string.login_lan), color = Ink, fontSize = LuminaType.Label.fontSize)
                         Text(pairingUrl, color = VioletBright, fontSize = LuminaType.Label.fontSize)
-                        Text(stringResource(R.string.login_browser), color = InkSub, fontSize = LuminaType.Label.fontSize)
+                        Text(stringResource(R.string.login_pair_transport), color = InkSub, fontSize = LuminaType.Label.fontSize)
                         AppRuntime.pairingRefreshNotice?.let { Text(it, color = VioletBright, fontSize = LuminaType.Label.fontSize) }
                         TextButton(modifier = Modifier.tvFocusTarget(), onClick = {
                             clipboard.setText(AnnotatedString(pairingUrl))
-                            android.widget.Toast.makeText(context, context.getString(R.string.login_copied), android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, context.getString(R.string.login_copied_trusted), android.widget.Toast.LENGTH_SHORT).show()
                         }) { Text(stringResource(R.string.login_copy), color = VioletBright) }
                     } else {
                         Text(AppRuntime.pairingError ?: stringResource(R.string.login_fetching), color = InkSub, fontSize = LuminaType.Label.fontSize)
@@ -922,6 +949,8 @@ private fun LoginCard(
             }
         }
 
+        Text(stringResource(R.string.login_transport_links), color = InkSub, fontSize = LuminaType.Label.fontSize)
+        if (scheme == "http") Text(stringResource(R.string.login_http_label), color = VioletBright, fontSize = LuminaType.Label.fontSize)
         // 协议
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(LuminaSpacing.Sm)) {
             Text(stringResource(R.string.login_scheme), color = InkSub, fontSize = LuminaType.Label.fontSize)
