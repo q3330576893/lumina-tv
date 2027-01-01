@@ -26,8 +26,9 @@ import org.junit.runner.RunWith
  *
  * Use a disposable test account/device. These checks do not prove Home data,
  * player/decoder release, heap leak freedom, audible output, or performance.
- * See docs/device-acceptance.md for the manual acceptance gates and the
- * AndroidX Test offline dependency blocker. Do not treat compilation as PASS.
+ * See scripts/DEVICE_VALIDATION.md for the independent runner, case matrix and
+ * AndroidX Test offline dependency blocker. Reports: app/build/reports/device.
+ * Do not treat compilation or offline samples as device PASS.
  */
 @RunWith(AndroidJUnit4::class)
 class DeviceSmokeTest {
