@@ -259,7 +259,7 @@ internal fun buildPlayerDiagPayload(
         .put("videoRangeType", videoStream?.videoRangeType ?: JSONObject.NULL)
         .put("profile", videoStream?.profile ?: JSONObject.NULL)
         .put("displayTitle", videoStream?.displayTitle ?: JSONObject.NULL)
-        .put("externalLinks", runCatching { JSONObject(TmdbClient.externalLinkDiagnosticSnapshot()) }.getOrNull() ?: JSONObject.NULL)
+        .put("externalLinks", runCatching { JSONObject(TmdbClient.externalLinkDiagnosticSnapshot(AppRuntime.sessionSummary?.accountScope, item.id)) }.getOrNull() ?: JSONObject.NULL)
         .put("decoderPath", dvDecoderPath ?: JSONObject.NULL)
         .put("hasPlaybackError", error != null)
         .put("hasPlaybackNotice", playbackStatusNotice != null)

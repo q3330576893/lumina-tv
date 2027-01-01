@@ -825,14 +825,16 @@ fun DetailScreen(
         resolvedExternalLinks = null
         val current = metadataItem ?: return@LaunchedEffect
         resolvedExternalLinks = catchingRequest {
-            TmdbClient.externalLinks(
+            TmdbClient.externalLinksWithEvidence(
+                accountScope = AppRuntime.sessionSummary?.accountScope,
+                itemId = id,
                 type = current.type,
                 title = current.name,
                 year = current.year,
                 embyImdbId = current.providerIds["imdb"],
                 embyTmdbId = current.providerIds["tmdb"],
                 embyTvdbId = current.providerIds["tvdb"],
-            )
+            ).links
         }.getOrNull()
     }
 

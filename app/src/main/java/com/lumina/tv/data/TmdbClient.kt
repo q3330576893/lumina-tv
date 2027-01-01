@@ -83,30 +83,48 @@ object TmdbClient {
     private val searchCache = NullableRequestCache<String>(300_000L, 200)
     @Volatile var lastRequestFailure: String? = null
         private set
-    @Volatile private var externalLinkDiagnostic = JSONObject().put("status", "not_attempted").toString()
+    data class ExternalLinkResult(val queryIdentity: String, val links: ExternalLinks?, val diagnosticJson: String)
+    private val externalEvidence = ExternalLinkEvidenceStore()
 
-    fun externalLinkDiagnosticSnapshot(): String = externalLinkDiagnostic
+    fun externalLinkDiagnosticSnapshot(accountScope: String? = null, itemId: String = ""): String =
+        externalEvidence.snapshot(externalLinkBinding(accountScope, itemId))
+
+    suspend fun externalLinks(
+        type: String, title: String, year: Int?, embyImdbId: String?, embyTmdbId: String?, embyTvdbId: String?,
+    ): ExternalLinks? = externalLinksWithEvidence(null, "", type, title, year, embyImdbId, embyTmdbId, embyTvdbId).links
 
     /** Resolve missing provider IDs for a detail item without blocking its first render. */
-    suspend fun externalLinks(
+    suspend fun externalLinksWithEvidence(
+        accountScope: String?,
+        itemId: String,
         type: String,
         title: String,
         year: Int?,
         embyImdbId: String?,
         embyTmdbId: String?,
         embyTvdbId: String?,
-    ): ExternalLinks? = withThirdPartyMetadataContext(METADATA_CALL_TIMEOUT_MS) {
-        if (tmdbMediaPath(type) == null) return@withThirdPartyMetadataContext null
+    ): ExternalLinkResult = withThirdPartyMetadataContext(METADATA_CALL_TIMEOUT_MS) {
+        val binding = externalLinkBinding(accountScope, itemId)
+        val queryIdentity = stableCacheDigest("tmdb-query-v1", binding.orEmpty(), type, title, year.toString(),
+            embyImdbId.orEmpty(), embyTmdbId.orEmpty(), embyTvdbId.orEmpty())
+        fun observed(links: ExternalLinks?, diagnostic: JSONObject): ExternalLinkResult {
+            val evidence = ExternalLinkResult(queryIdentity, links,
+                diagnostic.put("queryIdentity", queryIdentity).toString())
+            externalEvidence.record(binding, evidence)
+            return evidence
+        }
+        if (tmdbMediaPath(type) == null) return@withThirdPartyMetadataContext observed(null,
+            JSONObject().put("status", "not_applicable").put("cacheHit", false))
         val local = ExternalLinks(embyImdbId?.takeIf(String::isNotBlank),
             embyTmdbId?.takeIf(String::isNotBlank), embyTvdbId?.takeIf(String::isNotBlank))
         if (!configured || (local.tmdbId != null && !needsExternalIds(local.imdbId))) {
-            externalLinkDiagnostic = JSONObject()
+            val diagnostic = JSONObject().put("cacheHit", false)
                 .put("status", if (configured) "emby_provider_ids" else "unconfigured")
                 .put("tmdbId", local.tmdbId ?: JSONObject.NULL)
                 .put("imdbId", local.imdbId ?: JSONObject.NULL)
                 .put("tvdbId", local.tvdbId ?: JSONObject.NULL)
-                .toString()
-            return@withThirdPartyMetadataContext local.takeIf { it.imdbId != null || it.tmdbId != null || it.tvdbId != null }
+            return@withThirdPartyMetadataContext observed(
+                local.takeIf { it.imdbId != null || it.tmdbId != null || it.tvdbId != null }, diagnostic)
         }
         // Cache the remote steps independently so local IDs cannot mask a failed lookup.
         val search = if (local.tmdbId == null && title.isNotBlank()) {
@@ -123,8 +141,10 @@ object TmdbClient {
             tvdbId = embyTvdbId?.takeIf(String::isNotBlank) ?: external?.tvdbId,
         ).takeIf { it.imdbId != null || it.tmdbId != null || it.tvdbId != null }
         currentCoroutineContext().ensureActive()
-        externalLinkDiagnostic = JSONObject()
-            .put("title", title)
+        val diagnostic = JSONObject()
+            .put("cacheHit", search?.cacheHit == true || ids?.cacheHit == true)
+            .put("searchCacheHit", search?.cacheHit ?: JSONObject.NULL)
+            .put("externalIdsCacheHit", ids?.cacheHit ?: JSONObject.NULL)
             .put("tmdbId", tmdbId ?: JSONObject.NULL)
             .put("tmdbSearch", when {
                 !embyTmdbId.isNullOrBlank() -> "emby_provider_id"
@@ -142,8 +162,7 @@ object TmdbClient {
             })
             .put("imdbId", result?.imdbId ?: JSONObject.NULL)
             .put("tvdbId", result?.tvdbId ?: JSONObject.NULL)
-            .toString()
-        result
+        observed(result, diagnostic)
     }
 
     private suspend fun searchTmdbId(type: String, title: String, year: Int?): MetadataResult<String> {
@@ -279,4 +298,22 @@ object TmdbClient {
             null
         }
     }
+}
+
+/** Ephemeral, bounded same-item evidence. No title, credential or persistent viewing history. */
+internal fun externalLinkBinding(accountScope: String?, itemId: String): String? =
+    if (accountScope.isNullOrBlank() || itemId.isBlank()) null
+    else stableCacheDigest("tmdb-external-v1", accountScope, itemId)
+
+internal class ExternalLinkEvidenceStore(private val capacity: Int = 32) {
+    private val results = LinkedHashMap<String, TmdbClient.ExternalLinkResult>()
+    @Synchronized fun record(binding: String?, result: TmdbClient.ExternalLinkResult) {
+        if (binding == null) return
+        results.remove(binding)
+        results[binding] = result
+        while (results.size > capacity) results.remove(results.keys.first())
+    }
+    @Synchronized fun snapshot(binding: String?): String = binding?.let { results[it]?.diagnosticJson }
+        ?: JSONObject().put("status", "unknown").put("reason", "no matching item evidence")
+            .put("cacheHit", JSONObject.NULL).toString()
 }

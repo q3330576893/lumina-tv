@@ -5,7 +5,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 /** A failed request can still supply usable partial data (e.g. a missing logo). */
-internal data class MetadataResult<T>(val value: T?, val failed: Boolean = false)
+internal data class MetadataResult<T>(val value: T?, val failed: Boolean = false, val cacheHit: Boolean = false)
 
 /** Bounds successful values and misses separately; cache hits refresh recency, not the miss TTL. */
 internal class NullableRequestCache<T : Any>(
@@ -36,7 +36,7 @@ internal class NullableRequestCache<T : Any>(
             val pending = synchronized(this) {
                 val entry = values[key] ?: misses[key]
                 if (entry != null) {
-                    if (tmdbExternalCacheIsFresh(entry.at, nowMs(), entry.ttl)) return entry.result
+                    if (tmdbExternalCacheIsFresh(entry.at, nowMs(), entry.ttl)) return entry.result.copy(cacheHit = true)
                     values.remove(key)
                     misses.remove(key)
                 }

@@ -36,7 +36,9 @@ object MetadataChecks {
             check(TmdbClient.externalLinks("Series", "test", null, null, "2", "3") ==
                 TmdbClient.ExternalLinks(null, "2", "3"))
             check(TmdbClient.externalLinks("Movie", "test", null, null, null, null) == null)
-            check(JSONObject(TmdbClient.externalLinkDiagnosticSnapshot()).getString("status") == "unconfigured")
+            val unconfigured = TmdbClient.externalLinksWithEvidence("fixture-account", "fixture-item", "Movie", "test", null, null, null, null)
+            check(JSONObject(unconfigured.diagnosticJson).getString("status") == "unconfigured")
+            check(JSONObject(TmdbClient.externalLinkDiagnosticSnapshot()).getString("status") == "unknown")
             check(TmdbClient.lastRequestFailure == null)
         }
     }
