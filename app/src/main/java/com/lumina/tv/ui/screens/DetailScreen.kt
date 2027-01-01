@@ -459,7 +459,6 @@ fun DetailScreen(
     val recommendationRevisions by DetailRecommendationCache.revisions.collectAsState()
     val recommendationRevision = recommendationRevisions[accountScope] ?: 0L
     val detailHazeState = LocalGlassBackdrop.current
-    val heroDrift = rememberDetailHeroDrift()
     val scope = rememberCoroutineScope()
     val detailRevision = LibraryCache.userDataRevision
     var loading by remember(id, client) { mutableStateOf(true) }
@@ -577,7 +576,6 @@ fun DetailScreen(
             pageActive.set(false)
             episodeSourceGate.updateContext(null)
             episodeSourceJob?.cancel()
-            heroDrift.reset()
         }
     }
     fun toggleUserFlag(action: UserFlagMutation, favorite: Boolean) {
@@ -916,6 +914,14 @@ fun DetailScreen(
     val episodeKey = firstPreviewEpisode?.let { Triple(it.id, it.contentVersion, it.runtimeTicks) }
     val seasonKey = selectedSeason?.id?.takeIf { item?.type == "Series" }
     val backgroundMode = AppRuntime.prefs?.detailBackgroundVideo ?: "auto"
+    val heroLifecycle by androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val heroParallaxEnabled = com.lumina.tv.ui.components.detailHeroParallaxEnabled(
+        visible = previewActive && heroLifecycle.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED),
+        staticBackground = backgroundMode == "off",
+        animations = com.lumina.tv.ui.theme.LocalPosterFocusEnvironment.current.animationsEnabled,
+        hasBackdrop = item?.let { client?.backdropUrl(it, 1920) } != null,
+    )
+    val heroDrift = rememberDetailHeroDrift(heroParallaxEnabled)
     LaunchedEffect(previewActive, id, accountScope, item?.contentVersion, item?.runtimeTicks, previewMetadataReady, seasonKey, episodeKey, sourceKey, detailPreviewRetry, backgroundMode) {
         // Gate before cache reuse and every preview-only request (Episodes/trailers/sources/URL).
         if (backgroundMode == "off") {
@@ -1143,7 +1149,7 @@ fun DetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown) {
+                if (heroParallaxEnabled && ev.type == KeyEventType.KeyDown) {
                     when (ev.key) {
                         Key.DirectionLeft -> { heroDrift.nudge(-1, 0); false }
                         Key.DirectionRight -> { heroDrift.nudge(1, 0); false }
@@ -1160,7 +1166,7 @@ fun DetailScreen(
                 backdropUrl = client?.backdropUrl(it0, 1920),
                 drift = heroDrift,
                 hazeState = detailHazeState,
-                parallaxEnabled = !previewActive,
+                parallaxEnabled = heroParallaxEnabled,
                 modifier = Modifier.fillMaxSize(),
             )
             // Navigation animations keep this detail page composed; remove the preview immediately.

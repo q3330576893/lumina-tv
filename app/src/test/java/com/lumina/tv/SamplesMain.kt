@@ -49,6 +49,7 @@ object SamplesMain {
         check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 22) { "Expected all 22 baseline suites including M16 and M17." }
         val allSuites = suites + listOf<Pair<String, () -> Unit>>(
             "R-C57 settings rail scrolling" to { SettingsRailScrollChecks.run() },
+            "R-C58 detail parallax gates" to { DetailParallaxChecks.run() },
             "V7 M23 startup and first screen" to { M23Checks.run() },
             "V7 M24 grid safe areas" to { M24Checks.run() },
             "V8 M25 Flow home visuals" to { M25Checks.run() },
