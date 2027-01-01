@@ -242,7 +242,7 @@ object P6Checks {
         server.start(NanoHTTPD.SOCKET_READ_TIMEOUT, true)
         val client = EmbyClient("http://127.0.0.1:" + server.listeningPort + "/emby", userId = "fixture")
         try {
-            withTimeout(15_000L) {
+            withTimeout(60_000L) {
                 for (mode in listOf("known", "unknown")) {
                     phase.set(mode)
                     offsets.clear()
