@@ -192,6 +192,7 @@ internal fun PlayerMedia3AnalyticsEffects(c: PlayerController) = with(c) {
                 if (currentExo !== exo || !isCurrentMedia3Event(eventTime, exo)) return
                 estimatedBitrate = bitrateEstimate.coerceAtLeast(0L)
                 bytesLoaded = totalBytesLoaded.toLong()
+                transferProgress.bandwidthSample(sessionGeneration, totalBytesLoaded, bitrateEstimate, eventTime.realtimeMs)
             }
         }
         exo.addAnalyticsListener(analytics)

@@ -37,6 +37,8 @@ internal class PlaybackAnalytics(
         private set
     var totalBytes = 0L
         private set
+    var lastCompletedAtMs: Long? = null
+        private set
     private var totalLoadMs = 0L
     private var startupMs = 0L
     private var firstFrame = false
@@ -75,6 +77,7 @@ internal class PlaybackAnalytics(
     override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo,
         mediaLoadData: MediaLoadData) = guarded(eventTime) {
         if (mediaLoadData.dataType == C.DATA_TYPE_MEDIA && loadEventInfo.bytesLoaded > 0 && loadEventInfo.loadDurationMs > 0) {
+            lastCompletedAtMs = it.realtimeMs
             totalBytes += loadEventInfo.bytesLoaded
             totalLoadMs += loadEventInfo.loadDurationMs
             bandwidthBps = (totalBytes.toDouble() * 8_000.0 / totalLoadMs).toLong()

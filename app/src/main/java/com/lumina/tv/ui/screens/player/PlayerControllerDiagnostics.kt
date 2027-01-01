@@ -61,6 +61,12 @@ internal fun PlayerController.failureObservation(event: String, reason: String? 
 
 
 private fun PlayerController.updateDiagnosticPaths() {
+    val now = SystemClock.elapsedRealtime()
+    phaseTimes.put("networkProgress", transferProgress.snapshot(sessionGeneration, now)
+        .put("completedLoadBytes", playbackAnalytics?.totalBytes ?: JSONObject.NULL)
+        .put("completedLoadThroughputBps", playbackAnalytics?.bandwidthBps ?: JSONObject.NULL)
+        .put("completedLoadSampleAgeMs", playbackAnalytics?.lastCompletedAtMs?.let { now - it } ?: JSONObject.NULL)
+        .put("completedEstimateSource", "completed media bytes / summed load duration; not live throughput"))
     phaseTimes.put("failedPaths", failureDiagnostics()).put("recoveryAttempts", recoveryBudget.attempts)
         .put("pathExclusions", JSONArray(pathFailures.exclusionHistory().map { exclusion ->
             JSONObject().put("path", playbackPathJson(exclusion.observation.path))

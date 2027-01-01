@@ -182,3 +182,79 @@ object PlaybackRangeProbe {
         })
     }
 }
+
+/** Read-side deltas only. Never add completed-load bytes or bandwidth sample bytes to this ledger. */
+internal class MediaTransferProgress {
+    private var generation = Int.MIN_VALUE
+    private val active = java.util.IdentityHashMap<Any, Boolean>()
+    private var networkBytes = 0L
+    private var localBytes = 0L
+    private var receivedAt: Long? = null
+    private var sampleAt: Long? = null
+    private var sampleBytes: Long? = null
+    private var estimate: Long? = null
+    private var legacyBytes: Long? = null
+    private var legacyChangedAt: Long? = null
+
+    @Synchronized fun begin(load: Int) {
+        generation = load; active.clear(); networkBytes = 0; localBytes = 0
+        receivedAt = null; sampleAt = null; sampleBytes = null; estimate = null
+        legacyBytes = null; legacyChangedAt = null
+    }
+    @Synchronized fun started(load: Int, source: Any, network: Boolean) {
+        if (load == generation) active[source] = network
+    }
+    @Synchronized fun bytes(load: Int, source: Any, network: Boolean, count: Int, nowMs: Long) {
+        if (load != generation || active[source] != network || count <= 0) return
+        if (network) { networkBytes += count; receivedAt = nowMs } else localBytes += count
+    }
+    @Synchronized fun ended(load: Int, source: Any) { if (load == generation) active.remove(source) }
+    @Synchronized fun bandwidthSample(load: Int, bytes: Long, bitrate: Long, nowMs: Long) {
+        if (load != generation) return
+        sampleAt = nowMs; sampleBytes = bytes; estimate = bitrate
+    }
+    @Synchronized fun observeLegacy(load: Int, bytes: Long, nowMs: Long) {
+        if (load != generation) return
+        if (legacyBytes != bytes) { legacyBytes = bytes; legacyChangedAt = nowMs }
+    }
+    @Synchronized fun snapshot(load: Int, nowMs: Long): JSONObject {
+        if (load != generation) return JSONObject().put("state", "stale")
+        return JSONObject().put("generation", generation).put("observationOnly", true)
+            .put("networkBytes", networkBytes).put("cacheOrLocalBytes", localBytes)
+            .put("lastNetworkReceiveElapsedRealtimeMs", receivedAt ?: JSONObject.NULL)
+            .put("networkBytesUnchangedForMs", receivedAt?.let { nowMs - it } ?: JSONObject.NULL)
+            .put("bandwidthSampleAgeMs", sampleAt?.let { nowMs - it } ?: JSONObject.NULL)
+            .put("bandwidthSampleBytes", sampleBytes ?: JSONObject.NULL)
+            .put("bandwidthEstimateBps", estimate ?: JSONObject.NULL)
+            .put("estimateSource", if (sampleAt == null) "unknown" else "Media3.BandwidthMeter")
+            .put("transferSource", "DataSource.TransferListener; video boundary only")
+            .put("legacyWatchdogBytes", legacyBytes ?: JSONObject.NULL)
+            .put("legacyBytesUnchangedForMs", legacyChangedAt?.let { nowMs - it } ?: JSONObject.NULL)
+            .put("activeTransfers", active.size)
+    }
+}
+
+/** Exactly one observation boundary around video cache-or-upstream, excluding subtitle memory copies. */
+internal fun observeMediaTransfers(
+    factory: androidx.media3.datasource.DataSource.Factory, progress: MediaTransferProgress, generation: Int,
+    nowMs: () -> Long = android.os.SystemClock::elapsedRealtime,
+): androidx.media3.datasource.DataSource.Factory = androidx.media3.datasource.DataSource.Factory {
+    factory.createDataSource().apply {
+        addTransferListener(object : androidx.media3.datasource.TransferListener {
+            override fun onTransferInitializing(source: androidx.media3.datasource.DataSource,
+                dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) = Unit
+            override fun onTransferStart(source: androidx.media3.datasource.DataSource,
+                dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) {
+                progress.started(generation, source, isNetwork)
+            }
+            override fun onBytesTransferred(source: androidx.media3.datasource.DataSource,
+                dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+                progress.bytes(generation, source, isNetwork, bytesTransferred, nowMs())
+            }
+            override fun onTransferEnd(source: androidx.media3.datasource.DataSource,
+                dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) {
+                progress.ended(generation, source)
+            }
+        })
+    }
+}

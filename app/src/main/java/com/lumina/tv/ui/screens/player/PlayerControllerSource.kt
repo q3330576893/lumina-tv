@@ -159,6 +159,7 @@ internal fun PlayerController.loadSource(
     loadWorkJob.cancel()
     loadWorkJob = SupervisorJob(instanceJob)
     val generation = loadCoordinator.beginLoad(sourceId)
+    transferProgress.begin(generation)
     firstFrameRecovery.beginLoad(generation, android.os.SystemClock.elapsedRealtime())
     frameObservation = firstFrameRecovery.observation
     prewarm.invalidate()
@@ -487,7 +488,7 @@ internal fun PlayerController.loadSource(
                     .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS).build())
                     .setUserAgent(LuminaUserAgent.VALUE)
                 val optionalFactory = OptionalVttDataSourceFactory(
-                    targetCacheFactory ?: upstreamFactory,
+                    com.lumina.tv.player.observeMediaTransfers(targetCacheFactory ?: upstreamFactory, transferProgress, generation),
                     subtitleHttpFactory,
                     configs.associate { it.uri to it.id.orEmpty() },
                 ) { id, reason ->

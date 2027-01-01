@@ -156,6 +156,7 @@ internal fun PlayerPlaybackEffects(c: PlayerController) = with(c) {
             val now = android.os.SystemClock.elapsedRealtime()
             playbackAnalytics?.observeBuffering(exo?.playbackState == Player.STATE_BUFFERING, now)
             failureObservation("sample")
+            transferProgress.observeLegacy(sessionGeneration, bytesLoaded, now)
             val bandwidthNotice = startupBandwidth.sample(sessionGeneration, now,
                 playbackAnalytics?.bandwidthBps ?: 0L, requestedBitrateBps ?: 0L,
                 eligible = isCurrentMedia3(exo) && !firstFrameRendered && desiredPlaying && autoNextForeground &&

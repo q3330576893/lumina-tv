@@ -48,6 +48,7 @@ object SamplesMain {
         )
         check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 22) { "Expected all 22 baseline suites including M16 and M17." }
         val allSuites = suites + listOf<Pair<String, () -> Unit>>(
+            "R-C88 transfer progress shadow comparison" to { MediaTransferProgressChecks.run() },
             "R-C87 active playback ownership" to { ActivePlaybackContextChecks.run() },
             "R-C86 UTF-8 diagnostic budgets" to { DiagnosticTextChecks.run() },
             "R-C85 bounded media log windows" to { MediaLogWindowChecks.run() },

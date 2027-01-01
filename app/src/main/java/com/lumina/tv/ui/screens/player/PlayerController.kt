@@ -258,6 +258,8 @@ internal class PlayerController(
 
     val playbackDiagnostics = com.lumina.tv.player.PlaybackDiagnostics { PageLog.add(it) }
 
+    val transferProgress = com.lumina.tv.player.MediaTransferProgress()
+
     val playbackHttpTrace = PlaybackHttpTrace { playbackDiagnostics.identityJson() }
 
     val watchdog = PlaybackWatchdog()
