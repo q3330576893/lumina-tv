@@ -352,7 +352,9 @@ object T08Checks {
             check(changes == 1 && AppRuntime.serverDisplayName == "Renamed A")
             check(p.readSession() == a.copy(serverName = "Renamed A"))
             check(AppRuntime.session === a && AppRuntime.client === client && sender(client) === progressSender)
-            check(org.json.JSONObject(AppRuntime.stateJson()).getString("server") == "Renamed A")
+            val remoteState = org.json.JSONObject(AppRuntime.stateJson())
+            check(!remoteState.has("server") && !remoteState.has("user"))
+            check(remoteState.get("playing") is Boolean)
 
             val changeCount = changes
             check(AppRuntime.renameSavedServer(b.baseUrl, "Renamed B", a))

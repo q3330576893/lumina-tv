@@ -39,6 +39,8 @@ class PairingServer internal constructor(
     private val onRemote: (action: String) -> Unit,
     private val phoneSeek: (Long, Boolean) -> Boolean,
     private val onSearch: (keyword: String) -> Unit,
+    private val remoteExpiresAt: (String) -> Long? = pairingExpiresAt,
+    private val remotePermit: (String) -> (() -> Boolean) = { token -> { remoteExpiresAt(token) != null } },
 ) : NanoHTTPD(port) {
 
     private val main = Handler(Looper.getMainLooper())
@@ -66,7 +68,7 @@ class PairingServer internal constructor(
         return try {
             when {
                 uri == "/" || uri == "/index.html" -> page()
-                uri == "/api/state" && authorized(request, authorize) -> newFixedLengthResponse(
+                uri == "/api/state" && authorized(request) { remoteExpiresAt(it) != null } -> newFixedLengthResponse(
                     Response.Status.OK, "application/json; charset=utf-8", stateFor(request)
                 )
                 uri == "/api/config" && authorized(request, authorize) -> handleConfig(request)
@@ -74,8 +76,8 @@ class PairingServer internal constructor(
                 uri == "/api/pair/pending" -> handlePairPending(request)
                 uri == "/api/pair/confirm" -> handlePairResolution(request, confirm = true)
                 uri == "/api/pair/cancel" -> handlePairResolution(request, confirm = false)
-                uri == "/api/remote" && authorized(request, authorize) -> handleRemote(request)
-                uri == "/api/search" && authorized(request, authorize) -> handleSearch(request)
+                uri == "/api/remote" && authorized(request) { remoteExpiresAt(it) != null } -> handleRemote(request)
+                uri == "/api/search" && authorized(request) { remoteExpiresAt(it) != null } -> handleSearch(request)
                 uri.startsWith("/api/") -> json("{\"ok\":false,\"msg\":\"配对授权无效或已过期\"}")
                 else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "not found")
             }
@@ -174,7 +176,7 @@ class PairingServer internal constructor(
             val delta = checkNotNull(phoneDelta(action))
             state.put(action, delivery.deliver { phoneSeek(delta, false) } == DeliveryOutcome.Accepted)
         }
-        val expiresAt = pairingExpiresAt(token) ?: 0L
+        val expiresAt = remoteExpiresAt(token) ?: 0L
         state.put("remainingMs", (expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
         if (requests.hasLegacyBinding(token)) state.put("pairingStatus", pairMessage(requests.status(token, null)))
         return state.toString()
@@ -218,8 +220,9 @@ class PairingServer internal constructor(
 
     private fun handleRemote(session: IHTTPSession): Response {
         val action = param(session, "action")
+        val permit = remotePermit(param(session, "token"))
         phoneDelta(action)?.let { delta ->
-            val result = delivery.deliver { phoneSeek(delta, true) }
+            val result = delivery.deliver { permit() && phoneSeek(delta, true) }
             val msg = when (result) {
                 DeliveryOutcome.Accepted -> "已请求跳转，请看电视确认"
                 DeliveryOutcome.Processing -> "电视处理中，请勿重复操作"
@@ -227,13 +230,14 @@ class PairingServer internal constructor(
             }
             return json(JSONObject().put("ok", result == DeliveryOutcome.Accepted).put("msg", msg).toString())
         }
-        if (action.isNotEmpty()) mainThread { onRemote(action) }
+        if (action.isNotEmpty()) mainThread { if (permit()) onRemote(action) }
         return json("{\"ok\":true}")
     }
 
     private fun handleSearch(session: IHTTPSession): Response {
         val k = param(session, "keyword").trim()
-        if (k.isNotEmpty()) mainThread { onSearch(k) }
+        val permit = remotePermit(param(session, "token"))
+        if (k.isNotEmpty()) mainThread { if (permit()) onSearch(k) }
         return json("{\"ok\":true}")
     }
 
@@ -269,11 +273,13 @@ class PairingServer internal constructor(
             onRemote: (String) -> Unit,
             phoneSeek: (Long, Boolean) -> Boolean,
             onSearch: (String) -> Unit,
+            remoteExpiresAt: (String) -> Long? = pairingExpiresAt,
+            remotePermit: (String) -> (() -> Boolean) = { token -> { remoteExpiresAt(token) != null } },
         ): PairingServer? {
             var port = DEFAULT_PORT
             while (port < DEFAULT_PORT + 10) {
                 try {
-                    val s = PairingServer(port, stateProvider, onConfig, onPairRequest, pairingExpiresAt, authorize, onRemote, phoneSeek, onSearch)
+                    val s = PairingServer(port, stateProvider, onConfig, onPairRequest, pairingExpiresAt, authorize, onRemote, phoneSeek, onSearch, remoteExpiresAt, remotePermit)
                     s.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
                     return s
                 } catch (_: IOException) {

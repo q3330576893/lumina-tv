@@ -52,6 +52,7 @@ object SamplesMain {
             "R-C58 detail parallax gates" to { DetailParallaxChecks.run() },
             "R-C59 Hero frame alignment" to { HeroFrameAlignmentChecks.run() },
             "R-C60 strict track memory scope" to { com.lumina.tv.data.T10TrackMemoryChecks.main(emptyArray()) },
+            "R-C62 pairing and remote lifetimes" to { PairingLifecycleChecks.run() },
             "V7 M23 startup and first screen" to { M23Checks.run() },
             "V7 M24 grid safe areas" to { M24Checks.run() },
             "V8 M25 Flow home visuals" to { M25Checks.run() },

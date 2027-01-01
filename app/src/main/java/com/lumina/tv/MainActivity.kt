@@ -183,7 +183,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppRuntime.pairingForeground(true)
         AppRuntime.client?.requestProgressFlush()
+    }
+
+    override fun onStop() {
+        AppRuntime.pairingForeground(false)
+        super.onStop()
     }
 
     /** 手机遥控 -> 系统按键事件，直接喂给当前 Compose 焦点系统。 */
@@ -234,10 +240,6 @@ private fun AppRoot(
     LaunchedEffect(Unit) { started = true }
     val appAlpha by animateFloatAsState(if (started) 1f else 0f, tween(180), label = "appAlpha")
     val appScale by animateFloatAsState(if (started) 1f else 0.985f, tween(180), label = "appScale")
-
-    LaunchedEffect(Unit) {
-        if (AppRuntime.pairing == null) AppRuntime.startPairing(context)
-    }
 
     LaunchedEffect(crashNotice) {
         if (!crashNotice.isNullOrBlank()) {

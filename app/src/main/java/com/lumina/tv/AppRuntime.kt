@@ -83,7 +83,8 @@ object AppRuntime {
 
     internal fun pairRequestIsPending(ticket: PairRequestTicket): Boolean = pairing?.isPending(ticket) == true
 
-    @Volatile private var pairingAdvertisement: PairingAdvertisement? = null
+    private val pairingSessions = com.lumina.tv.pair.PairingSessions { SystemClock.elapsedRealtime() }
+    private var pairingExpiryJob: kotlinx.coroutines.Job? = null
     private val pairingMutex = Mutex()
     private val accountWrites = SerialAccountWrites()
 
@@ -145,12 +146,12 @@ object AppRuntime {
     @Synchronized
     fun consumePairingToken(token: String): Boolean {
         if (!validatePairingAccess(token)) return false
-        pairingAdvertisement = null
+        pairingSessions.offer(null)
         return true
     }
 
     fun validatePairingAccess(token: String): Boolean =
-        pairingAdvertisement?.accepts(token, SystemClock.elapsedRealtime()) == true
+        pairingSessions.pairingExpiry(token) != null
 
     @Synchronized
     fun init(context: Context) {
@@ -200,6 +201,8 @@ object AppRuntime {
     private fun activateSession(s: Session, diskAlreadyHandled: Boolean = false) {
         val previous = session
         val accountScope = identityScope(s.baseUrl, s.userId)
+        pairingSessions.account(accountScope)
+        schedulePairingExpiry()
         val identityChanged = previous != null && sessionSummary?.accountScope != accountScope
         if (identityChanged) {
             if (!diskAlreadyHandled) removePreviousHomeDisk(s)
@@ -292,6 +295,10 @@ object AppRuntime {
         ) == true
 
     private fun publishLogout() {
+        pairingSessions.revoke()
+        pairingSessions.account(null)
+        pairingUrl = ""
+        schedulePairingExpiry()
         client?.clearPendingProgress()
         client?.close()
         com.lumina.tv.data.LibraryCache.clear()
@@ -301,6 +308,37 @@ object AppRuntime {
 
     suspend fun startPairing(context: Context) = refreshPairingUrl(context)
 
+    fun pairingForeground(value: Boolean) {
+        pairingSessions.foreground(value)
+        if (!value) pairingUrl = ""
+        schedulePairingExpiry()
+    }
+
+    fun pairingEntryVisible(value: Boolean) {
+        pairingSessions.entry(value)
+        if (!value) pairingUrl = ""
+        schedulePairingExpiry()
+    }
+
+    private fun schedulePairingExpiry() {
+        if (pairing == null && pairingSessions.nextExpiry() == null) return
+        appScope.launch(Dispatchers.Main.immediate) {
+            pairingExpiryJob?.cancel()
+            pairingExpiryJob = appScope.launch(Dispatchers.Main.immediate) {
+                val expiresAt = pairingSessions.nextExpiry()
+                if (expiresAt != null) kotlinx.coroutines.delay((expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
+                pairingMutex.withLock {
+                    if (pairingSessions.nextExpiry() == null) {
+                        pairingUrl = ""
+                        val server = pairing
+                        pairing = null
+                        withContext(NonCancellable + Dispatchers.IO) { runCatching { server?.stop() } }
+                    } else schedulePairingExpiry()
+                }
+            }
+        }
+    }
+
     private fun bindPairingServer() = PairingServer.start(
             stateProvider = { stateJson() },
             onConfig = { token, server, user, pass ->
@@ -308,10 +346,11 @@ object AppRuntime {
             },
             onPairRequest = { ticket, config -> onPairRequest?.invoke(ticket, config) == true },
             pairingExpiresAt = { token ->
-                val now = SystemClock.elapsedRealtime()
-                pairingAdvertisement?.takeIf { it.accepts(token, now) }?.expiresAt
+                pairingSessions.pairingExpiry(token)
             },
             authorize = { token -> validatePairingAccess(token) },
+            remoteExpiresAt = { token -> pairingSessions.remoteExpiry(token) },
+            remotePermit = { token -> pairingSessions.remotePermit(token) },
             phoneSeek = { delta, execute -> phoneSeek?.invoke(delta, execute) == true },
             onRemote = { action -> onRemoteKey?.invoke(action) },
             onSearch = { keyword -> onSearch?.invoke(keyword) },
@@ -319,7 +358,9 @@ object AppRuntime {
 
     suspend fun refreshPairingUrl(context: Context, force: Boolean = false) = withContext(Dispatchers.Main.immediate) {
         pairingMutex.withLock {
+            if (!pairingSessions.canAdvertise()) return@withLock
             val ip = withContext(Dispatchers.IO) { PairingServer.localIp(context.applicationContext) }
+            if (!pairingSessions.canAdvertise()) return@withLock
             val existing = pairing
             if (existing?.isAlive != true && (ip != null || force)) {
                 // If the dialog closes during bind, retain ownership of the listener we opened.
@@ -333,11 +374,11 @@ object AppRuntime {
             }
             val server = pairing?.takeIf { it.isAlive }
             val endpoint = if (ip != null && server != null) PairingEndpoint(ip, server.listeningPort, pairingListenerGeneration) else null
-            val previous = pairingAdvertisement
+            val previous = pairingSessions.advertisement()
             val now = SystemClock.elapsedRealtime()
             val next = refreshPairingAdvertisement(previous, endpoint, now, force, ::issuePairingToken)
             if (previous !== next) {
-                pairingAdvertisement = next
+                pairingSessions.offer(next)
                 pairingUrl = next?.url.orEmpty()
                 pairingRefreshNotice = when {
                     next == null -> null
@@ -352,6 +393,7 @@ object AppRuntime {
                 server == null -> "无法启动配对服务（端口被占用）"
                 else -> null
             }
+            schedulePairingExpiry()
         }
     }
 
@@ -359,7 +401,7 @@ object AppRuntime {
         pairingMutex.withLock {
             val server = pairing
             pairing = null
-            pairingAdvertisement = null
+            pairingSessions.revoke()
             pairingUrl = ""
             pairingRefreshNotice = null
             pairingError = "配对服务未启动"
@@ -370,9 +412,6 @@ object AppRuntime {
 
     fun stateJson(): String = JSONObject()
         .put("screen", screenLabel)
-        .put("playing", nowPlaying)
-        .put("server", serverDisplayName ?: "")
-        .put("user", session?.userName ?: "")
-        .put("pairingStatus", pairingStatus)
+        .put("playing", nowPlaying.isNotBlank())
         .toString()
 }

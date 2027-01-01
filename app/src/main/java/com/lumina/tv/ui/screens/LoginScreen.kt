@@ -853,6 +853,10 @@ private fun LoginCard(
         }
 
         if (qrOpen) Dialog(onDismissRequest = { qrOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            DisposableEffect(Unit) {
+                AppRuntime.pairingEntryVisible(true)
+                onDispose { AppRuntime.pairingEntryVisible(false) }
+            }
             LaunchedEffect(lifecycle) {
                 lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                     while (true) {
