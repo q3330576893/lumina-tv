@@ -48,6 +48,7 @@ object SamplesMain {
         )
         check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 22) { "Expected all 22 baseline suites including M16 and M17." }
         val allSuites = suites + listOf<Pair<String, () -> Unit>>(
+            "R-C80 local TV verification status" to { EngineeringScriptChecks.run("test_build_tv.py") },
             "R-C79 dependency verification diff" to { EngineeringScriptChecks.run("test_dependency_diff.py") },
             "R-C78 dual ABI native contracts" to { EngineeringScriptChecks.run("test_native_contracts.py") },
             "R-C77 archived mapping binding" to { EngineeringScriptChecks.run("test_mapping_digest.py") },

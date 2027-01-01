@@ -260,6 +260,14 @@ def size_report(archive, baseline=None):
             "anime4kAssets": sorted(p for p in archive.namelist() if p.startswith("assets/anime4k/"))}
 
 
+def expected_abis(mode, tag, local_abi=None):
+    if local_abi:
+        require(local_abi in ABIS and mode == "unsigned" and not tag,
+                "Single ABI checks are local unsigned checks only; release requires both ABIs")
+        return {local_abi}
+    return set(ABIS)
+
+
 def check(args):
     apk = args.apk
     require(apk.is_file(), f"Expected Release APK is missing: {apk}")
@@ -275,6 +283,7 @@ def check(args):
     ref = os.environ.get("GITHUB_REF", "")
     tag = args.tag or (ref.removeprefix("refs/tags/") if ref.startswith("refs/tags/") else "")
     require(not tag or tag == "v" + args.expected_version_name, "Tag does not match versionName")
+    required_abis = expected_abis(args.mode, tag, args.local_abi)
     metadata = json.loads((apk.parent / "output-metadata.json").read_text(encoding="utf-8"))
     require(metadata["variantName"] == "release" and len(metadata["elements"]) == 1,
             "Expected one universal Release artifact")
@@ -320,7 +329,7 @@ def check(args):
                 current = dex_definitions(archive.read(entry))
                 require(not definitions.keys() & current.keys(), "Duplicate required DEX classes")
                 definitions.update(current)
-        require(set(inventory) == set(ABIS), "ABI inventory differs from allowlist")
+        require(set(inventory) == required_abis, "ABI inventory differs from allowlist")
         for abi, libraries in inventory.items():
             require(set(libraries) == NATIVE_LIBRARIES, f"Native library inventory mismatch for {abi}")
         v1_signature = any(re.fullmatch(r"META-INF/[^/]+\.(RSA|DSA|EC|SF)", n, re.I) for n in entries)
@@ -342,7 +351,8 @@ def check(args):
     with apk.open("rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     apk.with_name(apk.name + ".sha256").write_text(f"{digest}  {apk.name}\n", encoding="utf-8")
-    return {"status": "pass", "mode": args.mode, "apk": apk.as_posix(),
+    return {"status": "local_unverified" if args.local_abi else "pass",
+            "releaseEligible": not bool(args.local_abi), "mode": args.mode, "apk": apk.as_posix(),
             "versionName": args.expected_version_name, "versionCode": args.expected_version_code,
             "tag": tag or None, "debuggable": False,
             "native": {abi: sorted(libs) for abi, libs in sorted(inventory.items())},
@@ -359,6 +369,7 @@ def main():
     parser.add_argument("--expected-version-name", required=True)
     parser.add_argument("--expected-version-code", required=True, type=int)
     parser.add_argument("--tag", default="")
+    parser.add_argument("--local-abi", choices=sorted(ABIS), help="Local unsigned structural check only; never release eligible")
     parser.add_argument("--build-tools", type=Path)
     parser.add_argument("--mapping-dir", type=Path, default=Path("app/build/outputs/mapping/release"),
                         help="Mapping archive from this exact variant/build")
