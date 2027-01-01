@@ -222,10 +222,13 @@ object B1Checks {
         check(!isCertificateFailure(java.io.IOException("certificate verification failed")))
     }
 
+    fun loginProbeTls() = tlsBoundaries()
+
     private fun tlsBoundaries() {
         val password = "b1-test-only".toCharArray()
         fun store(name: String): KeyStore = KeyStore.getInstance("PKCS12").apply {
-            B1Checks::class.java.getResourceAsStream("/b1-tls/$name.store").use { input ->
+            (B1Checks::class.java.getResourceAsStream("/b1-tls/$name.store")
+                ?: java.io.File("src/test/resources/b1-tls/$name.store").inputStream()).use { input ->
                 checkNotNull(input) { "Missing TLS fixture $name" }; load(input, password)
             }
         }
@@ -270,6 +273,8 @@ object B1Checks {
                     val result = runCatching { client.newCall(Request.Builder().url("https://localhost:${server.localPort}/").build()).execute().use { check(it.isSuccessful) } }
                     check(result.isSuccess == valid) { "$fixture: $result" }
                     if (!valid) check(isCertificateFailure(result.exceptionOrNull()!!)) { "$fixture was not CERT_INVALID" }
+                    if (!valid) check(com.lumina.tv.ui.screens.loginProbeFailureKind(result.exceptionOrNull()!!) ==
+                        com.lumina.tv.ui.screens.LoginProbeFailureKind.CERTIFICATE) { "$fixture login classification" }
                     if (valid) {
                         val origin = "https://localhost:${server.localPort}"
                         val secure = client.newBuilder().originAuthentication { OriginCredentials(origin, "b1-tls-token") }.build()

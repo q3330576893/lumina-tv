@@ -135,4 +135,6 @@
     <plurals name="player_sources">
         <item quantity="other">版本（%1$d 个源）</item>
     </plurals>
+    <string name="login_connection_refused">连接被拒绝（CONNECTION_REFUSED），请检查服务器是否运行及端口配置</string>
+    <string name="login_dns_failure">无法解析服务器地址（DNS_FAILED），请检查地址及网络 DNS</string>
 </resources>

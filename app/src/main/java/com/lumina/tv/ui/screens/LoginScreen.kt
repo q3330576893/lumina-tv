@@ -1,4 +1,5 @@
 package com.lumina.tv.ui.screens
+import com.lumina.tv.diag.PageLog
 
 import com.lumina.tv.R
 import androidx.compose.ui.res.stringResource
@@ -351,7 +352,8 @@ fun LoginScreen(
                 val candidates = loginProbeCandidates(address, onlyPrimary)
                 val deadlineNanos = System.nanoTime() + 26_000_000_000L
                 var found: String? = null
-                for (candidate in candidates) {
+                val probeFailures = mutableListOf<LoginProbeFailure>()
+                for ((candidateIndex, candidate) in candidates.withIndex()) {
                     val remainingMs = remainingBudgetMillis(deadlineNanos)
                     if (remainingMs <= 0L) break
                     try {
@@ -360,15 +362,28 @@ fun LoginScreen(
                         if (remainingBudgetMillis(deadlineNanos) <= 0L) break
                         found = candidate
                         break
-                    } catch (_: CancellationException) {
+                    } catch (cancelled: CancellationException) {
                         currentCoroutineContext().ensureActive()
-                    } catch (_: Exception) { }
+                        val failure = LoginProbeFailure(candidateIndex, loginProbeFailureKind(cancelled))
+                        probeFailures += failure
+                        PageLog.add("loginProbe candidate=$candidateIndex kind=${failure.kind.name}")
+                    } catch (failure: Exception) {
+                        val result = LoginProbeFailure(candidateIndex, loginProbeFailureKind(failure))
+                        probeFailures += result
+                        PageLog.add("loginProbe candidate=$candidateIndex kind=${result.kind.name}")
+                    }
                 }
                 currentCoroutineContext().ensureActive()
                 if (!attempts.isCurrent(generation)) return@launch
                 if (found == null) {
                     probing = false
-                    val message = if (remainingBudgetMillis(deadlineNanos) == 0L) context.getString(R.string.login_timeout) else context.getString(R.string.login_no_service)
+                    val message = when (loginProbeFailureSummary(probeFailures, remainingBudgetMillis(deadlineNanos) == 0L)) {
+                        LoginProbeFailureKind.CERTIFICATE -> com.lumina.tv.player.CERTIFICATE_ERROR_MESSAGE
+                        LoginProbeFailureKind.TIMEOUT -> context.getString(R.string.login_timeout)
+                        LoginProbeFailureKind.CONNECTION_REFUSED -> context.getString(R.string.login_connection_refused)
+                        LoginProbeFailureKind.DNS -> context.getString(R.string.login_dns_failure)
+                        LoginProbeFailureKind.OTHER -> context.getString(R.string.login_no_service)
+                    }
                     error = message
                     loginErrorDialog = message
                     pair.ticket?.let { AppRuntime.resolvePairRequest(it, PairRequestState.Failed) }
