@@ -328,7 +328,7 @@ class EmbyClient(
         decode: (String) -> T,
     ): T =
         withRequestBudget((timeoutSeconds?.toLong() ?: 20L) * 1_000L) {
-            val request = Request.Builder().url(target).header("X-Emby-Authorization", authHeader(withToken))
+            val request = Request.Builder().url(metadataHeaderTarget(baseUrl, target, token, withToken)).header("X-Emby-Authorization", authHeader(withToken))
                 .tag(OriginCredentials::class.java, OriginCredentials(baseUrl, authHeader(withToken))).build()
             requestJson(request, retryIo = timeoutSeconds != null, retryRateLimit = true, decode = decode)
         }

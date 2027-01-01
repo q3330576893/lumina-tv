@@ -56,6 +56,7 @@ object SamplesMain {
             "R-C66 system log minimization" to { SystemLogPrivacyChecks.run() },
             "R-C67 minimal shareable diagnostics" to { DiagnosticShareChecks.run() },
             "R-C68 login probe failure classification and TLS" to { LoginProbeChecks.run() },
+            "R-C69 metadata header authentication" to { MetadataHeaderAuthChecks.run() },
             "V7 M23 startup and first screen" to { M23Checks.run() },
             "V7 M24 grid safe areas" to { M24Checks.run() },
             "V8 M25 Flow home visuals" to { M25Checks.run() },
