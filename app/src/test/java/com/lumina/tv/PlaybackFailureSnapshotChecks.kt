@@ -93,7 +93,7 @@ internal object PlaybackFailureSnapshotChecks {
             }
         }
         callback(if (analyticsFirst) "period-A" else null)
-        val timestamp = details.failureElapsedRealtimeMs
+        val originalFailure = details.media3Failure
         val original = history.frozen
         fun reject(id: String, generation: Int, event: String, error: Throwable) {
             check(!history.record(id, generation, event, error, "wrong-period") { error("unexpected build") })
@@ -106,7 +106,7 @@ internal object PlaybackFailureSnapshotChecks {
         phases.put("decoderInitMs", 999).remove("rendererFailure")
         history.recovery(session, 1, "attempt") { JSONObject().put("event", "retry") }
         callback(if (analyticsFirst) null else "period-A")
-        check(details.mediaPeriodId == "period-A" && details.failureElapsedRealtimeMs == timestamp)
+        check(details.mediaPeriodId == "period-A" && details.media3Failure === originalFailure)
         history.recovery(session, 1, "failed") { JSONObject().put("sourceId", "A") }
         val next = metrics.begin(2, 200)
         metrics.firstFrame(next, 300, "output-B")

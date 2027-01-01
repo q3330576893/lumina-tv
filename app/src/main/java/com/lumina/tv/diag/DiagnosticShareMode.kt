@@ -29,7 +29,7 @@ internal fun shareDiagnosticFiles(
     val technical = setOf("media3", "erika", "unknown", "none", "auto", "off", "on", "success", "failed",
         "stored", "unavailable", "supported", "READY", "BUFFERING", "ENDED", "IDLE", "CERT_INVALID",
         "TLS", "TIMEOUT", "CONNECTION", "DNS", "IO", "CANCELLED", "STATE", "OTHER", "***",
-        "h264", "hevc", "av1", "aac", "ac3", "eac3", "dts", "flac", "mkv", "mp4", "strm")
+        "elapsedRealtime", "ms", "boot", "load_start", "arm64-v8a", "armeabi-v7a", "bundled_manifest", "h264", "hevc", "av1", "aac", "ac3", "eac3", "dts", "flac", "mkv", "mp4", "strm")
     val sensitiveField = Regex("(?i).*(?:id|name|title|label|user|server|source|address|path|url)$")
     val routeParts = setOf("emby", "Users", "Items", "Videos", "Audio", "Images", "Primary", "Backdrop",
         "PlaybackInfo", "Subtitles", "stream", "stream.m3u8", "stream.mp4")
@@ -45,6 +45,10 @@ internal fun shareDiagnosticFiles(
         is JSONArray -> JSONArray().apply { for (i in 0 until value.length()) put(scrub(value.opt(i), key)) }
         is String -> when {
             value.isEmpty() -> ""
+            key in setOf("source", "estimateSource", "transferSource", "completedEstimateSource") && value in setOf(
+                "current", "historical", "lastSession", "unknown", "Media3.BandwidthMeter",
+                "DataSource.TransferListener; video boundary only",
+                "completed media bytes / summed load duration; not live throughput") -> value
             key.contains("url", true) || key.contains("path", true) || "://" in value || value.startsWith('/') -> pathTemplate(value)
             !sensitiveField.matches(key) && value in technical -> value
             key == "versionName" && value.matches(Regex("[0-9]+(?:\\.[0-9]+){1,3}")) -> value
@@ -70,7 +74,13 @@ internal fun shareDiagnosticFiles(
         "api finalSelection watchdogReason stateAgeMs bytesUnchangedForMs bandwidthMbps requestedBitrateBps " +
         "app device android display versionName versionCode sdk model manufacturer memory outcome credentialStorage " +
         "keystoreReliable ciphertextOrphaned media id seriesName container size isStrm playback tracks streams errors " +
-        "index type language isExternal selected enabled reason missing truncated count startMs endMs fingerprint").split(' ').toSet()
+        "index type language isExternal selected enabled reason missing truncated count startMs endMs fingerprint " +
+        "clock timeUnit timeOrigin elapsedOrigin clockOrderValid loadStartedElapsedRealtimeMs failureElapsedRealtimeMs " +
+        "networkProgress observationOnly networkBytes cacheOrLocalBytes lastNetworkReceiveElapsedRealtimeMs " +
+        "networkBytesUnchangedForMs bandwidthSampleAgeMs bandwidthSampleBytes bandwidthEstimateBps estimateSource transferSource " +
+        "legacyWatchdogBytes legacyBytesUnchangedForMs activeTransfers completedLoadBytes completedLoadThroughputBps " +
+        "completedLoadSampleAgeMs completedEstimateSource source scenario applicable runtimeAbi runtimeVersion versionEvidence " +
+        "erikaBundledVersion erikaBundledCommit queryIdentity cacheHit searchCacheHit externalIdsCacheHit").split(' ').toSet()
     // Unknown/dynamic keys can contain a user's title or ID too; only schema keys remain verbatim.
     fun scrubKeys(value: Any?): Any = when (value) {
         is JSONObject -> JSONObject().apply { value.keys().forEach { put(if (it in technicalFields) it else alias(it), scrubKeys(value.opt(it))) } }

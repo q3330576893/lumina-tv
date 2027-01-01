@@ -256,9 +256,12 @@ internal data class PlaybackFailureInput(
 internal fun failureTimeline(
     loadStartedAt: Long, failureAt: Long, phases: JSONObject, metrics: JSONObject, mediaPeriodId: String?,
 ): JSONObject = JSONObject()
+    .put("clock", "elapsedRealtime").put("timeUnit", "ms").put("timeOrigin", "boot")
+    .put("elapsedOrigin", "load_start")
+    .put("clockOrderValid", if (loadStartedAt > 0) failureAt >= loadStartedAt else JSONObject.NULL)
     .put("loadStartedMs", if (loadStartedAt > 0) 0L else JSONObject.NULL)
     .put("loadStartedElapsedRealtimeMs", loadStartedAt.takeIf { it > 0 } ?: JSONObject.NULL)
-    .put("failureElapsedMs", if (loadStartedAt > 0) (failureAt - loadStartedAt).coerceAtLeast(0L) else JSONObject.NULL)
+    .put("failureElapsedMs", if (loadStartedAt > 0) (failureAt - loadStartedAt) else JSONObject.NULL)
     .put("failureElapsedRealtimeMs", failureAt)
     .put("stageDurationsMs", phases)
     .put("events", metrics.optJSONArray("events") ?: JSONArray())

@@ -67,7 +67,7 @@ internal class PlaybackDiagnostics(private val log: (String) -> Unit = {}) {
 
     fun firstFrame(load: LoadIdentity, now: Long, evidence: String) {
         if (load != identity || firstFrameMs != null) return
-        firstFrameMs = (now - startedAt).coerceAtLeast(0L)
+        firstFrameMs = (now - startedAt)
         event(load, "first_frame", now, JSONObject().put("latencyMs", firstFrameMs).put("evidence", evidence))
     }
 
@@ -91,7 +91,7 @@ internal class PlaybackDiagnostics(private val log: (String) -> Unit = {}) {
             stallCount++
             event(load, "stall_started", now)
         } else if (!stalled && stallAt != null) {
-            val elapsed = (now - checkNotNull(stallAt)).coerceAtLeast(0L)
+            val elapsed = (now - checkNotNull(stallAt))
             stallDurationMs += elapsed
             stallAt = null
             event(load, "stall_ended", now, JSONObject().put("durationMs", elapsed))
@@ -143,10 +143,12 @@ internal class PlaybackDiagnostics(private val log: (String) -> Unit = {}) {
             ?: JSONObject().put("value", "unknown").put("evidence", "no AudioTrack initialization callback for this load")
 
     fun snapshot(now: Long): JSONObject = JSONObject().put("sessionId", sessionId)
+        .put("clock", "elapsedRealtime").put("timeUnit", "ms").put("timeOrigin", "boot")
+        .put("loadStartedElapsedRealtimeMs", startedAt)
         .put("loadIdentity", identity?.json() ?: JSONObject.NULL)
         .put("firstFrameMs", firstFrameMs ?: JSONObject.NULL)
         .put("rebufferCount", stallCount)
-        .put("rebufferDurationMs", stallDurationMs + (stallAt?.let { (now - it).coerceAtLeast(0L) } ?: 0L))
+        .put("rebufferDurationMs", stallDurationMs + (stallAt?.let { (now - it) } ?: 0L))
         .put("retryCountInSession", retries).put("watchdogHits", watchdogHits)
         .put("events", JSONArray(events.toList()))
         .put("firstFailureTrace", JSONArray(firstFailureTrace))

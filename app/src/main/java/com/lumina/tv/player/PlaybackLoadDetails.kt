@@ -32,8 +32,6 @@ internal class PlaybackLoadDetails(key: PlaybackLoadKey) {
         private set
     var mediaPeriodId: String? = null
         private set
-    var failureElapsedRealtimeMs: Long? = null
-        private set
 
     fun bindSource(sourceId: String) {
         key = key.copy(sourceId = sourceId)
@@ -49,7 +47,6 @@ internal class PlaybackLoadDetails(key: PlaybackLoadKey) {
 
     fun recordFailure(failure: Exception) {
         failureThrowable = failure
-        failureElapsedRealtimeMs = System.nanoTime() / 1_000_000L
         val causeChain = collectThrowableCauses(failure)
         val httpStatus = causeChain.frames
             .filterIsInstance<EmbyException>().firstNotNullOfOrNull { it.httpStatus }
@@ -72,7 +69,6 @@ internal class PlaybackLoadDetails(key: PlaybackLoadKey) {
         failureThrowable = failure
         media3Failure = failure
         mediaPeriodId = failedPeriodId
-        failureElapsedRealtimeMs = System.nanoTime() / 1_000_000L
     }
 
     fun playbackInfoJson(expected: PlaybackLoadKey): String? =
@@ -112,7 +108,6 @@ internal class PlaybackLoadDetails(key: PlaybackLoadKey) {
             failureThrowable = if (current) failureThrowable else null,
             media3Failure = if (current) media3Failure else null,
             mediaPeriodId = if (current) mediaPeriodId else null,
-            failureElapsedRealtimeMs = if (current) failureElapsedRealtimeMs else null,
         )
     }
 
@@ -132,7 +127,6 @@ internal data class PlaybackLoadDetailSnapshot(
     val failureThrowable: Throwable?,
     val media3Failure: PlaybackException?,
     val mediaPeriodId: String?,
-    val failureElapsedRealtimeMs: Long?,
 ) {
     fun playbackJson(): JSONObject = JSONObject().put("urlType", urlType)
         .put("negotiation", negotiation).put("rangeProbe", rangeProbe)
