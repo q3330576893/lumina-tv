@@ -1,0 +1,497 @@
+{
+  "scope": "JNA declaration regression baseline; vendor C headers unavailable locally; device ABI validation pending",
+  "structures": {
+    "TrackInfo": {
+      "fields": [
+        [
+          "id",
+          "i64"
+        ],
+        [
+          "kind",
+          "i32"
+        ],
+        [
+          "source",
+          "i32"
+        ],
+        [
+          "selected",
+          "u8"
+        ],
+        [
+          "can_remove",
+          "u8"
+        ],
+        [
+          "title",
+          "pointer"
+        ],
+        [
+          "language",
+          "pointer"
+        ],
+        [
+          "codec",
+          "pointer"
+        ],
+        [
+          "width",
+          "i32"
+        ],
+        [
+          "height",
+          "i32"
+        ],
+        [
+          "sample_rate",
+          "i32"
+        ],
+        [
+          "channels",
+          "i32"
+        ],
+        [
+          "pixel_format",
+          "pointer"
+        ],
+        [
+          "sample_format",
+          "pointer"
+        ],
+        [
+          "profile",
+          "pointer"
+        ],
+        [
+          "level",
+          "i32"
+        ],
+        [
+          "bit_rate",
+          "i64"
+        ],
+        [
+          "frame_rate_numerator",
+          "i32"
+        ],
+        [
+          "frame_rate_denominator",
+          "i32"
+        ]
+      ],
+      "layouts": {
+        "armeabi-v7a": {
+          "size": 80,
+          "offsets": {
+            "id": 0,
+            "kind": 8,
+            "source": 12,
+            "selected": 16,
+            "can_remove": 17,
+            "title": 20,
+            "language": 24,
+            "codec": 28,
+            "width": 32,
+            "height": 36,
+            "sample_rate": 40,
+            "channels": 44,
+            "pixel_format": 48,
+            "sample_format": 52,
+            "profile": 56,
+            "level": 60,
+            "bit_rate": 64,
+            "frame_rate_numerator": 72,
+            "frame_rate_denominator": 76
+          }
+        },
+        "arm64-v8a": {
+          "size": 112,
+          "offsets": {
+            "id": 0,
+            "kind": 8,
+            "source": 12,
+            "selected": 16,
+            "can_remove": 17,
+            "title": 24,
+            "language": 32,
+            "codec": 40,
+            "width": 48,
+            "height": 52,
+            "sample_rate": 56,
+            "channels": 60,
+            "pixel_format": 64,
+            "sample_format": 72,
+            "profile": 80,
+            "level": 88,
+            "bit_rate": 96,
+            "frame_rate_numerator": 104,
+            "frame_rate_denominator": 108
+          }
+        }
+      }
+    },
+    "SubtitleStyle": {
+      "fields": [
+        [
+          "font_family",
+          "pointer"
+        ],
+        [
+          "font_file_path",
+          "pointer"
+        ],
+        [
+          "primary_color_rgba",
+          "i32"
+        ],
+        [
+          "outline_color_rgba",
+          "i32"
+        ],
+        [
+          "font_size",
+          "f64"
+        ],
+        [
+          "outline_width",
+          "f64"
+        ],
+        [
+          "bold",
+          "u8"
+        ],
+        [
+          "italic",
+          "u8"
+        ],
+        [
+          "underline",
+          "u8"
+        ],
+        [
+          "strike_out",
+          "u8"
+        ],
+        [
+          "spacing",
+          "f64"
+        ],
+        [
+          "scale_x_percent",
+          "f64"
+        ],
+        [
+          "scale_y_percent",
+          "f64"
+        ],
+        [
+          "border_style",
+          "i32"
+        ],
+        [
+          "shadow_depth",
+          "f64"
+        ],
+        [
+          "blur",
+          "f64"
+        ],
+        [
+          "alignment",
+          "i32"
+        ],
+        [
+          "margin_left",
+          "i32"
+        ],
+        [
+          "margin_right",
+          "i32"
+        ],
+        [
+          "margin_vertical",
+          "i32"
+        ],
+        [
+          "override_mask",
+          "i32"
+        ]
+      ],
+      "layouts": {
+        "armeabi-v7a": {
+          "size": 112,
+          "offsets": {
+            "font_family": 0,
+            "font_file_path": 4,
+            "primary_color_rgba": 8,
+            "outline_color_rgba": 12,
+            "font_size": 16,
+            "outline_width": 24,
+            "bold": 32,
+            "italic": 33,
+            "underline": 34,
+            "strike_out": 35,
+            "spacing": 40,
+            "scale_x_percent": 48,
+            "scale_y_percent": 56,
+            "border_style": 64,
+            "shadow_depth": 72,
+            "blur": 80,
+            "alignment": 88,
+            "margin_left": 92,
+            "margin_right": 96,
+            "margin_vertical": 100,
+            "override_mask": 104
+          }
+        },
+        "arm64-v8a": {
+          "size": 120,
+          "offsets": {
+            "font_family": 0,
+            "font_file_path": 8,
+            "primary_color_rgba": 16,
+            "outline_color_rgba": 20,
+            "font_size": 24,
+            "outline_width": 32,
+            "bold": 40,
+            "italic": 41,
+            "underline": 42,
+            "strike_out": 43,
+            "spacing": 48,
+            "scale_x_percent": 56,
+            "scale_y_percent": 64,
+            "border_style": 72,
+            "shadow_depth": 80,
+            "blur": 88,
+            "alignment": 96,
+            "margin_left": 100,
+            "margin_right": 104,
+            "margin_vertical": 108,
+            "override_mask": 112
+          }
+        }
+      }
+    },
+    "PresenterStats": {
+      "fields": [
+        [
+          "decoded_video_frames",
+          "i64"
+        ],
+        [
+          "rendered_video_frames",
+          "i64"
+        ],
+        [
+          "rendered_test_frames",
+          "i64"
+        ],
+        [
+          "pushed_audio_frames",
+          "i64"
+        ],
+        [
+          "overlay_frames",
+          "i64"
+        ],
+        [
+          "danmaku_frames",
+          "i64"
+        ],
+        [
+          "danmaku_items",
+          "i64"
+        ],
+        [
+          "import_failures",
+          "i64"
+        ],
+        [
+          "render_failures",
+          "i64"
+        ],
+        [
+          "audio_failures",
+          "i64"
+        ],
+        [
+          "software_video_frames",
+          "i64"
+        ],
+        [
+          "hardware_video_frames",
+          "i64"
+        ],
+        [
+          "zero_copy_video_frames",
+          "i64"
+        ],
+        [
+          "cpu_video_frame_fallbacks",
+          "i64"
+        ],
+        [
+          "last_render_micros",
+          "i64"
+        ],
+        [
+          "last_render_current_micros",
+          "i64"
+        ],
+        [
+          "audio_clock_read_frames",
+          "i64"
+        ],
+        [
+          "audio_clock_queued_frames",
+          "i64"
+        ],
+        [
+          "audio_clock_underflow_frames",
+          "i64"
+        ],
+        [
+          "audio_recovery_state",
+          "i32"
+        ],
+        [
+          "audio_last_error_code",
+          "i32"
+        ],
+        [
+          "audio_recovery_attempts",
+          "i64"
+        ],
+        [
+          "audio_recovery_count",
+          "i64"
+        ],
+        [
+          "audio_recovery_failures",
+          "i64"
+        ],
+        [
+          "direct_zero_copy_video_frames",
+          "i64"
+        ],
+        [
+          "shared_handle_video_frames",
+          "i64"
+        ],
+        [
+          "hdr_source_frames",
+          "i64"
+        ],
+        [
+          "hdr10_output_frames",
+          "i64"
+        ],
+        [
+          "sdr_tonemap_frames",
+          "i64"
+        ],
+        [
+          "hdr10_metadata_updates",
+          "i64"
+        ],
+        [
+          "hdr10_metadata_failures",
+          "i64"
+        ],
+        [
+          "hdr10_output_failures",
+          "i64"
+        ],
+        [
+          "hdr10_output_active",
+          "u8"
+        ],
+        [
+          "video_frame_backpressure_drops",
+          "i64"
+        ]
+      ],
+      "layouts": {
+        "armeabi-v7a": {
+          "size": 264,
+          "offsets": {
+            "decoded_video_frames": 0,
+            "rendered_video_frames": 8,
+            "rendered_test_frames": 16,
+            "pushed_audio_frames": 24,
+            "overlay_frames": 32,
+            "danmaku_frames": 40,
+            "danmaku_items": 48,
+            "import_failures": 56,
+            "render_failures": 64,
+            "audio_failures": 72,
+            "software_video_frames": 80,
+            "hardware_video_frames": 88,
+            "zero_copy_video_frames": 96,
+            "cpu_video_frame_fallbacks": 104,
+            "last_render_micros": 112,
+            "last_render_current_micros": 120,
+            "audio_clock_read_frames": 128,
+            "audio_clock_queued_frames": 136,
+            "audio_clock_underflow_frames": 144,
+            "audio_recovery_state": 152,
+            "audio_last_error_code": 156,
+            "audio_recovery_attempts": 160,
+            "audio_recovery_count": 168,
+            "audio_recovery_failures": 176,
+            "direct_zero_copy_video_frames": 184,
+            "shared_handle_video_frames": 192,
+            "hdr_source_frames": 200,
+            "hdr10_output_frames": 208,
+            "sdr_tonemap_frames": 216,
+            "hdr10_metadata_updates": 224,
+            "hdr10_metadata_failures": 232,
+            "hdr10_output_failures": 240,
+            "hdr10_output_active": 248,
+            "video_frame_backpressure_drops": 256
+          }
+        },
+        "arm64-v8a": {
+          "size": 264,
+          "offsets": {
+            "decoded_video_frames": 0,
+            "rendered_video_frames": 8,
+            "rendered_test_frames": 16,
+            "pushed_audio_frames": 24,
+            "overlay_frames": 32,
+            "danmaku_frames": 40,
+            "danmaku_items": 48,
+            "import_failures": 56,
+            "render_failures": 64,
+            "audio_failures": 72,
+            "software_video_frames": 80,
+            "hardware_video_frames": 88,
+            "zero_copy_video_frames": 96,
+            "cpu_video_frame_fallbacks": 104,
+            "last_render_micros": 112,
+            "last_render_current_micros": 120,
+            "audio_clock_read_frames": 128,
+            "audio_clock_queued_frames": 136,
+            "audio_clock_underflow_frames": 144,
+            "audio_recovery_state": 152,
+            "audio_last_error_code": 156,
+            "audio_recovery_attempts": 160,
+            "audio_recovery_count": 168,
+            "audio_recovery_failures": 176,
+            "direct_zero_copy_video_frames": 184,
+            "shared_handle_video_frames": 192,
+            "hdr_source_frames": 200,
+            "hdr10_output_frames": 208,
+            "sdr_tonemap_frames": 216,
+            "hdr10_metadata_updates": 224,
+            "hdr10_metadata_failures": 232,
+            "hdr10_output_failures": 240,
+            "hdr10_output_active": 248,
+            "video_frame_backpressure_drops": 256
+          }
+        }
+      }
+    }
+  }
+}

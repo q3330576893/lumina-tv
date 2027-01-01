@@ -12,6 +12,9 @@ import subprocess
 import sys
 import zipfile
 
+from native_elf import inspect_elf
+from check_erika_layouts import check_layouts
+
 
 ABIS = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40)}
 # Each ABI ships Erika's C API, JNA dispatch, FFmpeg JNI, the C++ runtime and graphics-path.
@@ -291,7 +294,8 @@ def check(args):
     require(version and version.groups() == ("com.lumina.tv", str(args.expected_version_code),
                                              args.expected_version_name), "APK manifest version/package mismatch")
     require("application-debuggable" not in badging.stdout, "Debuggable APK is forbidden")
-    inventory, definitions = {}, {}
+    inventory, definitions, native_details = {}, {}, {}
+    layouts = check_layouts()
     with zipfile.ZipFile(apk) as archive:
         require(archive.testzip() is None, "Corrupt APK ZIP entry")
         entries = archive.namelist()
@@ -309,6 +313,8 @@ def check(args):
                         f"Invalid native ELF: {entry}")
                 require((data[4], struct.unpack_from("<H", data, 18)[0]) == ABIS[abi],
                         f"ELF architecture does not match directory: {entry}")
+                native_details[entry] = inspect_elf(data, abi, NATIVE_LIBRARIES,
+                    erika_api_methods() if library == "liberika_capi.so" else ())
                 inventory.setdefault(abi, []).append(library)
             elif re.fullmatch(r"classes(?:\d+)?\.dex", entry):
                 current = dex_definitions(archive.read(entry))
@@ -340,7 +346,7 @@ def check(args):
             "versionName": args.expected_version_name, "versionCode": args.expected_version_code,
             "tag": tag or None, "debuggable": False,
             "native": {abi: sorted(libs) for abi, libs in sorted(inventory.items())},
-            "sizeReport": sizes,
+            "sizeReport": sizes, "nativeDetails": native_details, "structureLayouts": layouts,
             "r8": r8, "mappingDigest": mapping_digest, "sha256": digest,
             "certificate_sha256": certs[0].lower() if certs else None,
             "signature": "verified" if certs else "asserted unsigned"}

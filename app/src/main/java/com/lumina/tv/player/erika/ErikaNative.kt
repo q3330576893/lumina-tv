@@ -198,6 +198,13 @@ internal object ErikaNative {
         @JvmField var bit_rate = 0L
         @JvmField var frame_rate_numerator = 0
         @JvmField var frame_rate_denominator = 0
+
+        fun checkLayout() {
+            val wide = Native.POINTER_SIZE == 8
+            check(size() == if (wide) 112 else 80)
+            check(fieldOffset("selected") == 16 && fieldOffset("title") == (if (wide) 24 else 20))
+            check(fieldOffset("bit_rate") == if (wide) 96 else 64)
+        }
     }
 
     @Structure.FieldOrder("font_family", "font_file_path", "primary_color_rgba", "outline_color_rgba", "font_size", "outline_width", "bold", "italic", "underline", "strike_out", "spacing", "scale_x_percent", "scale_y_percent", "border_style", "shadow_depth", "blur", "alignment", "margin_left", "margin_right", "margin_vertical", "override_mask")
@@ -223,6 +230,14 @@ internal object ErikaNative {
         @JvmField var margin_right = 0
         @JvmField var margin_vertical = 0
         @JvmField var override_mask = 0
+
+        fun checkLayout() {
+            val wide = Native.POINTER_SIZE == 8
+            check(size() == if (wide) 120 else 112)
+            check(fieldOffset("font_size") == if (wide) 24 else 16)
+            check(fieldOffset("bold") == if (wide) 40 else 32)
+            check(fieldOffset("override_mask") == if (wide) 112 else 104)
+        }
     }
 
     @Structure.FieldOrder("decoded_video_frames", "rendered_video_frames", "rendered_test_frames", "pushed_audio_frames", "overlay_frames", "danmaku_frames", "danmaku_items", "import_failures", "render_failures", "audio_failures", "software_video_frames", "hardware_video_frames", "zero_copy_video_frames", "cpu_video_frame_fallbacks", "last_render_micros", "last_render_current_micros", "audio_clock_read_frames", "audio_clock_queued_frames", "audio_clock_underflow_frames", "audio_recovery_state", "audio_last_error_code", "audio_recovery_attempts", "audio_recovery_count", "audio_recovery_failures", "direct_zero_copy_video_frames", "shared_handle_video_frames", "hdr_source_frames", "hdr10_output_frames", "sdr_tonemap_frames", "hdr10_metadata_updates", "hdr10_metadata_failures", "hdr10_output_failures", "hdr10_output_active", "video_frame_backpressure_drops")
@@ -261,6 +276,11 @@ internal object ErikaNative {
         @JvmField var hdr10_output_failures = 0L
         @JvmField var hdr10_output_active: Byte = 0
         @JvmField var video_frame_backpressure_drops = 0L
+
+        fun checkLayout() {
+            check(size() == 264 && fieldOffset("audio_recovery_state") == 152)
+            check(fieldOffset("hdr10_output_active") == 248 && fieldOffset("video_frame_backpressure_drops") == 256)
+        }
     }
 
     // v0.3.9 crates/erika_capi/include/erika.h, ErikaOutputStatus. C bool occupies one byte.
@@ -296,6 +316,9 @@ internal object ErikaNative {
         OpenOptions().checkLayout()
         Event().checkLayout()
         OutputStatus().checkLayout()
+        TrackInfo().checkLayout()
+        SubtitleStyle().checkLayout()
+        PresenterStats().checkLayout()
         check(HttpHeader().size() == 2 * Native.POINTER_SIZE)
 
         val path = File(nativeLibraryDirectory, "liberika_capi.so").absolutePath

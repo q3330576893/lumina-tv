@@ -102,6 +102,9 @@ internal object ErikaChecks {
     }
 
     @JvmStatic fun openRequestLayout() {
+        ErikaNative.TrackInfo().checkLayout()
+        ErikaNative.SubtitleStyle().checkLayout()
+        ErikaNative.PresenterStats().checkLayout()
         for (low in listOf(false, true)) {
             ErikaNative.OpenRequest(emptyMap(), 123_000L, low).use { request ->
                 val options = request.options
