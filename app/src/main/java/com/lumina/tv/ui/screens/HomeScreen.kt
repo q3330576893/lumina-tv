@@ -2148,7 +2148,8 @@ private data class HomeHeroTarget(val item: MediaItem, val version: List<WideIma
     override fun equals(other: Any?) = other is HomeHeroTarget && itemId == other.itemId && version == other.version
     override fun hashCode() = 31 * itemId.hashCode() + version.hashCode()
 }
-private data class HomeHeroFrame(val itemId: String, val imageUrl: String, val drawable: android.graphics.drawable.Drawable) {
+private data class HomeHeroFrame(val item: MediaItem, val imageUrl: String, val drawable: android.graphics.drawable.Drawable) {
+    val itemId get() = item.id
     val allocation: HeroAllocation
         get() {
             val bitmap = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
@@ -2260,6 +2261,13 @@ private fun Hero(
 
     val heroImageSize = homeHeroImageSize(rememberMediaImageSize(heroWidth, heroHeight))
     var frame by remember(client) { mutableStateOf<HomeHeroFrame?>(null) }
+    // Selection owns navigation; the displayed frame owns its matching description.
+    val displayedItem = frame?.item ?: item
+    LaunchedEffect(client, item?.id, active, heroImageSize) {
+        if (!active) return@LaunchedEffect
+        delay(1_500L)
+        if (frame?.itemId != item?.id) frame = null
+    }
     val transitioning = remember(client) { mutableStateListOf<HomeHeroFrame>() }
     var loadedHeroImages by remember(client, heroImageSize) { mutableStateOf<Set<String>>(emptySet()) }
     val latestEnrichedItems by rememberUpdatedState(enrichedItems)
@@ -2283,7 +2291,7 @@ private fun Hero(
                     ) as? coil.request.SuccessResult
                     result?.drawable
                 } ?: return null
-                return HomeHeroFrame(target.itemId, loaded.first.url, loaded.second)
+                return HomeHeroFrame(target.item, loaded.first.url, loaded.second)
             }
             val prefetch = HomeHeroPrefetch(this, lowMemory, ::loadFrame, distance = { first, second ->
                 val list = latestEnrichedItems
@@ -2293,7 +2301,7 @@ private fun Hero(
                     val distance = kotlin.math.abs(a - b)
                     minOf(distance, list.size - distance)
                 }
-            }, memory = memory) { loaded ->
+            }, memory = memory, unavailable = { frame = null; loadedHeroImages = emptySet() }) { loaded ->
                 loadedHeroImages = setOf(loaded.imageUrl)
                 frame = loaded
             }
@@ -2384,9 +2392,9 @@ private fun Hero(
             Modifier.align(Alignment.BottomStart).padding(start = horizontalInset, bottom = bottomInset),
         ) {
             androidx.compose.animation.Crossfade(
-                targetState = item, animationSpec = tween(fadeMs), label = "home-hero-description",
+                targetState = displayedItem, animationSpec = tween(fadeMs), label = "home-hero-description",
                 modifier = Modifier.width(titleWidth),
-            ) { media -> HeroDescription(media, client) }
+            ) { media -> if (media != null) HeroDescription(media, client) }
             Spacer(Modifier.height(LuminaSpacing.Content))
             val focusPadding = LuminaSpacing.Xs
             LazyRow(

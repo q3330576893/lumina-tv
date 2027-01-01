@@ -50,6 +50,7 @@ object SamplesMain {
         val allSuites = suites + listOf<Pair<String, () -> Unit>>(
             "R-C57 settings rail scrolling" to { SettingsRailScrollChecks.run() },
             "R-C58 detail parallax gates" to { DetailParallaxChecks.run() },
+            "R-C59 Hero frame alignment" to { HeroFrameAlignmentChecks.run() },
             "V7 M23 startup and first screen" to { M23Checks.run() },
             "V7 M24 grid safe areas" to { M24Checks.run() },
             "V8 M25 Flow home visuals" to { M25Checks.run() },

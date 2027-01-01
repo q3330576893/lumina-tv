@@ -17,6 +17,7 @@ internal class HomeHeroPrefetch<Key : Any, Frame : Any>(
     private val load: suspend (Key) -> Frame?,
     private val distance: (Key, Key) -> Int = { _, _ -> 0 },
     private val memory: HeroPrefetchMemory<Frame>? = null,
+    private val unavailable: (Key) -> Unit = {},
     private val publish: (Frame) -> Unit,
 ) {
     private val limit = if (lowMemory) 1 else 3
@@ -67,6 +68,7 @@ internal class HomeHeroPrefetch<Key : Any, Frame : Any>(
                 try {
                     val frame = load(key)
                     ensureActive()
+                    if (frame == null && key == wanted.firstOrNull()) unavailable(key)
                     if (frame != null && key in wanted) {
                         if (key == wanted.firstOrNull()) show(key, frame)
                         if (memory == null || memory.canRetain(ready.values, frame)) ready[key] = frame
