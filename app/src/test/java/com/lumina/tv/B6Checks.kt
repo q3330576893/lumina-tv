@@ -54,7 +54,7 @@ object B6Checks {
     }
 
     private fun pickerWiringAndMemory() {
-        val detail = source("ui/screens/DetailScreen.kt")
+        val detail = source("ui/screens/DetailScreen.kt") + "\n" + source("ui/screens/DetailRequests.kt")
         check(detail.contains("if (showSettingsPicker) {"))
         val picker = detail.substringAfter("if (showSettingsPicker) {").substringBefore("// 单集版本选择")
         listOf("PickerDialog(", "title = pickerTitle", "options = pickerOptions", "currentKey = pickerCurrentKey",
@@ -119,7 +119,7 @@ object B6Checks {
         check(resolveTmdbMetadataItem(episode) { series.copy(type = "Movie") } == null)
         check(runCatching { resolveTmdbMetadataItem(episode) { throw CancellationException("left page") } }
             .exceptionOrNull() is CancellationException)
-        val detail = source("ui/screens/DetailScreen.kt")
+        val detail = source("ui/screens/DetailScreen.kt") + "\n" + source("ui/screens/DetailRequests.kt")
         val player = com.lumina.tv.playerScreenSource()
         check(detail.contains("resolveTmdbMetadataItem(current)") && player.contains("resolveTmdbMetadataItem(item)"))
         check(detail.contains("val providerIds = metadataItem?.providerIds.orEmpty()"))
@@ -155,7 +155,7 @@ object B6Checks {
     }
 
     private fun independentRatingsWiring() {
-        val detail = source("ui/screens/DetailScreen.kt")
+        val detail = source("ui/screens/DetailScreen.kt") + "\n" + source("ui/screens/DetailRequests.kt")
         val mainLoad = detail.substringAfter("LaunchedEffect(id, client, accountScope, detailRevision, detailRetry) {")
             .substringBefore("LaunchedEffect(id, accountScope, item?.type")
         check(mainLoad.contains("val cached = LibraryCache.detail(id)") && mainLoad.contains("loadDetailParts(cachedItem"))
@@ -284,7 +284,7 @@ object B6Checks {
     }
 
     private suspend fun previewOffGate() {
-        val detail = source("ui/screens/DetailScreen.kt")
+        val detail = source("ui/screens/DetailScreen.kt") + "\n" + source("ui/screens/DetailRequests.kt")
         val effect = detail.substringAfter("val backgroundMode = AppRuntime.prefs?.detailBackgroundVideo")
             .substringBefore("LaunchedEffect(item?.id)")
         check(effect.substringBefore("// Gate").contains("detailPreviewRetry, backgroundMode)"))
