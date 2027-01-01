@@ -22,6 +22,8 @@ object AppLog {
 
     fun add(event: String) { writer?.add(event) }
     fun debug(event: String) { writer?.add("debug $event") }
+    internal fun droppedCount(): Int = writer?.droppedCount() ?: 0
+
     fun snapshot(): String = writer?.snapshot() ?: "process log not initialized"
 }
 
@@ -77,6 +79,8 @@ internal class AppLogWriter(private val sink: AppLogSink, capacity: Int = 128) :
             false
         }
     }
+
+    fun droppedCount(): Int = dropped.get()
 
     fun snapshot(): String = "processLog dropped=${dropped.get()} ioFailure=${lastFailure ?: "none"}\n" +
         synchronized(recent) { recent.joinToString("\n") }
