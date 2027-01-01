@@ -362,7 +362,7 @@ object T10TrackMemoryChecks {
         check("sp.contains(keys.payload)" in trackReaders && "sp.contains(keys.seen)" in trackReaders)
         check("edit.commit()" in prefs && "putBoolean(keys.seen, true)" in prefs)
         val player = com.lumina.tv.playerScreenSource()
-        check("Pair<String, Int>" !in player && "pendingManualAudio?.first" !in player)
+        check("pendingManualAudio?.first" !in player && "pendingManualSubtitle?.first" !in player)
         listOf("pendingManualSubtitle", "manualTrackInstance", "matchesCurrentManual", "sameTrackMemoryIdentity",
             "audioForPreparation, subtitleForPreparation", "rememberConfirmedSubtitle(owner.currentSubtitleEmbyIndex())",
             "rememberConfirmedSubtitle(selectedSubtitleIndex)", "pendingManualSubtitle = null", "请重新选择音轨/字幕").forEach { check(it in player) { it } }

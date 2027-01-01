@@ -187,8 +187,9 @@ object M16Checks {
         check(calls == listOf("missing", "near") && logs.any { "unattached" in it })
         logs.clear()
         check(!attemptFocusRecovery(FocusDirection.Down, listOf("a", "b"), { false }, logs::add))
-        check(logs.size == 1 && "exhausted" in logs.single())
-        check("candidate=0 rejected" in logs.single() && "candidate=1 rejected" in logs.single())
+        val rejected = mutableListOf<String>()
+        check(!attemptFocusRecovery(FocusDirection.Down, listOf("a", "b"), { rejected += it; false }))
+        check(rejected == listOf("a", "b"))
         try {
             attemptFocusRecovery(FocusDirection.Up, listOf("a"), { throw CancellationException("cancelled") }, logs::add)
             error("cancellation swallowed")

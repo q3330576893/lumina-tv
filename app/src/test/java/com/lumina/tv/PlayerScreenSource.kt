@@ -3,7 +3,9 @@ package com.lumina.tv
 import java.io.File
 
 /** Source wiring assertions cover the production units extracted from PlayerScreen. */
-internal fun playerScreenSource(): String {
+internal fun playerScreenSource(): String = cachedPlayerScreenSource
+
+private val cachedPlayerScreenSource: String by lazy {
     val root = if (File("src/main").isDirectory) File("src/main/java/com/lumina/tv/ui/screens")
         else File("app/src/main/java/com/lumina/tv/ui/screens")
     val units = listOf(
@@ -32,8 +34,9 @@ internal fun playerScreenSource(): String {
         "player/PlayerControlsOverlay.kt",
         "player/PlayerQuickPanel.kt",
         "player/PlayerTrackMenus.kt",
+        "player/PlayerOptionsMenu.kt",
         "player/PlayerProgressBar.kt",
         "PlayerSupport.kt",
     )
-    return units.joinToString("\n") { root.resolve(it).readText().replace("\r\n", "\n") }
+    units.joinToString("\n") { root.resolve(it).readText().replace("\r\n", "\n") }
 }
