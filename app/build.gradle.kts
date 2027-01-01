@@ -179,7 +179,8 @@ val samples = tasks.register<JavaExec>("samples") {
 val offlineSuites = rootProject.file("scripts/offline-suites.tsv").readLines()
     .filter { it.isNotBlank() && !it.startsWith("#") }.map { it.split('\t') }
 check(offlineSuites.map { it[0] }.distinct().size == offlineSuites.size)
-val offlineChecks = offlineSuites.map { suite ->
+val offlineChecks = offlineSuites.associate { suite ->
+    suite[0] to
     tasks.register<JavaExec>(suite[0]) {
         group = "verification"
         description = "Offline regression suite: ${suite[0]} (${suite[3]})."
@@ -197,10 +198,23 @@ val m30Checks = tasks.register<JavaExec>("m30Checks") {
     classpath = samples.get().classpath
     mainClass.set("com.lumina.tv.M30Checks")
 }
+val sharedOfflineChecks = tasks.register<JavaExec>("sharedOfflineChecks") {
+    group = "verification"
+    description = "Run audited pure suites in one JVM; -PofflineIsolated=true restores every fork."
+    dependsOn(samples)
+    classpath = samples.get().classpath
+    mainClass.set("com.lumina.tv.SharedOfflineChecks")
+    args("build/reports/offline/shared.tsv")
+    offlineSuites.filter { it[3] == "shared" }.forEach { args(it[0], it[1]) }
+    providers.gradleProperty("offlineShuffleSeed").orNull?.let { systemProperty("offline.shuffleSeed", it) }
+}
 val verifyOffline = tasks.register("verifyOffline") {
     group = "verification"
     description = "Mandatory offline gate: all sample suites and the offline suite inventory."
-    dependsOn(samples, offlineChecks)
+    dependsOn(samples)
+    val isolated = providers.gradleProperty("offlineIsolated").map(String::toBoolean).getOrElse(false)
+    dependsOn(offlineSuites.filter { isolated || it[3] != "shared" }.map { offlineChecks.getValue(it[0]) })
+    if (!isolated) dependsOn(sharedOfflineChecks)
 }
 tasks.matching { it.name in setOf("check", "assemble", "assembleDebug", "assembleRelease", "bundle", "bundleDebug", "bundleRelease") }
     .configureEach { dependsOn(verifyOffline) }

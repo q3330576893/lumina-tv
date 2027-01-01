@@ -21,8 +21,8 @@ b7Checks	com.lumina.tv.B7Checks	-	isolated
 b9Checks	com.lumina.tv.B9Checks	-	isolated
 b10Checks	com.lumina.tv.B10Checks	-	isolated
 b11Checks	com.lumina.tv.B11Checks	-	isolated
-b12Checks	com.lumina.tv.player.B12Checks	-	isolated
+b12Checks	com.lumina.tv.player.B12Checks	-	shared
 b8Checks	com.lumina.tv.B8Checks	-	isolated
-e6VttChecks	com.lumina.tv.player.E6VttChecks	-	isolated
+e6VttChecks	com.lumina.tv.player.E6VttChecks	-	shared
 b13Checks	com.lumina.tv.B13Checks	-	isolated
 uChecks	com.lumina.tv.UChecks	-	isolated

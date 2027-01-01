@@ -48,6 +48,17 @@ object SamplesMain {
         )
         check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 22) { "Expected all 22 baseline suites including M16 and M17." }
         val allSuites = suites + listOf<Pair<String, () -> Unit>>(
+            "R-C71 shared pure suite order" to {
+                val report = java.io.File.createTempFile("shared-offline", ".tsv")
+                try {
+                    for (seed in listOf("1", "42")) {
+                        System.setProperty("offline.shuffleSeed", seed)
+                        SharedOfflineChecks.main(arrayOf(report.path,
+                            "B12", "com.lumina.tv.player.B12Checks", "E6Vtt", "com.lumina.tv.player.E6VttChecks"))
+                        check(report.readLines().drop(1).all { it.endsWith("\tPASS") })
+                    }
+                } finally { System.clearProperty("offline.shuffleSeed"); report.delete() }
+            },
             "R-C70 suite reporting" to { OfflineSuiteRunnerChecks.run() },
             "R-C57 settings rail scrolling" to { SettingsRailScrollChecks.run() },
             "R-C58 detail parallax gates" to { DetailParallaxChecks.run() },
