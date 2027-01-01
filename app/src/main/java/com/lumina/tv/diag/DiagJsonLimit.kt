@@ -59,6 +59,23 @@ internal fun boundedDiagnosticJson(text: String, maxBytes: Int): String {
     return result.toString()
 }
 
+/** Input must already be redacted. Retain complete recent lines, or code points for a huge final line. */
+internal fun boundedDiagnosticText(safe: String, maxBytes: Int): String {
+    require(maxBytes >= 0)
+    val bytes = safe.toByteArray(Charsets.UTF_8)
+    if (bytes.size <= maxBytes) return safe
+    val marker = "[omitted older text; originalBytes=${bytes.size}]\n"
+    val markerBytes = marker.toByteArray(Charsets.UTF_8).size
+    if (markerBytes > maxBytes) return "" // Never split the omission marker or a UTF-8 code point.
+    val available = maxBytes - markerBytes
+    var start = bytes.size - available
+    while (start < bytes.size && (bytes[start].toInt() and 0xC0) == 0x80) start++
+    // Prefer whole lines; a single long final line still keeps its recent code-point suffix.
+    val newline = (start until bytes.lastIndex).firstOrNull { bytes[it] == 10.toByte() }
+    if (newline != null) start = newline + 1
+    return marker + String(bytes, start, bytes.size - start, Charsets.UTF_8)
+}
+
 /** Byte-limited seek, never a whole-file read. Discard the partial first line before redaction. IO only. */
 internal fun readDiagnosticTail(file: File, maxBytes: Int = 120 * 1024): String {
     require(maxBytes >= 0)

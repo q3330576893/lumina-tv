@@ -158,9 +158,10 @@ object DiagExporter {
         return formatArchiveLog(AppLog.snapshot(), capture)
     }
 
-    internal fun formatArchiveLog(app: String, capture: DiagnosticReadResult): String =
+    internal fun formatArchiveLog(app: String, capture: DiagnosticReadResult, token: String = currentToken()): String =
         "[logcat] status=${capture.status} truncated=${capture.truncated} timeoutMs=1500\n" +
-            redactPlaybackLogcat(app + "\n[logcat]\n" + capture.bytes.toString(Charsets.UTF_8))
+            boundedDiagnosticText(redactDiagnosticSecrets(redactPlaybackLogcat(app), token), 58 * 1024) + "\n[logcat]\n" +
+            boundedDiagnosticText(redactDiagnosticSecrets(redactPlaybackLogcat(capture.bytes.toString(Charsets.UTF_8)), token), 58 * 1024)
 
     fun export(context: Context, payload: DiagPayload, kind: String = "playback", mode: DiagnosticShareMode = DiagnosticShareMode.Minimal): File {
         val root = context.getExternalFilesDir(null) ?: context.filesDir
@@ -331,6 +332,7 @@ object DiagExporter {
     }
 
     private fun readPrefix(file: File, limit: Int = 120 * 1024): String {
+        if (!file.extension.equals("json", ignoreCase = true)) return readDiagnosticTail(file, limit)
         val fileLength = file.length()
         val readLimit = if (file.extension.equals("json", ignoreCase = true) && fileLength <= limit.toLong() * 4L) {
             fileLength.toInt()
@@ -360,7 +362,7 @@ object DiagExporter {
     internal fun writeArchive(out: File, files: Map<String, String>, setMode: (File, Int) -> Unit): File {
         var completed = false
         try {
-            val auditedFiles = addAuditEntries(files)
+            val auditedFiles = prepareArchiveFiles(addAuditEntries(files))
             val initialFiles = archivePermissionFiles(auditedFiles, "unknown")
             writeArchiveContents(out, initialFiles)
             val directoryOk = out.parentFile?.let { runCatching { setMode(it, 0x1F8) }.isSuccess } ?: true
@@ -414,7 +416,7 @@ object DiagExporter {
         LinkedHashMap(files).apply {
             put("archive-permissions.json", JSONObject().put("permissions", permissions).toString())
             this["meta.json"]?.let { original ->
-                runCatching { JSONObject(original).put("archivePermissions", permissions).toString() }
+                runCatching { boundedDiagnosticJson(JSONObject(original).put("archivePermissions", permissions).toString(), 120 * 1024) }
                     .getOrNull()?.let { this["meta.json"] = it }
             }
         }
@@ -427,21 +429,50 @@ object DiagExporter {
         }
     }
 
+    /** Sanitize once; both permission variants reuse the same bounded evidence. */
+    internal fun prepareArchiveFiles(files: Map<String, String>): Map<String, String> {
+        val prepared = files.mapValues { (name, original) ->
+            val isJson = name.endsWith(".json", ignoreCase = true)
+            val sanitized = if (isJson) LogRedactor.redactJson(original, currentToken()) else sanitize(original)
+            if (isJson) boundedDiagnosticJson(sanitized, 120 * 1024)
+            else boundedDiagnosticText(sanitized, 120 * 1024)
+        }.toMutableMap()
+        val omissions = JSONArray()
+        // An uncompressed budget also bounds incompressible ZIPs, reserving headers and audit entries.
+        val totalBudget = MAX_ARCHIVE_BYTES - 128 * 1024
+        fun size() = prepared.values.sumOf { it.toByteArray(Charsets.UTF_8).size.toLong() }
+        fun priority(name: String) = when {
+            name.matches(Regex("crash-[1-5]\\.txt")) -> 0
+            name in setOf("app-prev.log", "lastSession.json", "crash-stats.json") -> 1
+            name in setOf("anr-latest.txt", "native-latest.txt", "crash-latest.txt") -> 2
+            else -> 3
+        }
+        for (name in prepared.keys.sortedBy(::priority)) {
+            if (size() <= totalBudget) break
+            if (priority(name) == 3) continue
+            prepared[name] = if (name.endsWith(".json")) "{\"omitted\":\"archive byte budget\"}"
+                else "[omitted historical evidence: archive byte budget]"
+            omissions.put(name)
+        }
+        // Core evidence keeps at least 32 KiB per entry; recent app.log receives its own full allowance.
+        for (name in prepared.keys.toList()) {
+            if (size() <= totalBudget) break
+            if (name in setOf("app.log", "playback-failure.json", "errors.json", "sources.json", "diagnostics-gap.json")) continue
+            val previous = prepared.getValue(name)
+            val smaller = if (name.endsWith(".json")) boundedDiagnosticJson(previous, 32 * 1024)
+                else boundedDiagnosticText(previous, 32 * 1024)
+            if (smaller != previous) { prepared[name] = smaller; omissions.put(name) }
+        }
+        prepared["archive-omissions.json"] = JSONObject().put("entries", omissions)
+            .put("reason", "historical then secondary evidence reduced; current log tail reserved").toString()
+        return prepared
+    }
+
     private fun writeArchiveContents(out: File, files: Map<String, String>): File {
         var completed = false
         try {
             ZipOutputStream(out.outputStream().buffered()).use { zip ->
-                files.forEach { (name, original) ->
-                    val limit = 120 * 1024
-                    val isJson = name.endsWith(".json", ignoreCase = true)
-                    val sanitized = if (isJson) {
-                        LogRedactor.redactJson(original, currentToken())
-                    } else sanitize(original)
-                    val bounded = if (isJson) {
-                        boundedDiagnosticJson(sanitized, limit)
-                    } else {
-                        sanitized.take(limit)
-                    }
+                files.forEach { (name, bounded) ->
                     zip.putNextEntry(ZipEntry(name))
                     zip.write(bounded.toByteArray(Charsets.UTF_8))
                     zip.closeEntry()
