@@ -318,6 +318,10 @@ internal fun playbackFailureJson(input: PlaybackFailureInput): JSONObject {
 }
 
 internal fun diagnosticsGap(record: JSONObject, reason: String = "required playback facts were not captured"): JSONObject {
+    val engine = record.optString("engine").ifBlank {
+        record.optJSONObject("environment")?.optString("engine").orEmpty()
+    }
+    val scenario = when { record.length() == 0 -> "no_failure"; engine == "erika" -> "erika"; else -> "media3" }
     val required = listOf(
         "engine", "state", "positionMs", "bufferedPositionMs", "watchdogReason", "stateAgeMs",
         "bytesUnchangedForMs", "bandwidthMbps", "requestedBitrateBps",
@@ -331,9 +335,25 @@ internal fun diagnosticsGap(record: JSONObject, reason: String = "required playb
         "timeline.sessionId", "timeline.generation", "timeline.loadIdentity", "environment.native",
         "environment.abi", "environment.hdr", "environment.engine", "environment.selectionReason",
     )
+    val applicable = required.filter { path ->
+        scenario != "no_failure" && when {
+            scenario == "erika" -> !path.startsWith("media3.") && !path.startsWith("http.") &&
+                path !in setOf("bufferedPositionMs", "bytesUnchangedForMs", "bandwidthMbps")
+            path == "environment.native" -> false // Media3 has no Erika runtime requirement.
+            else -> true
+        }
+    }.filter { path ->
+        when {
+            path == "watchdogReason" -> record.optString("event").contains("watchdog")
+            path.startsWith("exception.") -> record.optString("event") !in setOf("watchdog", "erika_failure")
+            path.startsWith("media3.") -> record.optString("event").ifBlank { "Player.ERROR" } == "Player.ERROR"
+            else -> true
+        }
+    }
     val missing = JSONArray()
-    required.filterNot { hasJsonPath(record, it) }.forEach(missing::put)
-    return JSONObject().put("missing", missing).put("reason", reason).apply {
+    applicable.filterNot { hasJsonPath(record, it) }.forEach(missing::put)
+    return JSONObject().put("missing", missing).put("reason", reason)
+        .put("scenario", scenario).put("applicable", JSONArray(applicable)).apply {
         if (record.length() == 0) {
             put("playbackFailure", "empty")
             put("reason", "no failure observed this session")
@@ -349,7 +369,11 @@ private fun hasJsonPath(root: JSONObject, path: String): Boolean {
         if (!parent.has(part)) return false
         value = parent.opt(part)
     }
-    if (value != JSONObject.NULL) return true
+    if (value is JSONObject) return value.keys().asSequence().any { key ->
+        key != "source" && hasJsonPath(value, key)
+    }
+    if (value is String) return value.isNotBlank() && value !in setOf("unknown", "UNKNOWN", "not_collected")
+    if (value != null && value != JSONObject.NULL) return true
     return when (path) {
         "exception.cause" -> true
         "http.status" -> root.optJSONObject("http")?.let { http ->

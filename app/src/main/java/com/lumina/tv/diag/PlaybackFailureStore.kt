@@ -115,15 +115,27 @@ internal object PlaybackFailureStore {
         return out
     }
 
+    internal fun historical(text: String): String = JSONObject(text).apply {
+        fun mark(value: Any?) {
+            when (value) {
+                is JSONObject -> value.keys().asSequence().toList().forEach { key ->
+                    if (key == "source" && value.optString(key) == "current") value.put(key, "lastSession")
+                    else mark(value.opt(key))
+                }
+                is org.json.JSONArray -> for (i in 0 until value.length()) mark(value.opt(i))
+            }
+        }
+        mark(this)
+        if (length() > 0) put("source", "lastSession")
+    }.toString()
+
     /** Even an empty player snapshot is authoritative. Only environment exports consult history. */
     fun forExport(context: Context, supplied: String?): String {
         if (supplied != null) return supplied
-        synchronized(this) { history?.let { return it.frozen } }
+        synchronized(this) { history?.let { return historical(it.frozen) } }
         val file = File(context.filesDir, "diagnostics/playback-failure.json")
         return runCatching {
-            if (!file.isFile) "{}" else JSONObject(file.readText(Charsets.UTF_8)).apply {
-                if (length() > 0) put("source", "lastSession")
-            }.toString()
+            if (!file.isFile) "{}" else historical(file.readText(Charsets.UTF_8))
         }.getOrDefault("{}")
     }
 }

@@ -192,7 +192,13 @@ object DiagExporter {
     }
 
     internal fun publishToDownloads(context: Context, out: File, files: Map<String, String>, mode: DiagnosticShareMode = DiagnosticShareMode.Minimal): File =
-        publishArchive(out, { writeArchive(out, shareDiagnosticFiles(files, mode, currentToken())) }) { copyToDownloads(context, out) }
+        publishArchive(out, {
+            val audited = addAuditEntries(files)
+            val shared = shareDiagnosticFiles(audited, mode, currentToken()).toMutableMap()
+            // Generated schema-only audit facts must describe the original snapshots, before aliases.
+            for (name in listOf("sources.json", "diagnostics-gap.json")) shared[name] = audited.getValue(name)
+            writeArchive(out, shared)
+        }) { copyToDownloads(context, out) }
 
     // Serialize creation through publication so rotation cannot unlink another export in progress.
     @Synchronized
@@ -380,15 +386,20 @@ object DiagExporter {
         }
     }
 
-    private fun addAuditEntries(files: Map<String, String>): Map<String, String> = LinkedHashMap(files).apply {
+    internal fun addAuditEntries(files: Map<String, String>): Map<String, String> = LinkedHashMap(files).apply {
         val failure = this["playback-failure.json"]?.let { runCatching { JSONObject(it) }.getOrNull() }
             ?: JSONObject().also { this["playback-failure.json"] = "{}" }
+        if (containsKey("sources.json") && containsKey("diagnostics-gap.json")) return@apply
         this["diagnostics-gap.json"] = failureGap(failure).toString()
         val sources = JSONObject().put("schemaVersion", 1).put("files", JSONObject())
         val fileSources = sources.getJSONObject("files")
         keys.toList().forEach { name ->
-            val source = when (name) {
-                "playback-failure.json", "errors.json", "meta.json", "playback-info.json", "streams.json", "tracks.json" -> "current"
+            val snapshot = this[name]?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val declared = snapshot?.optString("source")?.takeIf { it in setOf("current", "historical", "lastSession") }
+                ?: snapshot?.optJSONObject("timeline")?.optString("source")?.takeIf { it in setOf("current", "historical", "lastSession") }
+            val source = declared ?: when (name) {
+                "playback-failure.json", "stats.json" -> "unknown"
+                "errors.json", "meta.json", "playback-info.json", "streams.json", "tracks.json" -> "current"
                 "lastSession.json" -> "lastSession"
                 else -> "historical"
             }

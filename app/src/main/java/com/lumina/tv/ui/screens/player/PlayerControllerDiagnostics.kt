@@ -151,7 +151,12 @@ private fun PlayerController.freezePlaybackFailure(
             .put("selectedOutput", actualOutput),
         phaseTimeline = failureTimeline(loadStartedAt, now, phaseTimes, playbackDiagnostics.snapshot(now),
             loadDetails.mediaPeriodId.takeIf { media3 != null }),
-        nativeVersions = JSONObject(), abi = JSONArray(Build.SUPPORTED_ABIS),
+        // Bundled release evidence: third_party/erika/MANIFEST.txt; not a runtime version API.
+        nativeVersions = JSONObject().put("erikaBundledVersion", "0.3.9")
+            .put("erikaBundledCommit", "ef9916e9b9e8c3cd1df00d83ec0dd5a796d9ec20")
+            .put("runtimeVersion", JSONObject.NULL).put("versionEvidence", "bundled_manifest")
+            .put("runtimeAbi", if (android.os.Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"),
+        abi = JSONArray().put(if (android.os.Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"),
         hdr = readDisplayHdrTypes(context)?.let(::JSONArray),
         engineSelectionReason = engineSwitchTrace.lastOrNull() ?: "preference=${AppRuntime.prefs?.playerEngine ?: "unknown"}",
     )
@@ -227,7 +232,7 @@ internal fun PlayerController.traceEngineSwitch(from: String, to: String, source
 
 private fun PlayerController.erikaStatsSnapshot(generation: Int, sourceId: String?): String {
     val state = erikaState
-    return JSONObject().put("engine", "erika").put("generation", generation)
+    return JSONObject().put("source", "current").put("engine", "erika").put("generation", generation)
         .put("sourceId", sourceId ?: JSONObject.NULL)
         .put("renderedFrames", state.renderedFrames).put("droppedFrames", state.backpressureDrops ?: 0L)
         .put("droppedFramesSupported", state.backpressureDrops != null)
@@ -287,7 +292,9 @@ internal fun PlayerController.buildDiagPayload(outcome: String): PlaybackDiagBun
         !load.current -> null
         erika != null && erikaBackend?.generation == load.key.generation ->
             erikaStatsSnapshot(load.key.generation, load.key.sourceId)
-        else -> erikaFallbacks[load.key.sourceId]?.statsJson
+        else -> erikaFallbacks[load.key.sourceId]?.statsJson?.let {
+            JSONObject(it).put("source", "historical").toString()
+        }
     }
     return PlaybackDiagBundle(payload, stats)
 }
