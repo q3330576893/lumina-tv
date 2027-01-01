@@ -761,6 +761,3 @@ private fun generateQr(text: String, px: Int): Bitmap {
     bmp.setPixels(pixels, 0, px, 0, 0, px, px)
     return bmp
 }
-
-@Suppress("unused")
-private val unusedArrangement = Arrangement.Start

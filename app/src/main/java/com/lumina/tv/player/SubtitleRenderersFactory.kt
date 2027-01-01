@@ -40,7 +40,7 @@ class SubtitleRenderersFactory(context: Context) : DefaultRenderersFactory(conte
 }
 
 @UnstableApi
-private class OffsetTextRenderer(
+internal class OffsetTextRenderer(
     private val delegate: Renderer,
     private val offsetMs: () -> Long,
 ) : Renderer by delegate {

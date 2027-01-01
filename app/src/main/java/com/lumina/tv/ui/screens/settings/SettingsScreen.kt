@@ -276,7 +276,7 @@ fun SettingsScreen(onBack: () -> Unit, onLogout: () -> Unit) {
 
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun SettingsCategoryRail(
+internal fun SettingsCategoryRail(
     selectedCategory: SettingsCategory,
     railWidth: androidx.compose.ui.unit.Dp,
     hazeState: HazeState,

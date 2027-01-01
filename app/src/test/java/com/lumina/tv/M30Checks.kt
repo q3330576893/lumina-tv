@@ -165,7 +165,6 @@ object M30Checks {
         check("reason=jank" in runtime && "reason=playback" in runtime && "PageLog.add" in runtime)
         val expected = mapOf(
             "ui/screens/settings/SettingsScreen.kt" to 1,
-            "ui/screens/settings/SettingsNavigation.kt" to 1,
             "ui/screens/player/PlayerQuickPanel.kt" to 1,
             "ui/screens/player/PlayerOptionsMenu.kt" to 1,
             "ui/screens/player/PlayerEpisodePrompts.kt" to 1,

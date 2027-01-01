@@ -58,28 +58,7 @@ internal class AudioOutputRenderersFactory(
         textRendererOutput,
         metadataRendererOutput,
     ).map { renderer ->
-        if (renderer.trackType == C.TRACK_TYPE_TEXT) OffsetAudioSubtitleRenderer(renderer) { subtitleOffsetMs }
+        if (renderer.trackType == C.TRACK_TYPE_TEXT) OffsetTextRenderer(renderer) { subtitleOffsetMs }
         else renderer
     }.toTypedArray()
-}
-
-@UnstableApi
-private class OffsetAudioSubtitleRenderer(
-    private val delegate: Renderer,
-    private val offsetMs: () -> Long,
-) : Renderer by delegate {
-    private var frameTick = 0
-
-    override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
-        val offset = offsetMs()
-        if (offset == 0L) {
-            delegate.render(positionUs, elapsedRealtimeUs)
-            frameTick = 0
-            return
-        }
-        if (frameTick == 0) delegate.render(positionUs - offset * 1000L, elapsedRealtimeUs)
-        frameTick = (frameTick + 1) % 3
-    }
-
-    override fun release() = delegate.release()
 }

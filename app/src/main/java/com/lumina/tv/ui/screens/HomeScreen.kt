@@ -1810,28 +1810,6 @@ private val SORT_LABELS = linkedMapOf(
 )
 
 @Composable
-private fun TopAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
-    FocusSurface(
-        modifier = Modifier.height(LuminaSize.CompactActionHeight),
-        corner = LuminaRadius.SmallCapsule,
-        scaleTo = 1.05f,
-        onClick = onClick,
-    ) { focused ->
-        Row(
-            Modifier.fillMaxSize().background(
-                if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceControlBackgroundSubtle,
-                RoundedCornerShape(LuminaRadius.SmallCapsule),
-            ).padding(horizontal = LuminaSpacing.Compact),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, contentDescription = label, tint = if (focused) Accent else TextMain, modifier = Modifier.size(LuminaSize.IconCompact))
-            Spacer(Modifier.width(LuminaSpacing.InlineTight))
-            Text(label, color = if (focused) Accent else TextMain, fontSize = LuminaType.Body.fontSize)
-        }
-    }
-}
-
-@Composable
 private fun TabChip(
     label: String,
     active: Boolean,
@@ -2006,23 +1984,6 @@ internal fun libraryCategoryCountLabel(totalCount: Int?, sampleCount: Int): Stri
     totalCount?.let { "共 $it 部" }
         ?: sampleCount.takeIf { it > 0 }?.let { "预览 $it 部" }
         ?: "数量未知"
-
-@Composable
-private fun TopButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
-    FocusSurface(
-        modifier = Modifier.size(LuminaSize.IconButtonMd),
-        corner = LuminaRadius.Xl,
-        scaleTo = 1.12f,
-        onClick = onClick,
-    ) { focused ->
-        Box(
-            Modifier.fillMaxSize().background(if (focused) LuminaColors.SurfaceControlFocusedStrong else LuminaColors.SurfaceRaised),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = label, tint = if (focused) Accent else TextMain, modifier = Modifier.size(LuminaSize.IconToolbar))
-        }
-    }
-}
 
 private val heroExposureHistory = HeroExposureHistory()
 
