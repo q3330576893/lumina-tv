@@ -180,7 +180,7 @@ fun SettingsPlayback(
                 ToggleRow("playback:forceTranscode", "强制转码", "电视盒子解码异常或画面卡顿时打开", forceTranscode, {
                     forceTranscode = it; prefs?.forceTranscode = it
                 }, requesters.getValue(rowKeys[7]), railRequester, { onFocused(it) }, upRequester = requesters.getValue(rowKeys[6]), downRequester = requesters.getValue(rowKeys[8]))
-                ChoiceRow("playback:preferredAudioLanguage", "首选音轨语言", "新影片默认语言；按片手动选择优先", languageOptions, preferredAudioLanguage, { key ->
+                ChoiceRow("playback:preferredAudioLanguage", "首选音轨语言", "保留语言偏好；未验证的手动音轨仅本次播放生效", languageOptions, preferredAudioLanguage, { key ->
                     preferredAudioLanguage = key; prefs?.preferredAudioLanguage = key
                 }, requesters.getValue(rowKeys[8]), railRequester, { onFocused(it) }, upRequester = requesters.getValue(rowKeys[7]), downRequester = requesters.getValue(rowKeys[9]))
                 fun description(used: Long?, limit: Long) =

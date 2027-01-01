@@ -84,7 +84,7 @@ fun SettingsSubtitles(
                 ToggleRow("subtitles:subtitleBg", "字幕背景底色", "亮背景下更易读，默认关闭", subtitleBg, {
                     subtitleBg = it; prefs?.subtitleBg = it
                 }, requesters.getValue(rowKeys[4]), railRequester, { onFocused(it) }, upRequester = requesters.getValue(rowKeys[3]), downRequester = requesters.getValue(rowKeys[5]))
-                ChoiceRow("subtitles:preferredSubtitleLanguage", "首选字幕语言", "新影片默认语言；按片手动选择优先", languageOptions, preferredSubtitleLanguage, { key ->
+                ChoiceRow("subtitles:preferredSubtitleLanguage", "首选字幕语言", "保留语言、关闭及自动偏好；未验证的手动字幕轨仅本次播放生效", languageOptions, preferredSubtitleLanguage, { key ->
                     preferredSubtitleLanguage = key; prefs?.preferredSubtitleLanguage = key
                 }, requesters.getValue(rowKeys[5]), railRequester, { onFocused(it) }, upRequester = requesters.getValue(rowKeys[4]), downRequester = requesters.getValue(rowKeys[5]), showDivider = false)
             }

@@ -16,7 +16,16 @@ object T10TrackMemoryChecks {
         temporaryManualAndPrewarm()
         preparationHttp()
         allReadWriteWiring()
+        memoryScopeWording()
         println("V6-T10 PASS: strict v2 identities, irreversible lazy migration, atomic fail-closed tombstones and scoped manual selections")
+    }
+
+    private fun memoryScopeWording() {
+        val root = java.io.File("src/main/java/com/lumina/tv/ui/screens/settings")
+        val audio = java.io.File(root, "SettingsPlayback.kt").readText()
+        val subtitles = java.io.File(root, "SettingsSubtitles.kt").readText()
+        check("保留语言偏好；未验证的手动音轨仅本次播放生效" in audio)
+        check("保留语言、关闭及自动偏好；未验证的手动字幕轨仅本次播放生效" in subtitles)
     }
 
     private fun source() = MediaSource("source-a", "A", "mkv", true, true, listOf(
