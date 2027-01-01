@@ -40,7 +40,7 @@ class BootReceiver : BroadcastReceiver() {
             Log.i("BootReceiver", "MainActivity requested; background launch may be blocked (${capability.status})")
         }.onFailure { error ->
             PageLog.add("bootLaunch failed=${error.javaClass.simpleName}: ${error.message}")
-            Log.e("BootReceiver", "Unable to launch MainActivity after boot", error)
+            com.lumina.tv.diag.SystemLog.error("BOOT_LAUNCH_FAILURE", error)
         }
     }
 }

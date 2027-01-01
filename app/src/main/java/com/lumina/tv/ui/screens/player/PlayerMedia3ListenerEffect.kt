@@ -49,7 +49,7 @@ internal fun PlayerMedia3ListenerEffect(c: PlayerController) = with(c) {
                 if (currentExo !== exo || !isCurrentMedia3(exo)) return
                 val rendererFailure = captureMedia3Failure(err, null)
                 val errorClass = classifyPlaybackError(err, client?.baseUrl.orEmpty())
-                android.util.Log.e("LuminaTV", "Media3 playback failed code=${err.errorCode}", err)
+                com.lumina.tv.diag.SystemLog.error("MEDIA3_FAILURE_${err.errorCode}", err)
                 PageLog.add("playbackError category=${errorClass.category.name} code=${err.errorCode} action=${errorClass.action}")
                 failurePhase = when {
                     errorClass.category == PlaybackErrorCategory.NETWORK_TRANSIENT || errorClass.category == PlaybackErrorCategory.HTTP_PERMISSION -> "连接"

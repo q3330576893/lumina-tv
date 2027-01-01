@@ -36,6 +36,7 @@ object CrashHandler {
         val app = context.applicationContext
         installation.install(
             write = { thread, throwable -> writeCrash(app, thread, throwable) },
+            platformThrowable = { com.lumina.tv.diag.minimizedSystemThrowable(it) },
             collectPreviousExit = {
                 runCatching { recordPreviousExit(app, CrashStore(root(app)).previousExitToken()) }
                     .onFailure { PageLog.add("previous exit collection failed=${it.javaClass.simpleName}") }

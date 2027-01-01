@@ -53,7 +53,7 @@ internal inline fun CoroutineScope.safeLaunch(crossinline block: suspend () -> U
     launch {
         try { block() }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { android.util.Log.e("LuminaTV", "Async player operation failed", e) }
+    catch (e: Exception) { com.lumina.tv.diag.SystemLog.error("PLAYER_ASYNC_FAILURE", e) }
     }
 
 internal fun playbackNetworkMessage(error: Throwable, text: (Int) -> String): String {

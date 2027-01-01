@@ -13,12 +13,13 @@ internal class ProcessCrashHandler(
     @Synchronized fun install(
         write: (Thread, Throwable) -> Unit,
         collectPreviousExit: () -> Unit,
+        platformThrowable: (Throwable) -> Throwable = { it },
     ) {
         if (installed) return
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try { write(thread, throwable) } catch (_: Throwable) { }
-            try { previous?.uncaughtException(thread, throwable) } catch (_: Throwable) { }
+            try { previous?.uncaughtException(thread, platformThrowable(throwable)) } catch (_: Throwable) { }
         }
         installed = true
         try {

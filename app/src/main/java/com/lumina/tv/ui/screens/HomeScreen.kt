@@ -357,7 +357,7 @@ fun HomeScreen(
     var pendingGridRestore by remember(gridStateKey, userDataRevision) { mutableStateOf(LibraryCache.gridPosition(gridStateKey)) }
     val homeExceptionHandler = remember {
         CoroutineExceptionHandler { _, throwable ->
-            Log.e("HomeScreen", "Unhandled home coroutine failure", throwable)
+        com.lumina.tv.diag.SystemLog.error("HOME_COROUTINE_FAILURE", throwable)
         }
     }
     val scope = rememberCoroutineScope { homeExceptionHandler }
@@ -608,7 +608,7 @@ fun HomeScreen(
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        android.util.Log.w("LuminaTV", "Library row load failed: ${view.id}", e)
+                com.lumina.tv.diag.SystemLog.warning("LIBRARY_ROW_FAILURE", e)
                         LibraryCache.browsePageOf(c.libraryPageCacheKey(request))
                     }
                     currentCoroutineContext().ensureActive()

@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
                     PlaybackCache.autoTrim(applicationContext)
                 }
             } catch (failure: Throwable) {
-                android.util.Log.e("LuminaTV", "Startup initialization failed", failure)
+                com.lumina.tv.diag.SystemLog.error("STARTUP_INIT_FAILURE", failure)
             } finally {
                 withContext(Dispatchers.Main) {
                     try {
@@ -134,7 +134,7 @@ class MainActivity : ComponentActivity() {
                             ),
                         )
                     } catch (failure: Throwable) {
-                        android.util.Log.e("LuminaTV", "Startup UI setup failed", failure)
+                        com.lumina.tv.diag.SystemLog.error("STARTUP_UI_FAILURE", failure)
                     } finally {
                         bootReady = true
                     }

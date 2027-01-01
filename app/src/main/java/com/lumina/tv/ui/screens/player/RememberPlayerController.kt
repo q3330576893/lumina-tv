@@ -24,7 +24,7 @@ internal fun rememberPlayerController(
     val client = AppRuntime.client
     val inputMode = LocalInputModeManager.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val playerExceptionHandler = remember { CoroutineExceptionHandler { _, error -> android.util.Log.e("LuminaTV", "Player coroutine failed", error) } }
+    val playerExceptionHandler = remember { CoroutineExceptionHandler { _, error -> com.lumina.tv.diag.SystemLog.error("PLAYER_COROUTINE_FAILURE", error) } }
     val scope = rememberCoroutineScope { playerExceptionHandler }
     val c = remember(item.id, client, context, scope, inputMode, lifecycleOwner) {
         PlayerController(context, client, item, scope, initialSourceId, startIntent, onBack, onPlayNext, inputMode, lifecycleOwner)

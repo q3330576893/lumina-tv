@@ -1766,7 +1766,7 @@ class EmbyClient(
                 }
             }
             if (sourceHeaders.isNotEmpty()) {
-                android.util.Log.d("EmbyClient", "playback headers from source: names=${sourceHeaders.keys.sorted()} count=${sourceHeaders.size}")
+                android.util.Log.d("EmbyClient", "playback source header count=${sourceHeaders.size}")
             }
             PlaybackTarget(
                 url = finalUrl,
