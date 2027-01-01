@@ -55,6 +55,33 @@ class Prefs internal constructor(
     private val sessionStore = SessionStore(sp, encrypt, decrypt, legacy = { key ->
         getSecret(key, if (key == "server_name") "Emby" else "")
     }, log = secretLog, keystoreReliable = { keystoreReliable })
+    @Volatile private var memorySession: Session? = null
+    @Volatile var sessionOnly: Boolean = false
+        private set
+    private val loginWriter = LoginCredentialWriter(sp, sessionStore, encrypt, decrypt, { keystoreReliable }, secretLog)
+    private fun currentSession(): Session? = if (sessionOnly) memorySession else sessionStore.read(migrate = false)
+
+    internal fun prepareLogin(session: Session, mode: LoginStorageMode): PreparedLogin? = synchronized(sessionStore) {
+        val servers = if (mode == LoginStorageMode.SESSION_ONLY) "" else org.json.JSONArray().apply {
+            val saved = SavedServer(session.serverName, session.baseUrl, session.userName, session.userId, session.token, System.currentTimeMillis())
+            (savedServerList().filterNot { sameServer(it.url, session.baseUrl) } + saved).forEach { put(it.toJson()) }
+        }.toString()
+        loginWriter.prepare(session, servers, mode)
+    }
+
+    internal fun commitPreparedLogin(prepared: PreparedLogin): Boolean = synchronized(sessionStore) {
+        loginWriter.commit(prepared).also { committed ->
+            if (committed) {
+                sessionStore.recordReplaced()
+                secretStorageError = null
+                sessionOnly = prepared.mode == LoginStorageMode.SESSION_ONLY
+                memorySession = if (sessionOnly) prepared.session else null
+                failedServerName = null
+                publishContentScope(prepared.session)
+            }
+        }
+    }
+
     private var failedServerName: String? = null
     private var secretStorageError: String? = null
 
@@ -207,6 +234,7 @@ class Prefs internal constructor(
 
     @Synchronized
     private fun retryEncryptedStorageLocked(): Boolean {
+        if (sessionOnly) return false
         val session = sessionStore.read(migrate = false)
         val saved = if (listOf("saved_servers", SAVED_SERVERS_FALLBACK, SecureStore.PREFIX + "saved_servers")
                 .any(sp::contains)) getSecret("saved_servers", "[]") else null
@@ -255,23 +283,23 @@ class Prefs internal constructor(
         set(v) = sp.edit().putBoolean("declare_dts_direct_play", v).apply()
 
     val baseUrl: String
-        get() = sessionStore.read(migrate = false)?.baseUrl ?: if (sessionStore.hasRecord())
+        get() = currentSession()?.baseUrl ?: if (sessionStore.hasRecord())
             sp.getString(SessionStore.DRAFT_URL, "").orEmpty() else getSecret("base_url")
 
     val token: String
-        get() = sessionStore.read(migrate = false)?.token ?: if (sessionStore.hasRecord()) "" else getSecret("token")
+        get() = currentSession()?.token ?: if (sessionStore.hasRecord()) "" else getSecret("token")
 
     val userId: String
-        get() = sessionStore.read(migrate = false)?.userId ?: if (sessionStore.hasRecord()) "" else getSecret("user_id")
+        get() = currentSession()?.userId ?: if (sessionStore.hasRecord()) "" else getSecret("user_id")
 
     val userName: String
-        get() = sessionStore.read(migrate = false)?.userName ?: if (sessionStore.hasRecord())
+        get() = currentSession()?.userName ?: if (sessionStore.hasRecord())
             sp.getString(SessionStore.DRAFT_USER, "").orEmpty() else getSecret("user_name")
 
     var serverName: String
-        get() = failedServerName ?: sessionStore.read(migrate = false)?.serverName ?: serverNameWithoutSession()
+        get() = failedServerName ?: currentSession()?.serverName ?: serverNameWithoutSession()
         set(v) {
-            val session = sessionStore.read(migrate = false)
+            val session = currentSession()
             if (session != null) {
                 if (saveSession(session.copy(serverName = v))) failedServerName = null
                 else {
@@ -390,6 +418,7 @@ class Prefs internal constructor(
     fun savedServers(): List<Pair<String, String>> = savedServerList().map { it.name to it.url }
 
     fun upsertServer(s: SavedServer): Boolean {
+        if (sessionOnly) return false
         val url = s.url.trim().trimEnd('/')
         if (url.isBlank()) return false
         val servers = savedServerList().filterNot { sameServer(it.url, url) }
@@ -420,11 +449,14 @@ class Prefs internal constructor(
     fun renameSavedServer(
         url: String,
         name: String,
-        expectedSession: Session? = sessionStore.read(migrate = false),
+        expectedSession: Session? = currentSession(),
     ): Boolean = synchronized(sessionStore) {
         // The same monitor is used by SessionStore.save/clear, including callers outside AppRuntime.
-        if (sessionStore.read(migrate = false) != expectedSession) return false
+        if (currentSession() != expectedSession) return false
         val key = canonicalServerKey(url) ?: return false
+        if (sessionOnly && key == canonicalServerKey(baseUrl)) {
+            return expectedSession?.let { saveSession(it.copy(serverName = name.trim().ifBlank { "Emby" })) } ?: false
+        }
         if (!putSecret("saved_servers", org.json.JSONArray().apply {
             savedServerList().forEach { server ->
                 put(server.copy(name = if (canonicalServerKey(server.url) == key) name.trim().ifBlank { server.url } else server.name).toJson())
@@ -432,7 +464,7 @@ class Prefs internal constructor(
         }.toString())) return false
         if (canonicalServerKey(baseUrl) == key) {
             val renamed = name.trim().ifBlank { "Emby" }
-            val session = sessionStore.read(migrate = false)
+            val session = currentSession()
             if (session != expectedSession) return false
             if (session != null) return saveSession(session.copy(serverName = renamed))
             return sp.edit().putString(SessionStore.DRAFT_NAME, renamed).commit()
@@ -929,6 +961,12 @@ class Prefs internal constructor(
     fun saveSession(s: Session): Boolean = saveSessionResult(s).committed
 
     internal fun saveSessionResult(s: Session): SessionCommitResult = synchronized(sessionStore) {
+        if (sessionOnly) {
+            require(SessionStore.complete(s))
+            memorySession = s
+            publishContentScope(s)
+            return@synchronized SessionCommitResult.COMMITTED
+        }
         sessionStore.saveResult(s).also {
             if (it.committed) {
                 failedServerName = null
@@ -938,16 +976,20 @@ class Prefs internal constructor(
     }
 
     fun readSession(): Session? = synchronized(sessionStore) {
-        sessionStore.read().also(::publishContentScope)
+        (if (sessionOnly) memorySession else sessionStore.read()).also(::publishContentScope)
     }
 
     fun clearSession(): Boolean = synchronized(sessionStore) {
         sessionStore.clear().also { cleared ->
-            if (cleared) publishContentScope(null) else PageLog.add("prefs clearSession failed")
+            if (cleared) {
+                memorySession = null
+                sessionOnly = false
+                publishContentScope(null)
+            } else PageLog.add("prefs clearSession failed")
         }
     }
 
-    fun hasSession(): Boolean = sessionStore.read(migrate = false) != null
+    fun hasSession(): Boolean = currentSession() != null
 }
 
 /** Callbacks let JVM checks exercise failure/retry without requiring a device Keystore. */

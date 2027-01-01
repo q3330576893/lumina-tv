@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import com.lumina.tv.data.EmbyClient
 import com.lumina.tv.data.BifMemoryBudget
 import com.lumina.tv.data.isLowMemoryDevice
+import com.lumina.tv.data.PreparedLogin
 import com.lumina.tv.data.Prefs
 import com.lumina.tv.data.ProgressQueue
 import com.lumina.tv.data.SecureStore
@@ -102,6 +103,7 @@ object AppRuntime {
         note: String?,
         paired: Boolean,
         ticket: PairRequestTicket?,
+        prepared: PreparedLogin,
         current: () -> Boolean,
     ): LoginSave? {
         val owner = session
@@ -113,15 +115,14 @@ object AppRuntime {
                         (ticket == null || pairing?.reservePendingCommit(ticket)?.also { pairCompletion = it } != null)
                 },
                 persist = {
-                    persistSession(value)
-                    val saved = runCatching {
-                        prefs?.upsertServer(com.lumina.tv.data.SavedServer(
-                            value.serverName.ifBlank { value.baseUrl }, value.baseUrl, value.userName, value.userId, value.token, 0L,
-                        )) != false
-                    }.getOrDefault(false)
-                    if (paired) runCatching { prefs?.serverNote = note?.ifBlank { null } }
+                    check(prepared.session == value && prefs?.commitPreparedLogin(prepared) == true) {
+                        applicationContext?.getString(com.lumina.tv.R.string.login_storage_failed).orEmpty()
+                    }
+                    if (paired && prepared.mode != com.lumina.tv.data.LoginStorageMode.SESSION_ONLY) {
+                        runCatching { prefs?.serverNote = note?.ifBlank { null } }
+                    }
                     removePreviousHomeDisk(value)
-                    LoginSave(saved)
+                    LoginSave(serverSaved = true)
                 },
                 publish = {
                     activateSession(value, diskAlreadyHandled = true)

@@ -26,6 +26,12 @@ internal class SessionStore(
 
     private var cleanupPending = false
 
+    /** A separately verified atomic login transaction has replaced the complete record. */
+    internal fun recordReplaced() {
+        cleanupPending = false
+        lastError = null
+    }
+
     fun hasRecord(): Boolean = sp.contains(KEY) || sp.contains(CHECKSUM)
 
     @Synchronized
@@ -212,7 +218,7 @@ internal class SessionStore(
         removeLegacy(edit)
     }
 
-    private fun encode(session: Session): String = JSONObject().put("version", 2).put("generation", UUID.randomUUID().toString())
+    internal fun encode(session: Session): String = JSONObject().put("version", 2).put("generation", UUID.randomUUID().toString())
         .put("baseUrl", session.baseUrl).put("token", session.token).put("userId", session.userId)
         .put("userName", session.userName).put("serverName", session.serverName).toString()
 
@@ -235,7 +241,7 @@ internal class SessionStore(
         fun complete(session: Session): Boolean = canonicalServerKey(session.baseUrl) != null &&
             session.token.isNotBlank() && session.userId.isNotBlank()
 
-        private fun checksum(json: String): String = MessageDigest.getInstance("SHA-256")
+        internal fun checksum(json: String): String = MessageDigest.getInstance("SHA-256")
             .digest(json.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 }

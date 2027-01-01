@@ -25,7 +25,7 @@ object M22Checks {
         println("M22 PASS: encrypted/private fallback persistence, restart restore, migration, atomic identity, commit failures and log spy")
     }
 
-    private class Crypto {
+    internal class Crypto {
         private val key = KeyGenerator.getInstance("AES").apply { init(128) }.generateKey()
         var available = true
         var calls = 0

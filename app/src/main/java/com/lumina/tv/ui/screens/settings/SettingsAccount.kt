@@ -1,6 +1,8 @@
 package com.lumina.tv.ui.screens.settings
 
 import com.lumina.tv.ui.components.tvFocusTarget
+import com.lumina.tv.R
+import androidx.compose.ui.res.stringResource
 import com.lumina.tv.ui.components.requestTvFocus
 
 import com.lumina.tv.ui.theme.TypeScale
@@ -59,6 +61,7 @@ fun SettingsAccount(
     modifier: Modifier = Modifier,
 ) {
     val prefs = AppRuntime.prefs
+    val sessionOnlySaveHint = stringResource(R.string.account_session_only_save)
     var savedServers by remember { mutableStateOf(prefs?.savedServers().orEmpty()) }
     var renameServerUrl by remember { mutableStateOf<String?>(null) }
     var renameSession by remember { mutableStateOf<Session?>(null, referentialEqualityPolicy()) }
@@ -372,9 +375,13 @@ fun SettingsAccount(
                 ActionRow(
                     focusKey = "account:save-current",
                     title = "保存当前服务器",
-                    description = "将当前服务器和账号加入已保存列表",
+                    description = if (prefs?.sessionOnly == true) sessionOnlySaveHint else "将当前服务器和账号加入已保存列表",
                     actionLabel = "保存",
                     onClick = {
+                        if (prefs?.sessionOnly == true) {
+                            accountError = sessionOnlySaveHint
+                            return@ActionRow
+                        }
                         editAccount(session, { prefs?.saveCurrentServer() == true }) { saved, updated ->
                             if (!saved) accountError = prefs?.credentialStorageError ?: "保存服务器凭据失败，请重试。"
                             savedServers = updated

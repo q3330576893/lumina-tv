@@ -3,6 +3,9 @@ import com.lumina.tv.diag.PageLog
 
 import com.lumina.tv.R
 import androidx.compose.ui.res.stringResource
+import com.lumina.tv.data.LoginStorageMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.lumina.tv.data.HttpTransportConsent
 import kotlinx.coroutines.CompletableDeferred
 import com.lumina.tv.data.ImageSizes
@@ -205,6 +208,8 @@ fun LoginScreen(
         httpConfirmation = address to answer
         return try { answer.await() } finally { httpConfirmation = null }
     }
+    var sessionOnly by remember { mutableStateOf(false) }
+    var storageConfirmation by remember { mutableStateOf<CompletableDeferred<LoginStorageMode?>?>(null) }
     var loginJob by remember { mutableStateOf<Job?>(null) }
     val initialAddress = remember { (draft?.url ?: prefs?.baseUrl)?.let { parseServerAddress(it) } }
     var scheme by remember { mutableStateOf(initialAddress?.scheme ?: "http") }
@@ -322,7 +327,16 @@ fun LoginScreen(
         val sessionToSave = newSession.copy(
             serverName = if (pair.paired) pair.alias?.ifBlank { newSession.serverName } ?: newSession.serverName else newSession.serverName,
         )
-        val saved = AppRuntime.commitLogin(sessionToSave, pair.note, pair.paired, pair.ticket) {
+        var mode = if (sessionOnly) LoginStorageMode.SESSION_ONLY else LoginStorageMode.ENCRYPTED
+        var prepared = withContext(Dispatchers.IO) { prefs?.prepareLogin(sessionToSave, mode) }
+        if (prepared == null) {
+            val answer = CompletableDeferred<LoginStorageMode?>()
+            storageConfirmation = answer
+            mode = try { answer.await() } finally { storageConfirmation = null } ?: return
+            prepared = withContext(Dispatchers.IO) { prefs?.prepareLogin(sessionToSave, mode) }
+        }
+        val ready = prepared ?: error(context.getString(R.string.login_storage_failed))
+        val saved = AppRuntime.commitLogin(sessionToSave, pair.note, pair.paired, pair.ticket, ready) {
             attempts.isCurrent(pair.generation)
         } ?: return
         currentCoroutineContext().ensureActive()
@@ -506,6 +520,28 @@ fun LoginScreen(
     }
 
     TvFocusBoundary(entry = loginFocusRequester, modifier = Modifier.fillMaxSize()) {
+    storageConfirmation?.let { answer ->
+        AlertDialog(
+            onDismissRequest = { answer.complete(null) },
+            title = { Text(stringResource(R.string.login_storage_warning_title)) },
+            text = { Text(stringResource(R.string.login_storage_warning)) },
+            confirmButton = {
+                TextButton(modifier = Modifier.tvFocusTarget(), onClick = { answer.complete(LoginStorageMode.SESSION_ONLY) }) {
+                    Text(stringResource(R.string.login_session_only))
+                }
+            },
+            dismissButton = {
+                Column {
+                    TextButton(modifier = Modifier.tvFocusTarget(), onClick = { answer.complete(LoginStorageMode.COMPATIBLE) }) {
+                        Text(stringResource(R.string.login_compatible_confirm))
+                    }
+                    TextButton(modifier = Modifier.tvFocusTarget(), onClick = { answer.complete(null) }) {
+                        Text(stringResource(R.string.login_transport_cancel))
+                    }
+                }
+            },
+        )
+    }
     httpConfirmation?.let { (address, answer) ->
         AlertDialog(
             onDismissRequest = { answer.complete(false) },
@@ -580,6 +616,7 @@ fun LoginScreen(
                         port = port, onPort = { if (pairTicket != null && port != it) detachPair(); port = it.filter(Char::isDigit).take(5) },
                         user = user, onUser = { if (pairTicket != null && user != it) detachPair(); user = it },
                         pass = pass, onPass = { pass = it },
+                        sessionOnly = sessionOnly, onSessionOnly = { sessionOnly = it },
                         scheme = scheme, onScheme = { if (pairTicket != null && scheme != it) detachPair(); scheme = it },
                         busy = loading || probing, probing = probing, error = error,
                         pairingUrl = AppRuntime.pairingUrl,
@@ -600,6 +637,7 @@ fun LoginScreen(
                     port = port, onPort = { if (pairTicket != null && port != it) detachPair(); port = it.filter(Char::isDigit).take(5) },
                     user = user, onUser = { if (pairTicket != null && user != it) detachPair(); user = it },
                     pass = pass, onPass = { pass = it },
+                        sessionOnly = sessionOnly, onSessionOnly = { sessionOnly = it },
                     scheme = scheme, onScheme = { if (pairTicket != null && scheme != it) detachPair(); scheme = it },
                     busy = loading || probing, probing = probing, error = error,
                     pairingUrl = AppRuntime.pairingUrl,
@@ -804,6 +842,7 @@ private fun LoginCard(
     loginFocusRequester: FocusRequester,
     onRefreshQr: () -> Unit,
     passFocus: FocusRequester,
+    sessionOnly: Boolean, onSessionOnly: (Boolean) -> Unit,
 ) {
     var qrOpen by remember { mutableStateOf(false) }
     var focusManualHost by remember { mutableStateOf(false) }
@@ -980,6 +1019,14 @@ private fun LoginCard(
         GlassField(user, { localError = null; userBad = false; onUser(it) }, stringResource(R.string.login_user), Modifier.fillMaxWidth(), ImeAction.Next, focusRequester = userFocusRequester, isError = userBad)
         GlassField(pass, { localError = null; passBad = false; onPass(it) }, stringResource(R.string.login_password), Modifier.fillMaxWidth(), ImeAction.Done, password = true, onDone = { validateAndSubmit() }, focusRequester = passFocus, isError = passBad)
 
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(
+                checked = sessionOnly, onCheckedChange = { if (!busy) onSessionOnly(it) },
+                enabled = !busy, modifier = Modifier.tvFocusTarget(),
+            )
+            Text(stringResource(R.string.login_session_only), color = Ink, fontSize = LuminaType.Label.fontSize)
+        }
+        if (sessionOnly) Text(stringResource(R.string.login_session_only_detail), color = InkSub, fontSize = LuminaType.Label.fontSize)
         Spacer(Modifier.height(LuminaSpacing.Xxs))
         FocusSurface(
             Modifier.fillMaxWidth().height(LuminaSize.LoginButtonHeight).focusRequester(loginFocusRequester),
