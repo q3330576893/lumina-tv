@@ -486,7 +486,6 @@ fun LoginScreen(
     BackHandler(enabled = AppRuntime.session != null) { leaveLogin() }
 
     LaunchedEffect(Unit) {
-        AppRuntime.screenLabel = "登录"
         prefs?.credentialStorageError?.let {
             android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show()
         }

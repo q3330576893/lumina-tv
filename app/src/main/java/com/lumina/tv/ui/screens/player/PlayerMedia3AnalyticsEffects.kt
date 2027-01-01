@@ -214,7 +214,7 @@ internal fun PlayerMedia3AnalyticsEffects(c: PlayerController) = with(c) {
                     .put("itemId", item.id).put("itemName", item.name).put("engine", activeEngine)
                     .put("positionMs", position).put("durationMs", duration)
                     .put("codec", playbackSource?.streams?.firstOrNull { it.type == "Video" }?.codec ?: JSONObject.NULL)
-                    .put("videoRange", AppRuntime.currentVideoRange)
+                    .put("videoRange", diagnosticVideoRange)
                     .put("decoderName", activeVideoDecoder ?: JSONObject.NULL)
                     .put("surfaceSize", currentSurfaceSize?.let { "${it.first}x${it.second}" } ?: JSONObject.NULL)
                     .put("phaseTimes", phaseTimes)

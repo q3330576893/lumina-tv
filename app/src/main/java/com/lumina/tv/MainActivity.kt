@@ -296,6 +296,16 @@ private fun AccountNavigation(phoneSearch: String?, onConsumePhoneSearch: () -> 
         )
     }
     val currentEntry = navigation.current
+    SideEffect {
+        AppRuntime.screenLabel = when (currentEntry.destination) {
+            is Screen.Login -> "\u767b\u5f55"
+            Screen.Home -> "\u9996\u9875"
+            is Screen.Detail -> "\u8be6\u60c5"
+            is Screen.Play -> "\u64ad\u653e"
+            is Screen.Search -> "\u641c\u7d22"
+            Screen.Settings -> "\u8bbe\u7f6e"
+        }
+    }
     val accountClient = AppRuntime.client
     val accountScope = rememberCoroutineScope()
     var loggingOut by remember { mutableStateOf(false) }

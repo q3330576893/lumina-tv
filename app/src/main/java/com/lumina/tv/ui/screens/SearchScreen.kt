@@ -261,7 +261,6 @@ private fun AccountSearchScreen(
     }
 
     LaunchedEffect(Unit) {
-        AppRuntime.screenLabel = "搜索"
         inputFocus.requestTvFocus()
     }
     DisposableEffect(latestLoader) {

@@ -604,7 +604,6 @@ fun DetailScreen(
         similar = emptyList()
         similarLoading = true
         showSourceMenu = false
-        AppRuntime.screenLabel = "详情"
         val c = client ?: run {
             loading = false
             loadFailed = true

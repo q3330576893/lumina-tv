@@ -496,7 +496,6 @@ fun HomeScreen(
     }
 
     LaunchedEffect(reloadToken, client, userDataRevision) {
-        AppRuntime.screenLabel = "首页"
         val c = client
         if (c == null) {
             error = "尚未登录"

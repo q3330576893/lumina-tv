@@ -322,12 +322,13 @@ internal fun PlayerController.loadSource(
                 playbackStatusNotice = "片源版本无法验证或轨道已变化，已按默认规则播放，请重新选择音轨/字幕"
             }
             val sourceVideoRange = target.source?.streams?.firstOrNull { it.type == "Video" }?.videoRangeType.orEmpty().uppercase()
-            AppRuntime.currentVideoRange = when {
+            diagnosticVideoRange = when {
                 sourceVideoRange.contains("DOVI") || sourceVideoRange.contains("DOLBY") || sourceVideoRange == "DV" -> "DV"
                 sourceVideoRange.contains("HLG") -> "HLG"
                 sourceVideoRange.contains("HDR10") || sourceVideoRange.contains("HDR") -> "HDR10"
                 else -> "SDR"
             }
+            AppRuntime.playbackContext.update(runtimeContextToken, range = diagnosticVideoRange)
             val hlsRemuxTried = targetIsHls && target.mode != PlaybackMode.Transcode
             phaseTimes.put("hlsRemuxTried", hlsRemuxTried)
             if (target.mode == PlaybackMode.Transcode) transcodeFallbackTried = true

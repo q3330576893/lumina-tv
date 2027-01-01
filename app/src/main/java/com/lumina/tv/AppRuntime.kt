@@ -67,10 +67,11 @@ object AppRuntime {
             if (field != value) PageLog.add(value)
             field = value
         }
-    var nowPlaying: String = ""
-    @Volatile var currentVideoRange: String = "SDR"
-    @Volatile var playingItemId: String = ""
-    @Volatile var activePlayerEngine: String = "unknown"
+    internal val playbackContext = ActivePlaybackContext()
+    val nowPlaying: String get() = playbackContext.snapshot.title
+    val currentVideoRange: String get() = playbackContext.snapshot.range
+    val playingItemId: String get() = playbackContext.snapshot.itemId
+    val activePlayerEngine: String get() = playbackContext.snapshot.engine
 
     internal var phoneSeek: ((delta: Long, execute: Boolean) -> Boolean)? = null
     var onRemoteKey: ((String) -> Unit)? = null
@@ -414,4 +415,25 @@ object AppRuntime {
         .put("screen", screenLabel)
         .put("playing", nowPlaying.isNotBlank())
         .toString()
+}
+
+/** An outgoing composition cannot mutate or clear the next episode's active context. No history here. */
+internal class ActivePlaybackContext {
+    data class Snapshot(val itemId: String = "", val title: String = "", val engine: String = "unknown", val range: String = "unknown")
+    @Volatile var snapshot = Snapshot()
+        private set
+    private var owner: Any? = null
+    @Synchronized fun begin(token: Any, itemId: String, title: String) {
+        owner = token
+        snapshot = Snapshot(itemId, title)
+    }
+    @Synchronized fun update(token: Any, engine: String? = null, range: String? = null) {
+        if (owner !== token) return
+        snapshot = snapshot.copy(engine = engine ?: snapshot.engine, range = range ?: snapshot.range)
+    }
+    @Synchronized fun end(token: Any) {
+        if (owner !== token) return
+        owner = null
+        snapshot = Snapshot()
+    }
 }

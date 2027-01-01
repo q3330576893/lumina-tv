@@ -575,6 +575,9 @@ internal class PlayerController(
 
     val latestAudioRouteHandler: (AudioCapabilities) -> Unit = this::handleAudioRoute
 
+    val runtimeContextToken = Any()
+    var diagnosticVideoRange = "unknown"
+
     val diagnosticSessionId = ExitSessionDiagnostics.newSession()
 
     val hostActiveEngine get() = activeEngine

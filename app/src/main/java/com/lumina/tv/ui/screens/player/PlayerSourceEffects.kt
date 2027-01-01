@@ -14,6 +14,12 @@ import com.lumina.tv.ui.screens.*
 internal fun PlayerSourceEffects(c: PlayerController) = with(c) {
     val item = this.item
 
+    DisposableEffect(c) {
+        AppRuntime.playbackContext.begin(runtimeContextToken, item.id,
+            item.seriesName?.let { "${it} / ${item.name}" } ?: item.name)
+        onDispose { AppRuntime.playbackContext.end(runtimeContextToken) }
+    }
+
     LaunchedEffect(item.id, mediaSources, initialSourceId, currentSourceId) {
         if (initialSourceId == null && currentSourceId == null) {
             val remembered = AppRuntime.prefs?.lastSourceFor(item.id)
@@ -37,10 +43,6 @@ internal fun PlayerSourceEffects(c: PlayerController) = with(c) {
     LaunchedEffect(item.id) {
         StabilityMetrics.reset()
         degraded = false
-        AppRuntime.screenLabel = "播放"
-        AppRuntime.nowPlaying = item.seriesName?.let { "${it} · ${item.name}" } ?: item.name
-        AppRuntime.currentVideoRange = "SDR"
-        AppRuntime.playingItemId = item.id
         if (client == null) {
             reportError("未登录")
             return@LaunchedEffect
@@ -48,7 +50,7 @@ internal fun PlayerSourceEffects(c: PlayerController) = with(c) {
     }
 
     LaunchedEffect(activeEngine) {
-        AppRuntime.activePlayerEngine = activeEngine
+        AppRuntime.playbackContext.update(runtimeContextToken, engine = activeEngine)
         if (activeEngine != "media3") {
             playbackStatusNotice = null
         }
