@@ -3,7 +3,7 @@
 面向客厅大屏的 Emby 客户端，Kotlin + Jetpack Compose，遥控器优先。
 目标只有一个：**内容播得出来、界面看得清、失败说得明白**。
 
-当前版本 **v1.24.54**（versionCode 195）· Android 8.0+（minSdk 26）
+当前版本 **v1.24.55**（versionCode 196）· Android 8.0+（minSdk 26）
 
 ---
 
