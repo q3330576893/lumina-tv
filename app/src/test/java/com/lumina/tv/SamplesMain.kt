@@ -48,6 +48,7 @@ object SamplesMain {
         )
         check(suites.count { !it.first.startsWith("V7 M19-") && !it.first.startsWith("V7 M21 ") && !it.first.startsWith("V7 M22 ") && !it.first.startsWith("V7 M22C ") } == 22) { "Expected all 22 baseline suites including M16 and M17." }
         val allSuites = suites + listOf<Pair<String, () -> Unit>>(
+            "S-3 detail version and resume hints" to { DetailVersionHintChecks.run() },
             "S-2 detail source state and retry" to { DetailSourceStateChecks.run() },
             "R-C64 login persistence choices" to { LoginStorageChecks.run() },
             "R-C63 transport consent" to { HttpTransportChecks.run() },

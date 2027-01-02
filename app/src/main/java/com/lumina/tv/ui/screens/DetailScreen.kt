@@ -137,6 +137,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -474,7 +475,6 @@ fun DetailScreen(
     var sourceMenuFromSettings by remember(id, client) { mutableStateOf(false) }
     var requestedSourceId by remember(id, client) { mutableStateOf(AppRuntime.prefs?.lastSourceFor(id)) }
     val selectedSourceId = requestedSourceId?.takeIf { selected -> sources.any { it.id == selected } }
-    val selectedSourceLabel = sources.firstOrNull { it.id == selectedSourceId }?.displayLabel ?: "自动选择"
     fun selectSource(sourceId: String?) {
         requestedSourceId = sourceId?.takeIf { selected -> sources.any { it.id == selected } }
         AppRuntime.prefs?.rememberSource(id, requestedSourceId)
@@ -495,6 +495,8 @@ fun DetailScreen(
     val trackSource = remember(sources, selectedSourceId, sourceStrategy) {
         detailTrackSource(sources, selectedSourceId, sourceStrategy)
     }
+    val selectedSourceLabel = if (selectedSourceId == null) "自动选择" else trackSource?.displayLabel ?: "自动选择"
+    val versionHint = detailVersionHintSummary(trackSource)
     var selectedAudioIndex by remember(id, trackSource) { mutableStateOf(AppRuntime.prefs?.audioTrackFor(id, trackSource)) }
     var selectedSubtitleKey by remember(id, trackSource) { mutableStateOf(
         AppRuntime.prefs?.subtitlePreferenceFor(id, trackSource)?.let {
@@ -569,8 +571,23 @@ fun DetailScreen(
     var overviewFocused by remember { mutableStateOf(false) }
     val playFromStartFocus = remember { FocusRequester() }
     val sourceFocus = remember { FocusRequester() }
+    val favoriteFocus = remember { FocusRequester() }
+    val playedFocus = remember { FocusRequester() }
+    val settingsFocus = remember { FocusRequester() }
+    val actionFocuses = mapOf(DetailAction.Play to playFocus, DetailAction.FromStart to playFromStartFocus,
+        DetailAction.Source to sourceFocus, DetailAction.Favorite to favoriteFocus,
+        DetailAction.Played to playedFocus, DetailAction.Settings to settingsFocus)
+    val actionOrder = detailActionOrder(item?.positionTicks?.let { it > 0 } == true, sources.isNotEmpty())
+    fun Modifier.actionNeighbors(action: DetailAction): Modifier = focusProperties {
+        val index = actionOrder.indexOf(action)
+        left = actionOrder.getOrNull(index - 1)?.let(actionFocuses::getValue) ?: FocusRequester.Cancel
+        right = actionOrder.getOrNull(index + 1)?.let(actionFocuses::getValue) ?: FocusRequester.Cancel
+    }
     val versionRowFocus = remember { FocusRequester() }
     var playButtonFocused by remember { mutableStateOf(false) }
+    var sourceFocused by remember(id, client) { mutableStateOf(false) }
+    var playHintAnchor by remember(id, client) { mutableStateOf<Rect?>(null) }
+    var sourceHintAnchor by remember(id, client) { mutableStateOf<Rect?>(null) }
     var topRegionFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(playButtonFocused, topRegionFocused) {
@@ -1280,7 +1297,7 @@ fun DetailScreen(
                             ).joinToString(" · ")
                             if (ratingLine.isNotBlank()) Text(ratingLine, color = TextSub, fontSize = LuminaType.Label.fontSize)
                         }
-                        val badgeSource = sources.firstOrNull { it.id == selectedSourceId } ?: sources.firstOrNull()
+                        val badgeSource = trackSource
                         val topBadges = badgeSource?.let { source ->
                             val video = source.streams.firstOrNull { it.type.equals("Video", true) }
                             video?.let { videoBadges(it, source.audioStreams.firstOrNull()) }.orEmpty()
@@ -1336,16 +1353,33 @@ fun DetailScreen(
                             }
                         }
                         Spacer(Modifier.height(LuminaSpacing.Panel))
+                        val actionMeasurer = rememberTextMeasurer()
+                        val actionDensity = LocalDensity.current
+                        val playTextWidth = listOf("播放", "继续播放", "解析单集…").maxOf {
+                            actionMeasurer.measure(it, style = LuminaType.ActionTitle.copy(fontWeight = FontWeight.Bold), maxLines = 1).size.width
+                        }
+                        val playWidth = with(actionDensity) {
+                            maxOf(176.dp, playTextWidth.toDp() + LuminaSize.IconAction + LuminaSpacing.Inline + LuminaSpacing.Section * 2)
+                        }
+                        val fromStartWidth = with(actionDensity) {
+                            maxOf(108.dp, actionMeasurer.measure("从头播放", style = LuminaType.Body, maxLines = 1).size.width.toDp() + LuminaSpacing.Md * 2)
+                        }
                         Row(
-                            Modifier.focusGroup().focusProperties {
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(LuminaSpacing.Sm)
+                                .focusGroup().focusProperties {
                                 up = if (it0.overview != null) overviewFocus else FocusRequester.Cancel
                             },
                         ) {
                             FocusSurface(
-                                // M33C 保留 128.dp：详情主播放按钮专用文案宽度。
-                                modifier = Modifier.height(LuminaSize.LargeControlHeight).width(128.dp).focusProperties {
-                                    if (it0.positionTicks > 0L) right = playFromStartFocus
-                                },
+                                // Reserve the longest title before focus; large fonts can scroll the action row.
+                                modifier = Modifier.height(LuminaSize.LargeControlHeight).width(playWidth)
+                                    .actionNeighbors(DetailAction.Play)
+                                    .onGloballyPositioned { playHintAnchor = it.boundsInRoot() }
+                                    .semantics {
+                                        contentDescription = detailPlayLabel(it0, playAction.resolving)
+                                        stateDescription = detailPlayState(it0, playAction.resolving)
+                                        role = Role.Button
+                                    },
                                 corner = LuminaRadius.DetailAction,
                                 focusRequester = playFocus,
                                 onFocused = { playButtonFocused = true },
@@ -1368,16 +1402,15 @@ fun DetailScreen(
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, null, tint = LuminaColors.TextOnAccent, modifier = Modifier.size(LuminaSize.IconAction))
                                     Spacer(Modifier.width(LuminaSpacing.Inline))
-                                    Text(if (playAction.resolving) "解析单集…" else "播放", color = LuminaColors.TextOnAccent, fontSize = LuminaType.ActionTitle.fontSize, fontWeight = FontWeight.Bold)
+                                    Text(detailPlayLabel(it0, playAction.resolving), color = LuminaColors.TextOnAccent, fontSize = LuminaType.ActionTitle.fontSize, fontWeight = FontWeight.Bold,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clearAndSetSemantics { })
                                 }
                             }
                             if (it0.positionTicks > 0L) {
                                 Spacer(Modifier.width(LuminaSpacing.Compact))
                                 FocusSurface(
-                                    // M33C 保留 108.dp：详情续播按钮专用文案宽度。
-                                    modifier = Modifier.height(LuminaSize.LargeControlHeight).width(108.dp).focusProperties {
-                                        left = playFocus
-                                    },
+                                    modifier = Modifier.height(LuminaSize.LargeControlHeight).width(fromStartWidth)
+                                        .actionNeighbors(DetailAction.FromStart),
                                     corner = LuminaRadius.DetailAction,
                                     focusRequester = playFromStartFocus,
                                     onClick = {
@@ -1400,21 +1433,25 @@ fun DetailScreen(
                                 }
                             }
                             if (sources.isNotEmpty()) {
+                                androidx.compose.runtime.DisposableEffect(id, client) {
+                                    onDispose {
+                                        sourceFocused = false
+                                        sourceHintAnchor = null
+                                    }
+                                }
                                 Spacer(Modifier.width(LuminaSpacing.Md))
-                                var sourceFocused by remember { mutableStateOf(false) }
-                                val source = sources.firstOrNull { it.id == selectedSourceId } ?: sources.first()
-                                val video = source.streams.firstOrNull { it.type.equals("Video", true) }
-                                val bitrate = (video?.bitRate?.takeIf { it > 0 } ?: source.bitrate?.takeIf { it > 0 })
-                                    ?.let { formatBitrate(it) }
-                                val sourceLabel = listOfNotNull(
-                                    selectedSourceLabel,
-                                    source.resolution?.takeIf(String::isNotBlank),
-                                    bitrate,
-                                ).joinToString(" · ")
+                                val sourceLabel = detailVersionState(selectedSourceId != null, versionHint,
+                                    detailSourceNotice(it0.type, sourceState)?.text?.takeIf { sourcesFailed })
                                 FocusSurface(
                                     modifier = Modifier
                                         .height(LuminaSize.DetailActionSize)
-                                        .width(LuminaSize.DetailActionSize),
+                                        .width(LuminaSize.DetailActionSize)
+                                        .actionNeighbors(DetailAction.Source)
+                                        .onGloballyPositioned { sourceHintAnchor = it.boundsInRoot() }
+                                        .semantics {
+                                            contentDescription = "选择版本"
+                                            stateDescription = sourceLabel
+                                        },
                                     corner = LuminaRadius.DetailAction,
                                     focusRequester = sourceFocus,
                                     onFocusChanged = { sourceFocused = it },
@@ -1427,7 +1464,7 @@ fun DetailScreen(
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Icon(Icons.Rounded.Layers, sourceLabel, tint = TextMain, modifier = Modifier.size(LuminaSize.IconIntermediate))
+                                        Icon(Icons.Rounded.Layers, null, tint = TextMain, modifier = Modifier.size(LuminaSize.IconIntermediate))
                                     }
                                 }
                             }
@@ -1436,6 +1473,7 @@ fun DetailScreen(
                             FocusSurface(
                                 modifier = Modifier
                                     .size(LuminaSize.DetailActionSize)
+                                    .actionNeighbors(DetailAction.Favorite)
                                     .semantics {
                                         contentDescription = "收藏"
                                         stateDescription = when {
@@ -1446,6 +1484,7 @@ fun DetailScreen(
                                         role = Role.Button
                                     },
                                 corner = LuminaRadius.DetailAction,
+                                focusRequester = favoriteFocus,
                                 onClick = { toggleUserFlag(favoriteAction, favorite = true) },
                             ) { focused ->
                                 Box(
@@ -1468,6 +1507,7 @@ fun DetailScreen(
                             FocusSurface(
                                 modifier = Modifier
                                     .size(LuminaSize.DetailActionSize)
+                                    .actionNeighbors(DetailAction.Played)
                                     .semantics {
                                         contentDescription = "标记已看"
                                         stateDescription = when {
@@ -1478,6 +1518,7 @@ fun DetailScreen(
                                         role = Role.Button
                                     },
                                 corner = LuminaRadius.DetailAction,
+                                focusRequester = playedFocus,
                                 onClick = { toggleUserFlag(playedAction, favorite = false) },
                             ) { focused ->
                                 Box(
@@ -1498,8 +1539,10 @@ fun DetailScreen(
                             Spacer(Modifier.width(LuminaSpacing.Md))
                             FocusSurface(
                                 Modifier.size(LuminaSize.DetailActionSize)
+                                    .actionNeighbors(DetailAction.Settings)
                                     .focusProperties { right = FocusRequester.Cancel },
                                 corner = LuminaRadius.DetailAction,
+                                focusRequester = settingsFocus,
                                 onClick = { showTrackSheet = true },
                             ) { focused ->
                                 Box(
@@ -1797,12 +1840,13 @@ fun DetailScreen(
             val activeSource = trackSource
             var versionRowFocused by remember { mutableStateOf(false) }
             val summary = remember(activeSource, sourcesLoading) {
-                if (sourcesLoading) null else compactVersionSummary(activeSource)
+                if (sourcesLoading) null else detailVersionHintSummary(activeSource)
             }
             TrackSheet(
                 onDismiss = { showTrackSheet = false },
                 versionSummary = summary,
-                versionFocused = versionRowFocused && !showSourceMenu && !sourceMenuFromSettings,
+                versionFocused = versionRowFocused && !showSourceMenu && !sourceMenuFromSettings &&
+                    !showSettingsPicker && !showEpisodeSourceMenu && previewActive,
             ) { versionAnchor ->
                 GlassPanel(Modifier.fillMaxWidth(), corner = LuminaRadius.Md) {
                     Column(Modifier.padding(LuminaSpacing.Inline)) {
@@ -1898,6 +1942,14 @@ fun DetailScreen(
                 onUpFromFirst = if (sourceMenuFromSettings) ({ showSourceMenu = false }) else null,
             )
         }
+        val modalOpen = showSourceMenu || showTrackSheet || showSettingsPicker || showEpisodeSourceMenu
+        val resumeHint = detailResumeHint(it0)
+        DetailHintOverlay(versionHint, sourceHintAnchor,
+            detailHintVisible(sourceFocused && sources.isNotEmpty(), versionHint, playAction.resolving,
+                previewActive && pageActive.get(), modalOpen, loading || sourcesLoading, sourceHintAnchor != null))
+        DetailHintOverlay(resumeHint, playHintAnchor,
+            detailHintVisible(playButtonFocused, resumeHint, playAction.resolving,
+                previewActive && pageActive.get(), modalOpen, loading || sourcesLoading, playHintAnchor != null))
     }
 }
 
@@ -2298,6 +2350,16 @@ internal fun compactVersionSummary(source: MediaSource?): String? {
     return listOfNotNull(resolution, range).joinToString(" · ").ifBlank { null }
 }
 
+internal fun detailVideoRange(stream: MediaStream): String? {
+    val badges = videoBadges(stream, null)
+    return when {
+        MediaBadge.DolbyVision in badges || MediaBadge.AtmosDolbyVision in badges -> "Dolby Vision"
+        MediaBadge.Hdr10Plus in badges -> "HDR10+"
+        MediaBadge.Hdr10 in badges -> "HDR10"
+        else -> null
+    }
+}
+
 private fun videoBadges(stream: MediaStream, audio: MediaStream?): List<MediaBadge> = buildList {
     val range = normalizeMediaTag(stream.videoRangeType)
     val profile = normalizeMediaTag(stream.profile)
@@ -2386,30 +2448,33 @@ private fun TrackSheet(
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(LuminaColors.BackgroundDialogScrim), contentAlignment = Alignment.Center) {
             var anchor by remember { mutableStateOf<Rect?>(null) }
+            var panel by remember { mutableStateOf<Rect?>(null) }
             val density = LocalDensity.current
             val textMeasurer = rememberTextMeasurer()
             val textSize = versionSummary?.let { textMeasurer.measure(it, style = LuminaType.Body, maxLines = 1).size }
             val safeWidth = (maxWidth - TvSafeArea.Horizontal * 2).coerceAtLeast(0.dp)
             val safeHeight = (maxHeight - TvSafeArea.Vertical * 2).coerceAtLeast(0.dp)
             val summaryWidth = with(density) {
-                minOf((textSize?.width ?: 0).toDp() + LuminaSpacing.Md * 2, safeWidth * 0.4f)
+                val occupied = panel?.let { it.inflate((anchor?.width ?: it.width) * 0.04f) }
+                val sideWidth = occupied?.let {
+                    maxOf(it.left - TvSafeArea.Horizontal.toPx(), constraints.maxWidth - TvSafeArea.Horizontal.toPx() - it.right) - LuminaSpacing.Md.toPx()
+                }?.coerceAtLeast(0f)?.toDp() ?: 0.dp
+                minOf((textSize?.width ?: 0).toDp() + LuminaSpacing.Md * 2, safeWidth * 0.4f, sideWidth)
             }
             val summaryHeight = with(density) {
-                minOf((textSize?.height ?: 0).toDp() + LuminaSpacing.Sm * 2, safeHeight)
+                (textSize?.height ?: 0).toDp() + LuminaSpacing.Sm * 2
             }
-            // Reserve the same space on and off focus. Shift only as far as needed on narrow TVs.
-            val reserve = if (textSize == null) 0.dp else summaryWidth + LuminaSpacing.Md
-            val sheetWidth = minOf(LuminaSize.DialogMaxWidth, safeWidth - reserve + LuminaSpacing.Xxl * 2)
-            val sideSpace = (maxWidth - sheetWidth) / 2 + LuminaSpacing.Xxl - TvSafeArea.Horizontal
-            val shift = (reserve - sideSpace).coerceIn(0.dp, sideSpace.coerceAtLeast(0.dp))
+            // Panel measurement never depends on focus or summary length. Only use free side space.
+            val sheetWidth = minOf(LuminaSize.DialogMaxWidth, safeWidth)
             Column(
-                Modifier.absoluteOffset(x = -shift).width(sheetWidth).padding(LuminaSpacing.Xxl)
+                Modifier.width(sheetWidth).heightIn(max = safeHeight).padding(LuminaSpacing.Xxl)
+                    .onGloballyPositioned { panel = it.boundsInRoot() }
                     // M33C 保留 20.dp：阴影/模糊效果参数不属于本单四类；原样保留。
                     .shadow(20.dp, RoundedCornerShape(LuminaRadius.Xl))
                     .clip(RoundedCornerShape(LuminaRadius.Xl))
                     // M33C 保留 20.dp：保留 M30 调用参数，包括其中的圆角字面量。
                     .liquidGlass(shape = RoundedCornerShape(20.dp))
-                    .padding(LuminaSpacing.Panel),
+                    .padding(LuminaSpacing.Panel).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(LuminaSpacing.Compact),
             ) {
                 Text("播放设置", color = TextMain, fontSize = LuminaType.Title.fontSize, fontWeight = FontWeight.SemiBold)
@@ -2422,19 +2487,20 @@ private fun TrackSheet(
                 }
             }
             val row = anchor
-            if (row != null && versionSummary != null && summaryWidth > 0.dp && summaryHeight > 0.dp) {
+            val occupied = panel
+            if (row != null && occupied != null && versionSummary != null && summaryWidth >= 48.dp && summaryHeight > 0.dp) {
                 val position = with(density) {
-                    versionSummaryOffset(
-                        row, constraints.maxWidth, constraints.maxHeight,
+                    versionSummarySideOffset(
+                        row, occupied, constraints.maxWidth, constraints.maxHeight,
                         summaryWidth.roundToPx(), summaryHeight.roundToPx(),
                         TvSafeArea.Horizontal.roundToPx(), TvSafeArea.Vertical.roundToPx(),
-                        (LuminaSpacing.Inline + LuminaSpacing.Panel + LuminaSpacing.Md).roundToPx(),
+                        LuminaSpacing.Md.roundToPx(),
                     )
                 }
-                VersionSummaryOverlay(
+                if (position != null) key(versionSummary) { VersionSummaryOverlay(
                     versionSummary, versionFocused,
                     Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset { position }.size(summaryWidth, summaryHeight),
-                )
+                ) }
             }
         }
     }
@@ -2453,14 +2519,14 @@ private fun VersionSummaryOverlay(summary: String, visible: Boolean, modifier: M
     val distance = with(LocalDensity.current) { LuminaSpacing.Compact.roundToPx() }
     AnimatedVisibility(
         visible = visible,
-        modifier = modifier,
+        modifier = modifier.clearAndSetSemantics { },
         enter = fadeIn(tween(180, easing = LinearOutSlowInEasing)) +
             slideInHorizontally(tween(180, easing = LinearOutSlowInEasing)) { -distance },
         exit = fadeOut(tween(120)),
     ) {
         GlassPanel(Modifier.fillMaxSize(), corner = LuminaRadius.Sm) {
             Text(
-                summary, modifier = Modifier.align(Alignment.Center).padding(horizontal = LuminaSpacing.Md),
+                if (visible) summary else "", modifier = Modifier.align(Alignment.Center).padding(horizontal = LuminaSpacing.Md),
                 style = LuminaType.Body, color = TextMain, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

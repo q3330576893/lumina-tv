@@ -181,7 +181,7 @@ object M15Checks {
         for (line in page.lines().filter { "showSourceMenu" in it }) {
             check(line.trim() == "onClick = { showSourceMenu = true },")
         }
-        val sourceButton = page.substringAfter("var sourceFocused by remember").substringBefore("// 收藏")
+        val sourceButton = page.substringAfter("val sourceLabel = detailVersionState(").substringBefore("// 收藏")
         check(".height(LuminaSize.DetailActionSize)\n                                        .width(LuminaSize.DetailActionSize)" in sourceButton && LuminaSize.DetailActionSize == 46.dp)
         check("animateContentSize" !in sourceButton && "if (focused) {" !in sourceButton && "Text(" !in sourceButton)
         check("focusRequester = sourceFocus" in sourceButton && "onFocusChanged = { sourceFocused = it }" in sourceButton)

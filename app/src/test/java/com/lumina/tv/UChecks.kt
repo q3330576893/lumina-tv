@@ -120,7 +120,7 @@ object UChecks {
         val version = detail.substringAfter("SettingRow(\"版本\"").substringBefore("val audioTracks =")
         check("versionAutoPopupArmed" !in detail && "onFocused =" !in version)
         check("onFocusChanged = { versionRowFocused = it }" in version)
-        check("if (sourcesLoading) null else compactVersionSummary(activeSource)" in detail)
+        check("if (sourcesLoading) null else detailVersionHintSummary(activeSource)" in detail)
         check("versionFocused = versionRowFocused && !showSourceMenu && !sourceMenuFromSettings" in detail)
         check(Regex("""\)\s*\{\s*sourceMenuFromSettings = true\s+showSourceMenu = true\s*}""").containsMatchIn(version))
         check(detail.split("showSourceMenu = true").size == 3 && detail.split("sourceMenuFromSettings = true").size == 2)
