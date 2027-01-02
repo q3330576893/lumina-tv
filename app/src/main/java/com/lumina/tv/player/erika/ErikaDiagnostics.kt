@@ -25,6 +25,7 @@ internal data class ErikaOpenProbe(
     val nativeLoadMs: Long? = null,
     val prewarmNativeHit: Boolean? = null,
     val initControlsMs: Long? = null,
+    val stage: ErikaStage? = null,
 ) {
     val openToFirstFrameMs get() = elapsedMs(openAtMs, firstFrameAtMs)
 
@@ -52,6 +53,8 @@ internal fun freezeErikaFailure(
         .put("status", failure.status ?: JSONObject.NULL).put("kind", failure.kind.name)
         .put("httpStatus", failure.httpStatus ?: probe.httpStatus ?: JSONObject.NULL)
         .put("rawMessage", failure.rawMessage?.let(::sanitizeErikaError) ?: JSONObject.NULL)
+        .put("exception", failure.exception?.json() ?: JSONObject.NULL)
+        .put("firstFailure", (failure.firstFailure ?: failure.exception)?.json() ?: JSONObject.NULL)
         .put("urlScheme", address?.scheme ?: JSONObject.NULL).put("urlHostHash", hostHash ?: JSONObject.NULL)
         .put("headerNames", JSONArray(headerNames.sorted())).put("headerCount", headerNames.size)
         .put("startPositionMs", startPositionMs).put("surfaceWxH", probe.surfaceWxH ?: JSONObject.NULL)
@@ -66,11 +69,11 @@ internal fun freezeErikaFailure(
     return snapshot.toString()
 }
 
-private val GL_BACKEND = Regex("\\bgl\\b")
+private val GL_BACKEND = ErikaSafeRegex("\\bgl\\b")
 internal const val MAX_DIAGNOSTIC_CHARS = 64 * 1024
 internal data class ParsedDiagnostics(val stutter: ErikaStutter, val decoder: String?, val renderer: String?)
 
-internal fun parseDiagnostics(bytes: ByteArray): ParsedDiagnostics? = runCatching {
+internal fun parseDiagnostics(bytes: ByteArray, failures: ErikaFailureRecorder? = null): ParsedDiagnostics? = runCatching {
     val text = bytes.toString(Charsets.UTF_8)
     if (text.length > MAX_DIAGNOSTIC_CHARS) return null
     val snapshot = JSONObject(text)
@@ -86,7 +89,7 @@ internal fun parseDiagnostics(bytes: ByteArray): ParsedDiagnostics? = runCatchin
         else -> null
     }
     ParsedDiagnostics(readErikaStutter(snapshot), decoder, renderer)
-}.getOrNull()
+}.onFailure { failures?.observeFailure(it, "parseDiagnostics", "diagnostics.parse") }.getOrNull()
 
 /** Worker-confined. Only the immutable input crosses to the parser. */
 internal class DiagnosticSlot(

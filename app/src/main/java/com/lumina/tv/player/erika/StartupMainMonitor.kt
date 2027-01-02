@@ -40,8 +40,10 @@ internal class StartupMainMonitor(private val startup: ErikaStartup) : Choreogra
             val field = Looper::class.java.getDeclaredField("mLogging").apply { isAccessible = true }
             val previous = field.get(main) as Printer?
             val printer = Printer { line ->
-                previous?.println(line)
-                runCatching { startup.longTasks.line(line, SystemClock.uptimeMillis()) }
+                runCatching {
+                    previous?.println(line)
+                    startup.longTasks.line(line, SystemClock.uptimeMillis())
+                }.onFailure { startup.failures.observeFailure(it, "println", "Looper.Printer") }
             }
             restore = {
                 if (field.get(main) === printer) main.setMessageLogging(previous)

@@ -12,5 +12,6 @@ sealed interface ErikaState {
         val operation: String? = null,
         val rawMessage: String? = null, // Sanitized before crossing the worker boundary.
         val httpStatus: Int? = null,
+        val exception: ErikaExceptionSnapshot? = null,
     ) : ErikaState
 }

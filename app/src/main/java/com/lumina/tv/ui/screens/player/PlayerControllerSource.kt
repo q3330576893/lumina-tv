@@ -208,7 +208,12 @@ internal fun PlayerController.loadSource(
     // Preserve session evidence across engine reloads. Only observations and gates tied to
     // the previous physical load must expire before a new callback can use them.
     startupMonitor?.close()
-    val startup = ErikaStartup(playStartAt)
+    val startup = ErikaStartup(playStartAt, com.lumina.tv.player.erika.ErikaFailureRecorder(android.os.SystemClock::elapsedRealtime).apply {
+        onFirst = { event ->
+            PageLog.add("Erika first failure class=${event.exception.exceptionClass} operation=${event.operation} " +
+                "source=${event.source} stage=${event.stage} atMs=${event.observedAtMs}")
+        }
+    })
     startupMonitor = null
     for (key in listOf("erikaStartup", "seekConfirmation", "seekOffsetMs", "readyPositionMs", "rendererFailure",
         "timeline", "progress", "engineDecision", "compatMappingMs", "requestedStartMs", "playMethod", "direct", "hlsRemuxTried",

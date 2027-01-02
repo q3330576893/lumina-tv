@@ -50,7 +50,8 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
     val startPositionMs = target.playerStartPositionMs ?: 0L
     var stage = ErikaStage.SURFACE
     fun freeze(failure: ErikaFailure, reason: String = failure.fallbackReason) =
-        captureErikaFailure(path.sourceId, generation, stage, failure, reason, target.url, headers.keys, startPositionMs)
+        captureErikaFailure(path.sourceId, generation, stage, failure.copy(firstFailure = startup.failures.first),
+            reason, target.url, headers.keys, startPositionMs)
 
     fun fallbackFromErika(failure: ErikaFailure) {
         if (erikaFallbacks[path.sourceId] != null || firstFrameRendered || reloadPending || !isCurrentLoad(generation) ||
@@ -111,6 +112,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
     }, onState = { owner, state ->
         if (erikaBackend === owner && isCurrentLoad(generation) && !reloadPending && activeEngine == "erika") {
             val wasEnded = erikaState.ended
+            if (stage == ErikaStage.OPEN && state.probe.stage == ErikaStage.INIT_CONTROLS) stage = ErikaStage.INIT_CONTROLS
             val now = SystemClock.elapsedRealtime()
             if (state.tracks != erikaState.tracks) erikaMenuTrackRevision++
             erikaState = state
@@ -161,7 +163,7 @@ internal suspend fun PlayerController.openErika(target: EmbyClient.PlaybackTarge
             }
             if (state.ended && !wasEnded) { reportStopInAppScope(); startAutoNext() }
         }
-    })
+    }, failures = startup.failures)
     erikaBackend = backend
     val subtitle = target.trackIntent
     subtitlePreference = subtitle?.subtitlePreference ?: "auto"

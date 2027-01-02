@@ -442,6 +442,7 @@ object E4Checks {
         check(freeze("a", 7, later) == null)
         check(phases.getJSONObject("erikaFailure").getInt("httpStatus") == 403)
         val snapshot = JSONObject(first)
+        check(snapshot.getString("stage") == "OPEN" && snapshot.isNull("exception") && snapshot.isNull("firstFailure"))
         val line = erikaFailureLogLine(failure)
         check(line.startsWith("Erika open failed operation=tracks status=3 http=403 msg=HTTP 403"))
         check(line.length == 300 && '\n' !in line && '\r' !in line)

@@ -26,8 +26,8 @@ internal fun readErikaStutter(snapshot: JSONObject?): ErikaStutter = runCatching
 }.getOrDefault(ErikaStutter())
 
 /** One main-thread-owned object per physical load, including failed or incomplete opens. */
-internal class ErikaStartup(private val playStartAt: Long) {
-    val longTasks = MainThreadLongTasks()
+internal class ErikaStartup(private val playStartAt: Long, val failures: ErikaFailureRecorder = ErikaFailureRecorder()) {
+    val longTasks = MainThreadLongTasks(failures)
     val json = JSONObject().apply {
         for (field in listOf("engine", "openStartAt", "openReturnedAt", "readyAt", "firstFrameAt",
             "uiFirstFrameAt", "firstFrameToUiMs", "openMs", "decodeInitMs", "openToFirstFrameMs", "readyToFirstFrameMs",
@@ -52,6 +52,7 @@ internal class ErikaStartup(private val playStartAt: Long) {
 
     private var lastProbe: ErikaOpenProbe? = null
     fun observe(probe: ErikaOpenProbe, loadAt: Long, readyAt: Long?, uiFrameAt: Long? = null, audioOnly: Boolean = false) {
+        failures.first?.let { runCatching { json.put("firstFailure", it.json()) } }
         if (lastProbe === probe && uiFrameAt == null && (readyAt == null || !json.isNull("readyAt"))) return
         lastProbe = probe
         runCatching {
@@ -85,19 +86,30 @@ internal class ErikaStartup(private val playStartAt: Long) {
                 json.put("firstFrameSource", source?.takeIf { it == "stats" || it == "render_tick" || it == "audio-only" }
                     ?: JSONObject.NULL)
             }
-        }
+        }.onFailure { failures.observeFailure(it, "observe", "startup.observe") }
     }
 }
 
-private val handlerName = Regex("""Handler\s*\(([A-Za-z_$][\w.$]*)\)""")
-private val callbackName = Regex("""}\s+([A-Za-z_$][\w.$]*)(?:@[\da-fA-F]+)?(?=:\s*-?\d+$)""")
-
-internal class MainThreadLongTasks {
+internal class MainThreadLongTasks(
+    private val failures: ErikaFailureRecorder = ErikaFailureRecorder(),
+    private val extract: (String) -> String = LooperDispatchNames()::extract,
+) {
     val entries = JSONArray()
     private var startedAt: Long? = null
     private var dispatch = ""
+    private var disabled = false
 
     fun line(message: String, now: Long) {
+        if (disabled) return
+        runCatching { consume(message, now) }.onFailure {
+            disabled = true
+            startedAt = null
+            dispatch = ""
+            failures.observeFailure(it, "extract", "Looper.Printer")
+        }
+    }
+
+    private fun consume(message: String, now: Long) {
         if (entries.length() >= 8) return
         if (message.startsWith(">>>>> Dispatching")) {
             startedAt = now
@@ -107,9 +119,7 @@ internal class MainThreadLongTasks {
             startedAt = null
             if (ms != null && ms > 50) {
                 // Ignore arbitrary Runnable.toString() text, including URLs and credentials.
-                val callback = callbackName.find(dispatch)?.groupValues?.get(1)?.takeUnless { it == "null" }
-                val handler = handlerName.find(dispatch)?.groupValues?.get(1)
-                entries.put(JSONObject().put("ms", ms).put("what", (callback ?: handler ?: "Handler").take(96)))
+                entries.put(JSONObject().put("ms", ms).put("what", extract(dispatch)))
             }
             dispatch = ""
         }

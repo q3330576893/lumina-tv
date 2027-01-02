@@ -28,6 +28,7 @@ internal class ErikaPlayerController(
     private val onVideoFrameRate: (Surface, Float) -> Unit,
     private val onOpened: (ErikaPlayerController) -> Unit,
     private val onState: (ErikaPlayerController, State) -> Unit,
+    private val failures: ErikaFailureRecorder = ErikaFailureRecorder(SystemClock::elapsedRealtime),
 ) {
     data class State(
         val ready: Boolean = false,
@@ -50,7 +51,7 @@ internal class ErikaPlayerController(
             if (force || this != previous) deliver(this)
         }
     }
-    private val engine = ErikaEngine(context)
+    private val engine = ErikaEngine(context).also { it.failureRecorder = failures }
     private val handler = Handler(Looper.getMainLooper())
     private val closed = AtomicBoolean()
     private val io = LoadScopedIo(generation, { !closed.get() }, { handler.post(it) })
@@ -139,11 +140,12 @@ internal class ErikaPlayerController(
             if (subtitlesOff) -1L else requestedSubtitle?.let { subtitleMapping.playerFor(it) })
         io.submit({ engine.initializeControls(controls) }) { result ->
             if (result.isFailure) {
-                publishFailure("command", result.exceptionOrNull()?.message ?: "Erika 操作失败")
+                publishFailure("initializeControls", "Erika 操作失败", result.exceptionOrNull())
                 return@submit
             }
             publish(force = true)
             if (closed.get() || state.error != null) return@submit
+            engine.playbackStarted()
             onOpened(this)
             if (desiredPlaying()) play() else pause()
             downloadSubtitles()
@@ -248,7 +250,7 @@ internal class ErikaPlayerController(
             if (outcome == ErikaOpenOutcome.CANCELLED) return@submit
             opened = outcome == ErikaOpenOutcome.OPENED
             if (!opened) {
-                publishFailure("open", result.exceptionOrNull()?.message ?: "Erika 打开失败")
+                publishFailure("open", "Erika 打开失败", result.exceptionOrNull())
             } else {
                 publish(force = true)
                 if (closed.get()) return@submit
@@ -256,9 +258,13 @@ internal class ErikaPlayerController(
             }
         }
     }
-    private fun publishFailure(operation: String, message: String) {
+    private fun publishFailure(operation: String, message: String, failure: Throwable? = null) {
         if (closed.get() || engine.openCancelled) return
-        val error = engine.lastError ?: ErikaNative.captureError(message).let {
+        val error = engine.lastError ?: if (failure != null) {
+            val snapshot = failures.record(failure, operation, "controller.io")
+            ErikaState.Error("Erika $operation failed", operation = operation,
+                rawMessage = "${snapshot.exception.exceptionClass}: ${snapshot.exception.message}", exception = snapshot)
+        } else ErikaNative.captureError(message).let {
             ErikaState.Error("Erika $operation failed", operation = operation, rawMessage = it.message, httpStatus = it.httpStatus)
         }
         state = state.copy(buffering = false, renderedFrames = engine.renderedVideoFrames,
@@ -305,7 +311,7 @@ internal class ErikaPlayerController(
         if (closed.get()) return
         io.submit(action) { result ->
             if (result.isFailure) {
-                publishFailure("command", result.exceptionOrNull()?.message ?: "Erika 操作失败")
+                publishFailure("command", "Erika 操作失败", result.exceptionOrNull())
             } else if (opened) publish(force)
         }
     }

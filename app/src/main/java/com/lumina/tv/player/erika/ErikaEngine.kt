@@ -46,6 +46,7 @@ internal data class ErikaInitialControls(
  * The caller owns its Surface and must detach it before releasing it.
  */
 class ErikaEngine(context: Context) {
+    internal var failureRecorder = ErikaFailureRecorder(SystemClock::elapsedRealtime)
     private val nativeDirectory = context.applicationContext.applicationInfo.nativeLibraryDir
     private val contentScale = context.applicationContext.resources.displayMetrics.density.toDouble()
         .takeIf { it.isFinite() && it > 0 } ?: 1.0
@@ -203,7 +204,8 @@ class ErikaEngine(context: Context) {
 
     private val diagnosticSlot = DiagnosticSlot(dispatch = { bytes, complete ->
         com.lumina.tv.AppRuntime.appScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-            val result = parseDiagnostics(bytes)
+            val result = runCatching { parseDiagnostics(bytes, failureRecorder) }
+                .onFailure { failureRecorder.observeFailure(it, "parseDiagnostics", "diagnostics.dispatch") }.getOrNull()
             handler.post { complete(result) }
         }
     }, publish = { result ->
@@ -297,13 +299,20 @@ class ErikaEngine(context: Context) {
                 }, interrupt = library::erika_cold_open_cancellation_interrupt,
                     release = library::erika_cold_open_cancellation_release) network@ { ticket ->
                     if (!acceptingCommands) return@network false
-                    probe = probe.copy(openAtMs = SystemClock.elapsedRealtime(), readAheadBytes = request.options.http_read_ahead_bytes)
+                    failureRecorder.stage = ErikaStage.OPEN
+                    probe = probe.copy(openAtMs = SystemClock.elapsedRealtime(), stage = ErikaStage.OPEN,
+                        readAheadBytes = request.options.http_read_ahead_bytes)
                     val status = if (ticket != null) {
                         library.erika_presenter_open_with_options_cancellable(handle, url, request.options, ticket)
                     } else library.erika_presenter_open_with_options(handle, url, request.options)
                     probe = probe.copy(openReturnedAtMs = SystemClock.elapsedRealtime())
                     // Read the thread-local error before releasing the ticket. Panic always quarantines.
-                    if (openCancelled && status != ErikaNative.PANIC) false else checkStatus(status, "open")
+                    val ok = if (openCancelled && status != ErikaNative.PANIC) false else checkStatus(status, "open")
+                    if (ok) {
+                        failureRecorder.stage = ErikaStage.INIT_CONTROLS
+                        probe = probe.copy(stage = ErikaStage.INIT_CONTROLS)
+                    }
+                    ok
                 }
             }
         }
@@ -366,12 +375,12 @@ class ErikaEngine(context: Context) {
     }
 
     internal fun initializeControls(controls: ErikaInitialControls) = onWorker(Unit, "initializeControls") {
-        val start = SystemClock.elapsedRealtime()
-        try {
+        measureErikaControls(SystemClock::elapsedRealtime, { probe = probe.copy(initControlsMs = it) }) {
             controls.applyTo(::applyVolume, ::applyRate, ::applyDelay, ::applyAudioTrack, ::applySubtitleTrack, ::trackChanged)
-        } finally {
-            probe = probe.copy(initControlsMs = elapsedMs(start, SystemClock.elapsedRealtime()))
         }
+    }
+    internal fun playbackStarted() {
+        failureRecorder.stage = ErikaStage.PLAYBACK
     }
     private fun applyRate(rate: Float) = mediaHandle()?.let {
         checkStatus(native().erika_presenter_set_playback_rate(it, rate.toDouble()), "rate")
@@ -808,7 +817,8 @@ class ErikaEngine(context: Context) {
         fail(message, operation, status, error)
     }
 
-    private fun fail(message: String, operation: String, status: Int? = null, error: ErikaNative.ErrorCapture? = null) {
+    private fun fail(message: String, operation: String, status: Int? = null, error: ErikaNative.ErrorCapture? = null,
+        exception: ErikaExceptionSnapshot? = null) {
         synchronized(submissionLock) {
             if (lastError != null) return
             recordBuffering(false)
@@ -817,18 +827,16 @@ class ErikaEngine(context: Context) {
             if (status != null) probe = probe.record(operation, status)
             if (httpStatus != null) probe = probe.copy(httpStatus = httpStatus)
             mutableState.value = ErikaState.Error(safe, status, operation,
-                rawMessage = error?.message ?: safe.takeIf { status == null }, httpStatus = httpStatus)
+                rawMessage = error?.message ?: safe.takeIf { status == null }, httpStatus = httpStatus, exception = exception)
             onError?.invoke()
         }
     }
 
     private inline fun <T> guarded(fallback: T, operation: String, action: () -> T): T = try {
         action()
-    } catch (failure: Exception) {
-        fail("${failure.javaClass.simpleName}: ${failure.message ?: "Erika operation failed"}", operation)
-        fallback
-    } catch (failure: LinkageError) {
-        fail("${failure.javaClass.simpleName}: ${failure.message ?: "Erika native library unavailable"}", operation)
+    } catch (failure: Throwable) {
+        val snapshot = failureRecorder.record(failure, operation, "worker.guarded")
+        fail("${snapshot.exception.exceptionClass}: ${snapshot.exception.message}", operation, exception = snapshot)
         fallback
     }
 
