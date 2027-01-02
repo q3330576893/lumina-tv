@@ -2,6 +2,9 @@ package com.lumina.tv.data
 
 import kotlinx.coroutines.CancellationException
 
+/** Only these detail items are directly playable; containers resolve an episode at click time. */
+internal fun detailSourceApplicable(type: String?): Boolean = type == "Movie" || type == "Episode"
+
 enum class EpisodeSourceAvailability {
     HAS_SOURCE,
     NO_SOURCE,

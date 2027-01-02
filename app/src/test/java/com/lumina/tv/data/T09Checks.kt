@@ -149,16 +149,16 @@ object T09Checks {
             val main = a.getItemForDetail("shared")
             val cold = loadDetailParts(main, { a.getSeasons(main.id) }, { a.getDetailMediaSourcesResult(main.id, null) })
             check(cold.directory.seasons.single().id == "season-a")
-            check(cold.sources.single().id == "source-a")
+            check(cold.sources.isEmpty() && cold.sourceRefresh == com.lumina.tv.ui.screens.SourceLoadState.NotApplicable)
             LibraryCache.putDetail(main.id, checkNotNull(cold.cacheData(main)), revision)
-            check(calls.size == 3 && calls.count { it.endsWith("/PlaybackInfo") } == 1)
+            check(calls.size == 2 && calls.none { it.endsWith("/PlaybackInfo") })
             val cached = checkNotNull(LibraryCache.detail(main.id))
-            check(cached.seasons.single().id == "season-a" && calls.size == 3)
+            check(cached.seasons.single().id == "season-a" && cached.sources.isEmpty() && cached.sourcesAt == 0L && calls.size == 2)
             // Warm rendering is request-free, then one independent refresh of each part.
             val fresh = async { a.getItem(main.id) }
             val warm = loadDetailParts(checkNotNull(cached.item), { a.getSeasons(main.id) }, { a.getDetailMediaSourcesResult(main.id, null) }, cached.sources, cached.sourcesAt)
             LibraryCache.putDetail(main.id, checkNotNull(warm.cacheData(checkNotNull(fresh.await()))), revision)
-            check(calls.size == 6 && calls.count { it.endsWith("/Seasons") } == 2)
+            check(calls.size == 4 && calls.count { it.endsWith("/Seasons") } == 2 && calls.none { it.endsWith("/PlaybackInfo") })
             check(calls.none { it.endsWith("/Episodes") })
             AppRuntime.client = b
             LibraryCache.clear()
@@ -166,14 +166,14 @@ object T09Checks {
             val other = b.getItemForDetail("shared")
             val otherParts = loadDetailParts(other, { b.getSeasons(other.id) }, { b.getDetailMediaSourcesResult(other.id, null) })
             LibraryCache.putDetail(other.id, checkNotNull(otherParts.cacheData(other)))
-            check(calls.size == 9 && LibraryCache.detail("shared")?.seasons?.single()?.id == "season-b")
-            check(LibraryCache.detail("shared")?.sources?.single()?.id == "source-b")
+            check(calls.size == 6 && LibraryCache.detail("shared")?.seasons?.single()?.id == "season-b")
+            check(LibraryCache.detail("shared")?.sources?.isEmpty() == true && calls.none { it.endsWith("/PlaybackInfo") })
         } finally {
             AppRuntime.client = previous
             LibraryCache.clear()
             closeT07Client(a); closeT07Client(b); server.close()
         }
-        println("T09 detail HTTP PASS: cold 3; warm render 0 + refresh 3; no duplicate Episodes; same ID belongs to the new account")
+        println("T09 detail HTTP PASS: Series cold 2; warm render 0 + refresh 2; zero container PlaybackInfo; no duplicate Episodes; same ID belongs to the new account")
     }
 
     private suspend fun detailJoinAndOwners() = coroutineScope {
@@ -195,16 +195,21 @@ object T09Checks {
             val pending = async {
                 loadDetailParts(item("shared"),
                     { seasonStarted.complete(Unit); seasonRelease.await(); listOf(ownedSeason) },
-                    { sourceStarted.complete(Unit); sourceRelease.await(); Result.success(listOf(source("owned-source"))) },
+                    { error("Series must never request PlaybackInfo") },
                     onSeasons = { uiSeasons = it.seasons; seasonPublished.complete(Unit) })
             }
+            val moviePending = async {
+                loadDetailParts(item("parallel-movie", "Movie"), { error("Movie has no seasons") },
+                    { sourceStarted.complete(Unit); sourceRelease.await(); Result.success(listOf(source("owned-source"))) })
+            }
             withTimeout(2_000) { seasonStarted.await(); sourceStarted.await() }
-            check(!pending.isCompleted) // Both requests have started before either is released.
+            check(!pending.isCompleted && !moviePending.isCompleted) // Real directory/source concurrency across applicable items.
             seasonRelease.complete(Unit)
             withTimeout(2_000) { seasonPublished.await() }
             check(uiSeasons == listOf(ownedSeason))
             uiSeasons = listOf(item("another-selection-season", "Season"))
             sourceRelease.complete(Unit)
+            check(moviePending.await().cacheData(item("parallel-movie", "Movie"))?.sources?.single()?.id == "owned-source")
             val result = pending.await()
             check(result.cacheData(item("shared"))?.seasons == listOf(ownedSeason) && uiSeasons != listOf(ownedSeason))
             AppRuntime.client = b
@@ -251,6 +256,31 @@ object T09Checks {
                 LibraryCache.putDetail("late", LibraryCache.DetailData(item("replacement"), emptyList(), emptyList(), emptyList(), System.currentTimeMillis()))
                 releaseLate.complete(Unit); late.await()
                 check(LibraryCache.detail("late")?.item?.id == "replacement")
+            }
+            // Playable inventory has the same client/account/revision publication fence as directories.
+            for (replacement in listOf(b, replacementA, a)) {
+                AppRuntime.client = a
+                val oldRevision = LibraryCache.userDataRevision
+                val enteredSource = CompletableDeferred<Unit>()
+                val releaseSource = CompletableDeferred<Unit>()
+                var sourcePublished = false
+                val lateSource = async {
+                    val movieItem = item("late-source", "Movie")
+                    val parts = loadDetailParts(movieItem, { error("Movie seasons") }, {
+                        enteredSource.complete(Unit); releaseSource.await(); Result.success(listOf(source("late-source")))
+                    })
+                    if (detailRequestIsCurrent(a, oldRevision)) {
+                        sourcePublished = true
+                        LibraryCache.putDetail(movieItem.id, checkNotNull(parts.cacheData(movieItem)), oldRevision)
+                    }
+                }
+                enteredSource.await()
+                AppRuntime.client = replacement
+                LibraryCache.clear()
+                val replacementItem = item("replacement", "Movie")
+                LibraryCache.putDetail("late-source", LibraryCache.DetailData(replacementItem, emptyList(), emptyList(), emptyList(), System.currentTimeMillis()))
+                releaseSource.complete(Unit); lateSource.await()
+                check(!sourcePublished && LibraryCache.detail("late-source")?.item == replacementItem)
             }
         } finally {
             AppRuntime.client = previous; LibraryCache.clear()
@@ -565,7 +595,13 @@ object T09Checks {
             .substringBefore("LaunchedEffect(id, accountScope, item?.type")
         check(main.contains("parts.cacheData(it0, at = itemFetchedAt)") && main.contains("parts.cacheData(refreshedItem, at = fresh?.second ?: cached.at)"))
         check(!main.contains("LibraryCache.DetailData(it0, seasons") && !main.contains("seasons = seasonDirectory.seasons"))
-        check(main.split("detailRequestIsCurrent(c, cacheRevision)").size >= 6)
+        val metadata = main.substringBefore("// Independent from main metadata")
+        val sources = main.substringAfter("// Independent from main metadata").substringBefore("LaunchedEffect(sourceState")
+        check(metadata.split("detailRequestIsCurrent(c, cacheRevision)").size >= 5)
+        check("getDetailMediaSourcesResult" !in metadata && "sourcesRetry" !in metadata)
+        check("detailRequestIsCurrent(c, cacheRevision) || !sourceRequests.complete(ticket, loaded)" in sources)
+        check("currentCoroutineContext().ensureActive()" in sources && "current.copy(sources = loaded.items, sourcesAt = loaded.fetchedAt)" in sources)
+        check("DetailRequestParts(directory, sourceRequests.state)" in metadata)
         check(detail.contains("mediaResolutionLabel(stream.width, stream.height)"))
         val settings = read("ui/screens/settings/SettingsHome.kt")
         check(settings.contains("remember(client, accountScope, revision, views)"))

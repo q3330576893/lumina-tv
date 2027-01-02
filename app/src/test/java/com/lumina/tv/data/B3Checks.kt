@@ -120,5 +120,11 @@ object B3Checks {
         check(recoveredSourceInventory(emptyList<String>(), Result.failure(failure)).exceptionOrNull() === failure)
         check(recoveredSourceInventory(listOf("initial"), Result.failure(failure)).getOrThrow() == listOf("initial"))
         check(recoveredSourceInventory(emptyList<String>(), Result.success(emptyList())).getOrThrow().isEmpty())
+        val error = com.lumina.tv.ui.screens.classifyDetailSourceError(EmbyException("unavailable", 503))
+        check(error.kind == com.lumina.tv.ui.screens.SourceErrorKind.Http5xx && error.retryable)
+        val retained = com.lumina.tv.ui.screens.SourceLoadState.Failed(error, emptyList(), 42L)
+        check(retained.failed && !retained.loading && retained.fetchedAt == 42L)
+        check(!com.lumina.tv.ui.screens.SourceLoadState.Empty(43L).failed)
+        check(com.lumina.tv.ui.screens.detailSourceNotice("Series", retained) == null)
     }
 }

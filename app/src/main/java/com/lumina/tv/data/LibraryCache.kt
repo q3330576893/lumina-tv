@@ -179,16 +179,22 @@ object LibraryCache {
     }
 
     fun detail(id: String, ttl: Long = DETAIL_TTL): DetailData? {
-        val d = synchronized(this) { details[id] } ?: return null
+        val d = detailStale(id) ?: return null
         return if (System.currentTimeMillis() - d.at < ttl) d else null
     }
 
-    fun detailStale(id: String): DetailData? = synchronized(this) { details[id] }
+    private fun DetailData.withApplicableSources(): DetailData =
+        if (detailSourceApplicable(item?.type)) this else copy(sources = emptyList(), sourcesAt = 0L)
+
+    // Sanitize legacy in-memory entries as well as every new write, before they can reach the UI.
+    fun detailStale(id: String): DetailData? = synchronized(this) {
+        details[id]?.withApplicableSources()?.also { details[id] = it }
+    }
 
     fun putDetail(id: String, data: DetailData, revision: Long = userDataRevision) {
         synchronized(this) {
             if (revision != userDataRevision) return
-            details[id] = data
+            details[id] = data.withApplicableSources()
             if (details.size > 12) {
                 val firstKey = details.keys.firstOrNull()
                 if (firstKey != null) details.remove(firstKey)

@@ -86,7 +86,7 @@ internal class ChapterCache(private val nowMs: () -> Long = { System.nanoTime() 
     }
 }
 
-class EmbyException(message: String, val httpStatus: Int? = null) : Exception(message)
+class EmbyException(message: String, val httpStatus: Int? = null, cause: Throwable? = null) : Exception(message, cause)
 
 /** Auto-next must distinguish a confirmed end from an unavailable lookup. */
 sealed interface NextEpisodeResult<out T> {
@@ -371,7 +371,7 @@ class EmbyClient(
 
     private fun parseJsonObject(body: String): JSONObject =
         if (body.isBlank()) JSONObject() else catchingRequest { JSONObject(body) }
-            .getOrElse { throw EmbyException("服务器返回了无效数据") }
+            .getOrElse { throw EmbyException("服务器返回了无效数据", cause = it) }
 
     /** 避免服务端错误正文意外回显访问令牌或认证字段。 */
     private fun safeErrorBody(body: String): String = redactDiagnosticSecrets(body, token).take(200)
